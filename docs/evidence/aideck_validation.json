@@ -1,0 +1,36 @@
+{
+  "experiment": "Physical GAP8 diagnostics, 2026-11-08",
+  "fixed_input_cold_boots": [
+    {
+      "boot": 1,
+      "input_and_tensor_exact": true,
+      "inference_ms": 548.151
+    },
+    {
+      "boot": 2,
+      "input_and_tensor_exact": true,
+      "inference_ms": 548.076
+    },
+    {
+      "boot": 3,
+      "input_and_tensor_exact": true,
+      "inference_ms": 548.142
+    }
+  ],
+  "live_camera_retry": {
+    "frames": 25,
+    "all_preprocessing_exact": true,
+    "proposed_only": true,
+    "mean_capture_ms": 73.77647999999999,
+    "mean_preprocess_ms": 101.32284,
+    "mean_inference_ms": 613.31808,
+    "mean_result_interval_ms": 1233.1942518552144,
+    "effective_result_hz": 0.8109022552575172
+  },
+  "limits": [
+    "Fixed-input timings include instrumentation, cluster startup/teardown and diagnostic UART output; not camera-loop FPS.",
+    "One staged-input inference per cold boot; repeated console messages are not new inferences.",
+    "Camera stage means and host result interval have different timing scopes and are not additive.",
+    "25-frame camera retry logged proposed commands only; no physical person following or detection accuracy score."
+  ]
+}

@@ -9,6 +9,10 @@ venv/
 **/logs/
 **/reports/
 **/evidence/
+!/docs/evidence/
+/docs/evidence/*
+!/docs/evidence/README.md
+!/docs/evidence/*.json
 **/training/
 **/BUILD/
 **/follow_run/

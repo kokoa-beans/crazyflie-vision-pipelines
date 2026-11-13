@@ -1,0 +1,13 @@
+{
+  "schema_version": "readme-evidence.v1",
+  "source_project": "crazyflie-room-navigation",
+  "source_files_sha256": {
+    "reports/distance_20261113_011746_comparison.json": "7a5296cc51caa78acbbd73fb25ce082a0368ca807f1cde84f673337281cc9666",
+    "reports/corner_probe_20261113_v2.json": "fa10f07a23df1b5a6128d98a832bd01c316d20c1eba9b7f4ec16693b53493dd1",
+    "evidence/recovery/plain-follow-golden-board-no-lto-v2/checkpoint.json": "2e3701c97de85063bdb395f9d9bfff12af2f7b11d7108de2cfb83cf33a96963c",
+    "evidence/recovery/stationary-forward-back-02/summary.json": "ba7b38e9cff9029719c5c19d9a1492aff1e948ccb1db21e3d646a60313303148"
+  },
+  "privacy": "Aggregate numerical extracts only. Original images, frame logs, room trajectories and device/network metadata are excluded.",
+  "extraction": "Values copied directly from source JSON fields; no synthetic values substituted for physical measurements.",
+  "reproduction": "python3 tools/render_readme_figures.py renders the committed numerical extracts; source hashes identify private local originals."
+}

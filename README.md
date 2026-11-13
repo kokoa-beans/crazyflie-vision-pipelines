@@ -9,6 +9,12 @@ Two separate experiments for a Crazyflie 2.1, organized from the existing workin
 
 Neither pipeline has established autonomous physical flight. The ArUco pipeline has no aircraft-control interface; the AI-Deck simulator bridge sends commands to SITL, while its physical camera logger only records proposals.
 
+## Measured progress
+
+![ArUco detection and XYZ acceptance at three fixed stationary reference positions](docs/figures/aruco_availability.png)
+
+These are physical stationary captures, using all processed frames after the first 10 seconds. Medium often retains raw XYZ but fails the current size screen; far loses detection. The positions have no measured metre distances, and acceptance is not accuracy. [Numerical data](docs/evidence/aruco_distance.json) · [source hashes](docs/evidence/provenance.json).
+
 ## Start here
 
 Each directory is a standalone working root: `cd` into it before running its commands. Both READMEs describe the data flow, important files, checks and limitations. [Validation status](docs/validation.md) separates historical physical results from checks run on this source snapshot.
@@ -31,3 +37,5 @@ cd aideck-person-following
 ```
 
 These commands use saved/synthetic inputs and mocks; they do not start phone captures or operate a drone. See the pipeline READMEs for their different dependency environments.
+
+All README plots render from committed aggregate data with `python3 tools/render_readme_figures.py` (Matplotlib and NumPy). [Evidence notes](docs/evidence/README.md) explain their scope. Meaningful progress is committed and pushed to the private GitHub repository; a blocked push is reported as pending.

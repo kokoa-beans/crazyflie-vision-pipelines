@@ -4,13 +4,13 @@ A fixed iPhone 11 views one measured **80 mm black-square ArUco ID 1** marker. T
 
 ## Data flow
 
-```text
-iPhone rear main 1×, DroidCam HTTP MJPEG
-  → source-bound USB tether connection (ipheth; no Wi-Fi fallback)
-  → continuously received JPEGs in one replaceable slot
-  → newest-frame decode → DICT_4X4_50 ID 1 corners
-  → calibrated IPPE-square pose candidates
-  → separate XYZ/orientation quality decisions → preview and logs
+```mermaid
+flowchart LR
+    A[Fixed iPhone / DroidCam] --> B[Source-bound USB MJPEG]
+    B --> C[Newest JPEG slot]
+    C --> D[ArUco corners + IPPE poses]
+    D --> E[Separate XYZ / orientation screens]
+    E --> F[Preview + raw / quality logs]
 ```
 
 Coordinates are OpenCV camera coordinates in metres: **X image-right, Y image-down, Z forward**, origin at the camera and position at marker center. Camera Z is not floor height or slant range. Room alignment and marker-to-drone transforms are pending.
@@ -61,6 +61,14 @@ For a plan without any camera, display, route query or capture subprocess:
 
 After startup, the original stationary comparison had close XYZ acceptance **198/198**, medium detection **175/193** but XYZ acceptance **0/193**, and far detection **0/193**. Physical ranges were not measured; close/medium/far are fixed reference locations. The target is reliable operation through medium.
 
+![Physical stationary ArUco availability at close, medium and far](../docs/figures/aruco_availability.png)
+
+[Numerical counts and window](../docs/evidence/aruco_distance.json). Missing detections remain in the denominator; this is availability, not metric accuracy.
+
 The corner candidate reduced synthetic small-marker corner error and variation on matched medium JPEG samples. It has tradeoffs and has not passed a new physical displacement test. Medium remains below the unchanged 30-pixel size screen. Raw `pose` values remain logged when `pose_quality` rejects display eligibility.
+
+![Original versus candidate corner error on synthetic markers of known geometry](../docs/figures/corner_refinement.png)
+
+This is a **synthetic** known-corner benchmark, not measured physical XYZ accuracy. Both methods detected 119/128 cases; error medians use detected cases only. Development data were reused, and the candidate is worse at some intermediate scales. [Numerical data](../docs/evidence/corner_benchmark.json) · [source hashes](../docs/evidence/provenance.json).
 
 Host receipt/residence timing is not exposure age or end-to-end latency. Orientation can be planar-ambiguous; history-guided selection remains uncertain. All control-readiness flags remain false. Remaining work includes reference/displacement checks, loss/tilt visibility, delay measurement, room/body transforms and separately validated aircraft estimator/stop/watchdog integration. Q/Escape stops the camera preview only.

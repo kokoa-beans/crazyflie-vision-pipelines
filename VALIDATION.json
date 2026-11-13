@@ -23,5 +23,17 @@
     "private_capture_files_included": false,
     "original_sources_changed": false,
     "model_build_or_hardware_rerun": false
+  },
+  "readme_visuals": {
+    "numerical_source_files_hash_verified": 4,
+    "figures": 3,
+    "formats": [
+      "PNG",
+      "SVG"
+    ],
+    "regeneration": "byte-identical on repeated rendering",
+    "data_checks": "counts and denominators valid; relative Markdown links resolve",
+    "source_data": "docs/evidence/*.json numerical aggregates; no private capture images",
+    "code_or_camera_tests_rerun": false
   }
 }

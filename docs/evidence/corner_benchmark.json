@@ -1,0 +1,117 @@
+{
+  "experiment": "Synthetic pinhole/raster/JPEG corner benchmark",
+  "cases_per_method": 128,
+  "detected_per_method": {
+    "legacy": 119,
+    "scale_aware": 119
+  },
+  "statistic": "Median per-frame RMS corner error against known projected corners; detected cases only",
+  "methods": {
+    "legacy": [
+      {
+        "nominal_edge_px": 12,
+        "cases": 16,
+        "detected": 7,
+        "median_corner_rms_px": 1.641032131937919
+      },
+      {
+        "nominal_edge_px": 16,
+        "cases": 16,
+        "detected": 16,
+        "median_corner_rms_px": 1.249738488953672
+      },
+      {
+        "nominal_edge_px": 20,
+        "cases": 16,
+        "detected": 16,
+        "median_corner_rms_px": 0.5752087358878695
+      },
+      {
+        "nominal_edge_px": 24,
+        "cases": 16,
+        "detected": 16,
+        "median_corner_rms_px": 0.4517816855371052
+      },
+      {
+        "nominal_edge_px": 32,
+        "cases": 16,
+        "detected": 16,
+        "median_corner_rms_px": 0.15867506088329586
+      },
+      {
+        "nominal_edge_px": 48,
+        "cases": 16,
+        "detected": 16,
+        "median_corner_rms_px": 0.15090412365659878
+      },
+      {
+        "nominal_edge_px": 80,
+        "cases": 16,
+        "detected": 16,
+        "median_corner_rms_px": 0.15104236787840394
+      },
+      {
+        "nominal_edge_px": 160,
+        "cases": 16,
+        "detected": 16,
+        "median_corner_rms_px": 0.14563234632188993
+      }
+    ],
+    "scale_aware": [
+      {
+        "nominal_edge_px": 12,
+        "cases": 16,
+        "detected": 7,
+        "median_corner_rms_px": 0.2821194032246024
+      },
+      {
+        "nominal_edge_px": 16,
+        "cases": 16,
+        "detected": 16,
+        "median_corner_rms_px": 0.2562832383371797
+      },
+      {
+        "nominal_edge_px": 20,
+        "cases": 16,
+        "detected": 16,
+        "median_corner_rms_px": 0.26226773779964324
+      },
+      {
+        "nominal_edge_px": 24,
+        "cases": 16,
+        "detected": 16,
+        "median_corner_rms_px": 0.25022053367429387
+      },
+      {
+        "nominal_edge_px": 32,
+        "cases": 16,
+        "detected": 16,
+        "median_corner_rms_px": 0.28479167658837706
+      },
+      {
+        "nominal_edge_px": 48,
+        "cases": 16,
+        "detected": 16,
+        "median_corner_rms_px": 0.21312825283975192
+      },
+      {
+        "nominal_edge_px": 80,
+        "cases": 16,
+        "detected": 16,
+        "median_corner_rms_px": 0.15104236787840394
+      },
+      {
+        "nominal_edge_px": 160,
+        "cases": 16,
+        "detected": 16,
+        "median_corner_rms_px": 0.14563234632188993
+      }
+    ]
+  },
+  "limits": [
+    "Synthetic benchmark, not physical camera accuracy.",
+    "Development data were reused during candidate selection; not an untouched hold-out.",
+    "The candidate is worse at some intermediate scales; no uniform improvement claim.",
+    "No new physical medium displacement capture was validated."
+  ]
+}

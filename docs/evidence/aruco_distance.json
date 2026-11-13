@@ -1,0 +1,32 @@
+{
+  "experiment": "Physical stationary close/medium/far capture, 2026-11-13",
+  "window": "host stream_elapsed_s >= 10; startup excluded",
+  "physical_distances_known": false,
+  "stationary_confirmed_by_operator": true,
+  "denominator": "all processed frames in settled window, including missing detections",
+  "trials": [
+    {
+      "label": "close",
+      "frames": 198,
+      "detected": 198,
+      "xyz_accepted": 198
+    },
+    {
+      "label": "medium",
+      "frames": 193,
+      "detected": 175,
+      "xyz_accepted": 0
+    },
+    {
+      "label": "far",
+      "frames": 193,
+      "detected": 0,
+      "xyz_accepted": 0
+    }
+  ],
+  "limits": [
+    "Labels are fixed reference positions, not measured metre distances.",
+    "Acceptance is a diagnostic screen, not position accuracy.",
+    "Physical flight was not tested."
+  ]
+}
