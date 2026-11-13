@@ -1,0 +1,13 @@
+{
+  "inner_corners": [
+    9,
+    6
+  ],
+  "square_cells": [
+    10,
+    7
+  ],
+  "square_pixels": 100,
+  "scope": "intrinsic calibration; square physical size not required",
+  "instructions": "Display flat and uncropped, preserving aspect ratio. No scene overlays."
+}

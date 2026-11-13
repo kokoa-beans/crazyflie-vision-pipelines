@@ -1,0 +1,3 @@
+# Host logger and hardware-free tests; separate from training/export environments.
+cflib==0.1.34
+Pillow==12.2.0

@@ -1,0 +1,1254 @@
+{
+  "schema_version": "source-snapshot.v1",
+  "as_of": "2026-11-13",
+  "upstream_person_following": {
+    "remote": "https://github.com/DavidLiu2/pytorch-ssd.git",
+    "base_commit": "b0b81880689810d6e148390da4b9938528e8ed9c",
+    "working_tree_additions_included": true
+  },
+  "sources_preserved": true,
+  "excluded": [
+    "private camera footage and images",
+    "capture sessions and numeric frame logs",
+    "local firmware images and recovery directories",
+    "datasets and training images",
+    "Python caches and temporary build output",
+    "credentials and environment files",
+    "earlier roomnav archive layer and archive-dependent tests; original workspace retained"
+  ],
+  "copied_files": {
+    "aideck-person-following/application/Makefile": {
+      "source_project": "pytorch_ssd",
+      "source_path": "application/Makefile",
+      "sha256": "f7e74729b5893e3cd379f618617c8fe0c198b9c2f41a8fe13c9b63ff19c0ce23"
+    },
+    "aideck-person-following/application/README.md": {
+      "source_project": "pytorch_ssd",
+      "source_path": "application/README.md",
+      "sha256": "8603b50637c1458ad26afefe7e3276fb77770845b562bbd868937e0fd170d385"
+    },
+    "aideck-person-following/application/hex/BNReluConvolution0_weights.hex": {
+      "source_project": "pytorch_ssd",
+      "source_path": "application/hex/BNReluConvolution0_weights.hex",
+      "sha256": "b29f59b9f97b11c15984fb7d81d79adae5de057a282ea5785b91e9598b41da26"
+    },
+    "aideck-person-following/application/hex/BNReluConvolution1_weights.hex": {
+      "source_project": "pytorch_ssd",
+      "source_path": "application/hex/BNReluConvolution1_weights.hex",
+      "sha256": "35a622c57ba8d8140b853c1e57ee256c9af5bae549465b39999ce53167711efb"
+    },
+    "aideck-person-following/application/hex/BNReluConvolution2_weights.hex": {
+      "source_project": "pytorch_ssd",
+      "source_path": "application/hex/BNReluConvolution2_weights.hex",
+      "sha256": "4103494e7f7fc82cff5632d5b4b3fa7a223d00c870a9e2d856f0920be5bb55d9"
+    },
+    "aideck-person-following/application/hex/BNReluConvolution3_weights.hex": {
+      "source_project": "pytorch_ssd",
+      "source_path": "application/hex/BNReluConvolution3_weights.hex",
+      "sha256": "9f377eac2c2935f75f2344f28628b19416e2c49b221aab0052d8c5e3d16eb218"
+    },
+    "aideck-person-following/application/hex/BNReluConvolution4_weights.hex": {
+      "source_project": "pytorch_ssd",
+      "source_path": "application/hex/BNReluConvolution4_weights.hex",
+      "sha256": "10efcfdc8ff73a47b8b5eb3c8e337b8dc4c94ffe7918aea287ea983337463d1c"
+    },
+    "aideck-person-following/application/hex/BNReluConvolution5_weights.hex": {
+      "source_project": "pytorch_ssd",
+      "source_path": "application/hex/BNReluConvolution5_weights.hex",
+      "sha256": "b0b00fc8fd67417bda85fcedb5471300321e3108ba9af85a69c31368adfe875b"
+    },
+    "aideck-person-following/application/hex/BNReluConvolution6_weights.hex": {
+      "source_project": "pytorch_ssd",
+      "source_path": "application/hex/BNReluConvolution6_weights.hex",
+      "sha256": "d61c472216c38b2c21b3be1df4f048fa805c9965f130966d0333963783a69755"
+    },
+    "aideck-person-following/application/hex/FullyConnected8_weights.hex": {
+      "source_project": "pytorch_ssd",
+      "source_path": "application/hex/FullyConnected8_weights.hex",
+      "sha256": "85267cd7ce7355fd1b617251ade1936a82806619dc51a1e3fc16f4b92b3fc36f"
+    },
+    "aideck-person-following/application/hex/inputs.hex": {
+      "source_project": "pytorch_ssd",
+      "source_path": "application/hex/inputs.hex",
+      "sha256": "e4546224503ae9aa6f5ef55f627ebff3496bd0d7be695f2760f792fe56e68328"
+    },
+    "aideck-person-following/application/inc/BNReluConvolution0.h": {
+      "source_project": "pytorch_ssd",
+      "source_path": "application/inc/BNReluConvolution0.h",
+      "sha256": "83e91217e8e2ed38254017a9910fc964d48e5d3dff63a37295ac3da5b324c7fb"
+    },
+    "aideck-person-following/application/inc/BNReluConvolution1.h": {
+      "source_project": "pytorch_ssd",
+      "source_path": "application/inc/BNReluConvolution1.h",
+      "sha256": "cbe3f260c0e1a82da15aa622044e77168aa5e2405bb0a5ad65c206c7dc72305f"
+    },
+    "aideck-person-following/application/inc/BNReluConvolution2.h": {
+      "source_project": "pytorch_ssd",
+      "source_path": "application/inc/BNReluConvolution2.h",
+      "sha256": "266aba88c8b7626c23580def1ac26c4c206ba9b58edfa59130471c6e6cce9000"
+    },
+    "aideck-person-following/application/inc/BNReluConvolution3.h": {
+      "source_project": "pytorch_ssd",
+      "source_path": "application/inc/BNReluConvolution3.h",
+      "sha256": "d71a17b98a7606cc77263d14750f6aab4b00059dfb9b58655e36ee083cdb6688"
+    },
+    "aideck-person-following/application/inc/BNReluConvolution4.h": {
+      "source_project": "pytorch_ssd",
+      "source_path": "application/inc/BNReluConvolution4.h",
+      "sha256": "8915882a2e749b1f6afa7ec143df2b3efbc23695d7406136f8a615bea500db0b"
+    },
+    "aideck-person-following/application/inc/BNReluConvolution5.h": {
+      "source_project": "pytorch_ssd",
+      "source_path": "application/inc/BNReluConvolution5.h",
+      "sha256": "da4b0ac3692aafb988957a63d02f7dda86d8ed867780a76641c4180a746785de"
+    },
+    "aideck-person-following/application/inc/BNReluConvolution6.h": {
+      "source_project": "pytorch_ssd",
+      "source_path": "application/inc/BNReluConvolution6.h",
+      "sha256": "cb4dd9ffb1a4f9dae928cbcf0a20b74717683b24445fd414dc3b65242aff8c60"
+    },
+    "aideck-person-following/application/inc/FullyConnected8.h": {
+      "source_project": "pytorch_ssd",
+      "source_path": "application/inc/FullyConnected8.h",
+      "sha256": "0dc6909595c86a1911baff4576d02dc2a7375edf3a62d41efb18709cc364764b"
+    },
+    "aideck-person-following/application/inc/ReluPooling7.h": {
+      "source_project": "pytorch_ssd",
+      "source_path": "application/inc/ReluPooling7.h",
+      "sha256": "c25cbf5943e1d377a1eb530080e2da15be82de807ef4e17c7a6298de59a48a1f"
+    },
+    "aideck-person-following/application/inc/directional_allocator.h": {
+      "source_project": "pytorch_ssd",
+      "source_path": "application/inc/directional_allocator.h",
+      "sha256": "91ad8e78ab0b70ee1de6c9ae8052a99ce5b3a205e354d8278815a153a3cb26bf"
+    },
+    "aideck-person-following/application/inc/dory_dma.h": {
+      "source_project": "pytorch_ssd",
+      "source_path": "application/inc/dory_dma.h",
+      "sha256": "47a783da52aade49d9b5ad1d643356c459372ca5d5d0f103cacbbb08dcb90b9f"
+    },
+    "aideck-person-following/application/inc/dory_get_tile.h": {
+      "source_project": "pytorch_ssd",
+      "source_path": "application/inc/dory_get_tile.h",
+      "sha256": "5b65e6ea29cf939451b6aabd21201e85eae8c1b94b9e1905d2ce495c1f224385"
+    },
+    "aideck-person-following/application/inc/mchan.h": {
+      "source_project": "pytorch_ssd",
+      "source_path": "application/inc/mchan.h",
+      "sha256": "dc0f989ac2d18051953ee55d8ade09eb5cc63995fcfc978b17bdbb3fe542ca93"
+    },
+    "aideck-person-following/application/inc/mem.h": {
+      "source_project": "pytorch_ssd",
+      "source_path": "application/inc/mem.h",
+      "sha256": "7d93cafc360eb12f3e78172905bc17f0ab490956f1a72d838ddcf36a39800eb1"
+    },
+    "aideck-person-following/application/inc/net_utils.h": {
+      "source_project": "pytorch_ssd",
+      "source_path": "application/inc/net_utils.h",
+      "sha256": "9e919398f1b2235d6f45efca5a5b963f8cc78a2ea42dfd9928e68d0dca960a0e"
+    },
+    "aideck-person-following/application/inc/network.h": {
+      "source_project": "pytorch_ssd",
+      "source_path": "application/inc/network.h",
+      "sha256": "590d5285f569453e43724f7d96f8cb6ab67fa737260038ac280caabb220fa135"
+    },
+    "aideck-person-following/application/inc/pulp_nn_kernels.h": {
+      "source_project": "pytorch_ssd",
+      "source_path": "application/inc/pulp_nn_kernels.h",
+      "sha256": "e172720a2269f90f1e95ea1c12832b00ff286735bc46fae5ced9015a0c2769bf"
+    },
+    "aideck-person-following/application/inc/pulp_nn_utils.h": {
+      "source_project": "pytorch_ssd",
+      "source_path": "application/inc/pulp_nn_utils.h",
+      "sha256": "4677687fc190fe64648f8d9206a0513eb3f8927f252a3c7f4f3534d907a6d2ef"
+    },
+    "aideck-person-following/application/src/BNReluConvolution0.c": {
+      "source_project": "pytorch_ssd",
+      "source_path": "application/src/BNReluConvolution0.c",
+      "sha256": "16e4220ddc53371bbcec7b8094317ba265151c15f35080b77d319c15d005d7b0"
+    },
+    "aideck-person-following/application/src/BNReluConvolution1.c": {
+      "source_project": "pytorch_ssd",
+      "source_path": "application/src/BNReluConvolution1.c",
+      "sha256": "6295845a64818a155082a32f62588c4c4cd8cb381a20dcc360c64dfb0c033ffe"
+    },
+    "aideck-person-following/application/src/BNReluConvolution2.c": {
+      "source_project": "pytorch_ssd",
+      "source_path": "application/src/BNReluConvolution2.c",
+      "sha256": "ec2cf666e1d7a8fc873f88a313bf9bf508252ca05051f148f7f7f328a46e0443"
+    },
+    "aideck-person-following/application/src/BNReluConvolution3.c": {
+      "source_project": "pytorch_ssd",
+      "source_path": "application/src/BNReluConvolution3.c",
+      "sha256": "bb0ad3f49364198c602568154f45749fde83e27c6257bb2a06cef434f9614b7a"
+    },
+    "aideck-person-following/application/src/BNReluConvolution4.c": {
+      "source_project": "pytorch_ssd",
+      "source_path": "application/src/BNReluConvolution4.c",
+      "sha256": "7d3f3b53ff2469723b1e30d6e28f37a3688aecdd31686cc0f1c0e05460bd98b0"
+    },
+    "aideck-person-following/application/src/BNReluConvolution5.c": {
+      "source_project": "pytorch_ssd",
+      "source_path": "application/src/BNReluConvolution5.c",
+      "sha256": "21144ec497837009262d9af6d0b313c41893a22763121d26c105a9974f0bc125"
+    },
+    "aideck-person-following/application/src/BNReluConvolution6.c": {
+      "source_project": "pytorch_ssd",
+      "source_path": "application/src/BNReluConvolution6.c",
+      "sha256": "d2463ef17aad7a5ce754b9525a0727adb3c04ddb1520055e3ab2dcfef0a6ef9f"
+    },
+    "aideck-person-following/application/src/FullyConnected8.c": {
+      "source_project": "pytorch_ssd",
+      "source_path": "application/src/FullyConnected8.c",
+      "sha256": "9ec95acbe86645c430850944e9b818bce4a5ddef79292b43a58215d2fae85be7"
+    },
+    "aideck-person-following/application/src/ReluPooling7.c": {
+      "source_project": "pytorch_ssd",
+      "source_path": "application/src/ReluPooling7.c",
+      "sha256": "9e54195f24c02f37142ae96736223e7cea7ea932dbc1394cb55725d8164b67ad"
+    },
+    "aideck-person-following/application/src/dory_dma.c": {
+      "source_project": "pytorch_ssd",
+      "source_path": "application/src/dory_dma.c",
+      "sha256": "fc3f6ace89e61ab4ffa0e2b864635c1d87ba65ddd63ac18c0f95e334f1cf4d6a"
+    },
+    "aideck-person-following/application/src/main.c": {
+      "source_project": "pytorch_ssd",
+      "source_path": "application/src/main.c",
+      "sha256": "5240cf77dedb4ff70352c8bdf76ebc0f69fa33de65b576d237ec22015506c3ec"
+    },
+    "aideck-person-following/application/src/mem.c": {
+      "source_project": "pytorch_ssd",
+      "source_path": "application/src/mem.c",
+      "sha256": "19c1e5c72b902de023d66ff50f683acc976cda8860db719ca0c1c2f9c1d07a70"
+    },
+    "aideck-person-following/application/src/net_utils.c": {
+      "source_project": "pytorch_ssd",
+      "source_path": "application/src/net_utils.c",
+      "sha256": "2de853788154c05597ad4e4ee9ad949b5bf9094df8f0e885cef6812c0eed96c5"
+    },
+    "aideck-person-following/application/src/network.c": {
+      "source_project": "pytorch_ssd",
+      "source_path": "application/src/network.c",
+      "sha256": "10cdc36719c044a35a6ed42438dd12ac76256b3efa344403019bee4b5f5bbe1f"
+    },
+    "aideck-person-following/application/src/pulp_nn_add.c": {
+      "source_project": "pytorch_ssd",
+      "source_path": "application/src/pulp_nn_add.c",
+      "sha256": "9e28b38bd9ee6653c2b638fac97104ced0140e934fbe2a500c384a9d1175d23f"
+    },
+    "aideck-person-following/application/src/pulp_nn_avgpool.c": {
+      "source_project": "pytorch_ssd",
+      "source_path": "application/src/pulp_nn_avgpool.c",
+      "sha256": "928440be6145a7e007672caab2a8b37e24c8d3db24e2d037b5ad11992d80c995"
+    },
+    "aideck-person-following/application/src/pulp_nn_conv_Co_parallel.c": {
+      "source_project": "pytorch_ssd",
+      "source_path": "application/src/pulp_nn_conv_Co_parallel.c",
+      "sha256": "0ef4902edbd6952d14359f9bde029e9fc459fd1f6a46354bdc795e5190ddd43d"
+    },
+    "aideck-person-following/application/src/pulp_nn_conv_HoWo_parallel.c": {
+      "source_project": "pytorch_ssd",
+      "source_path": "application/src/pulp_nn_conv_HoWo_parallel.c",
+      "sha256": "bb788a0b320533c96294f9c4ae465c95d207a7f46d011b73ee2c118aca9ebe99"
+    },
+    "aideck-person-following/application/src/pulp_nn_conv_Ho_parallel.c": {
+      "source_project": "pytorch_ssd",
+      "source_path": "application/src/pulp_nn_conv_Ho_parallel.c",
+      "sha256": "3969bb53b108259ba6c3bd0929e7dcbf18bac1bdfd7c12fe9c246cb30a056625"
+    },
+    "aideck-person-following/application/src/pulp_nn_depthwise_3x3_s1.c": {
+      "source_project": "pytorch_ssd",
+      "source_path": "application/src/pulp_nn_depthwise_3x3_s1.c",
+      "sha256": "2a32a1d9dea491a0e5a244b60c1cb5d70c70f160c87b483bace260e5f44d23d8"
+    },
+    "aideck-person-following/application/src/pulp_nn_depthwise_generic.c": {
+      "source_project": "pytorch_ssd",
+      "source_path": "application/src/pulp_nn_depthwise_generic.c",
+      "sha256": "33c923ba9c6ff7be75a059a4345055e4f06e7b33b78e58909f61ddf45289c947"
+    },
+    "aideck-person-following/application/src/pulp_nn_depthwise_generic_less_4_weights.c": {
+      "source_project": "pytorch_ssd",
+      "source_path": "application/src/pulp_nn_depthwise_generic_less_4_weights.c",
+      "sha256": "92872fa2e1957500905f770f2962d151f7919eb647ce5e7cdf94d428e4412bfc"
+    },
+    "aideck-person-following/application/src/pulp_nn_linear.c": {
+      "source_project": "pytorch_ssd",
+      "source_path": "application/src/pulp_nn_linear.c",
+      "sha256": "5f7e0a46f4e172bf99a18f4e273c177e5919567f6b02888d32ca456f3e0df5f4"
+    },
+    "aideck-person-following/application/src/pulp_nn_linear_out_32.c": {
+      "source_project": "pytorch_ssd",
+      "source_path": "application/src/pulp_nn_linear_out_32.c",
+      "sha256": "32db4234ab9af18cce31e835063e9b8d87c52564d9bc38c8ba227a31ef225d0d"
+    },
+    "aideck-person-following/application/src/pulp_nn_matmul.c": {
+      "source_project": "pytorch_ssd",
+      "source_path": "application/src/pulp_nn_matmul.c",
+      "sha256": "26945923234d02aed95897b6138c162dac5f995fc600f71d51d2073378d26477"
+    },
+    "aideck-person-following/application/src/pulp_nn_maxpool.c": {
+      "source_project": "pytorch_ssd",
+      "source_path": "application/src/pulp_nn_maxpool.c",
+      "sha256": "800226b3f7177a83354d770a3fa2cd9c47a437c7f0982f2711d44bb9cf012dbd"
+    },
+    "aideck-person-following/application/src/pulp_nn_pointwise_Co_parallel.c": {
+      "source_project": "pytorch_ssd",
+      "source_path": "application/src/pulp_nn_pointwise_Co_parallel.c",
+      "sha256": "b173adafa370fe519bcea76bf4011628f7a93da80c8dd69f965b5fd0c8c24a70"
+    },
+    "aideck-person-following/application/src/pulp_nn_pointwise_HoWo_parallel.c": {
+      "source_project": "pytorch_ssd",
+      "source_path": "application/src/pulp_nn_pointwise_HoWo_parallel.c",
+      "sha256": "2ff2795bac595a823fb635328ebc574d9625e0dcb421cec069727ee159276c9d"
+    },
+    "aideck-person-following/application/src/pulp_nn_pointwise_Ho_parallel.c": {
+      "source_project": "pytorch_ssd",
+      "source_path": "application/src/pulp_nn_pointwise_Ho_parallel.c",
+      "sha256": "d0b75574cb86e3a989092d2f79f122ece0452d6d53fc25bf0252a7c0542962ac"
+    },
+    "aideck-person-following/application/src/pulp_nn_utils.c": {
+      "source_project": "pytorch_ssd",
+      "source_path": "application/src/pulp_nn_utils.c",
+      "sha256": "6cb903143b5023572267895f0644c54023882c64e197174495ea67a4f9c918f1"
+    },
+    "aideck-person-following/application/validation/manifest.json": {
+      "source_project": "pytorch_ssd",
+      "source_path": "application/validation/manifest.json",
+      "sha256": "8e4b3503e9c63489f9bac8dea4283482068ec9cf99e42ad71e02133694a2517d"
+    },
+    "aideck-person-following/application/validation/output.txt": {
+      "source_project": "pytorch_ssd",
+      "source_path": "application/validation/output.txt",
+      "sha256": "126dba6b9a87d660763a27659a63b64c9e41dce1173a80e8bbfde1e9bb1bfb58"
+    },
+    "aideck-person-following/application/vars.mk": {
+      "source_project": "pytorch_ssd",
+      "source_path": "application/vars.mk",
+      "sha256": "1d3f169cb6e8158884eed5bb9189681d5a119b8069128c5501e3b3159a5adeb6"
+    },
+    "aideck-person-following/hardware/plain_follow_aideck/README.md": {
+      "source_project": "pytorch_ssd",
+      "source_path": "hardware/plain_follow_aideck/README.md",
+      "sha256": "c79454da5f320c677bbc184aa60ee04a0c1179ec83142f8d2340dc3acf63eb45"
+    },
+    "aideck-person-following/hardware/plain_follow_aideck/alive.c": {
+      "source_project": "pytorch_ssd",
+      "source_path": "hardware/plain_follow_aideck/alive.c",
+      "sha256": "adbc9290b882379252b7b65ad4a1e655ab0ce581e9789238f6e258277c9f6eac"
+    },
+    "aideck-person-following/hardware/plain_follow_aideck/camera.c": {
+      "source_project": "pytorch_ssd",
+      "source_path": "hardware/plain_follow_aideck/camera.c",
+      "sha256": "1154b5ea383514a8ada070e4a2ff7003927489f17e3fa3748b8c358a7a4c3f03"
+    },
+    "aideck-person-following/hardware/plain_follow_aideck/main.c": {
+      "source_project": "pytorch_ssd",
+      "source_path": "hardware/plain_follow_aideck/main.c",
+      "sha256": "3791ba748a688e400846739c56ed0f5aefc333e2beca2f562307a4ea42fa2c54"
+    },
+    "aideck-person-following/hardware/plain_follow_aideck/memory.c": {
+      "source_project": "pytorch_ssd",
+      "source_path": "hardware/plain_follow_aideck/memory.c",
+      "sha256": "90172d300223761283e1e248a7972608fa88695a9859c08f152312d659dffb29"
+    },
+    "aideck-person-following/hardware/plain_follow_aideck/preprocess.h": {
+      "source_project": "pytorch_ssd",
+      "source_path": "hardware/plain_follow_aideck/preprocess.h",
+      "sha256": "2fe327344e04b6f3f8aa4bfb94d356cfdb1841a1a10eb3e4fa4883fc86dd51fe"
+    },
+    "aideck-person-following/hardware/plain_follow_aideck/resize_coeffs.h": {
+      "source_project": "pytorch_ssd",
+      "source_path": "hardware/plain_follow_aideck/resize_coeffs.h",
+      "sha256": "0d951ce9b0e01b77f1f57f83d02aadc445aacf2db00d4958ef502c26bac87b5d"
+    },
+    "aideck-person-following/hardware/plain_follow_aideck/vendor/cpx/README.md": {
+      "source_project": "pytorch_ssd",
+      "source_path": "hardware/plain_follow_aideck/vendor/cpx/README.md",
+      "sha256": "7d070d9d008cb443b47fcdab42bbff368320cd8886e0d9b3bce3d4bccbdc9905"
+    },
+    "aideck-person-following/hardware/plain_follow_aideck/vendor/cpx/inc/com.h": {
+      "source_project": "pytorch_ssd",
+      "source_path": "hardware/plain_follow_aideck/vendor/cpx/inc/com.h",
+      "sha256": "5549907bee6f2a05137c1319e87a8bfd3dd66ac79acb5c32707757165e350cca"
+    },
+    "aideck-person-following/hardware/plain_follow_aideck/vendor/cpx/inc/cpx.h": {
+      "source_project": "pytorch_ssd",
+      "source_path": "hardware/plain_follow_aideck/vendor/cpx/inc/cpx.h",
+      "sha256": "e28c04e016c0d2edbf936d7983b08274902a325f535bfcf98cee890d99c156f1"
+    },
+    "aideck-person-following/hardware/plain_follow_aideck/vendor/cpx/src/com.c": {
+      "source_project": "pytorch_ssd",
+      "source_path": "hardware/plain_follow_aideck/vendor/cpx/src/com.c",
+      "sha256": "d7801c19c791e19636b8472046fde78f991e49dbdfcd6ffe7b28d56f85066a3a"
+    },
+    "aideck-person-following/hardware/plain_follow_aideck/vendor/cpx/src/cpx.c": {
+      "source_project": "pytorch_ssd",
+      "source_path": "hardware/plain_follow_aideck/vendor/cpx/src/cpx.c",
+      "sha256": "379871366234000d6acccdc8408c2c0f926d723d3ca39741254f489a25b8c6ab"
+    },
+    "aideck-person-following/hardware/plain_follow_aideck/wifi.h": {
+      "source_project": "pytorch_ssd",
+      "source_path": "hardware/plain_follow_aideck/wifi.h",
+      "sha256": "2fd1ffa1091baf57466f8cf3e868114f9f34423dfcaefb20741a291da7783677"
+    },
+    "aideck-person-following/dory_configs/config_person_ssd.json": {
+      "source_project": "pytorch_ssd",
+      "source_path": "dory_configs/config_person_ssd.json",
+      "sha256": "fa192979bd9d6089b310071d588ac0a254d0a4c0d5b757d047de28fe6f3f8d55"
+    },
+    "aideck-person-following/models/follow_model_factory.py": {
+      "source_project": "pytorch_ssd",
+      "source_path": "models/follow_model_factory.py",
+      "sha256": "841b88fffc7e01040e86dd1433263b07f78251c7c72a3509c2756dde506b5f0d"
+    },
+    "aideck-person-following/models/hybrid_follow_net.py": {
+      "source_project": "pytorch_ssd",
+      "source_path": "models/hybrid_follow_net.py",
+      "sha256": "ba01303527ea435da8c29c79bdcd4bc9c1ab83653dc2abb517c40a7760f4bb0d"
+    },
+    "aideck-person-following/models/quant_native_follow_net.py": {
+      "source_project": "pytorch_ssd",
+      "source_path": "models/quant_native_follow_net.py",
+      "sha256": "6e978c101c6a0d4f13871440e11d45b8c45b4f277c065889f071c295e244a1df"
+    },
+    "aideck-person-following/models/ssd_mobilenet_v2.py": {
+      "source_project": "pytorch_ssd",
+      "source_path": "models/ssd_mobilenet_v2.py",
+      "sha256": "981592c2cd20a8d00891ce56c6691c4fd6b8cd6e28edab7f8355cbec710215c7"
+    },
+    "aideck-person-following/models/ssd_mobilenet_v2_raw.py": {
+      "source_project": "pytorch_ssd",
+      "source_path": "models/ssd_mobilenet_v2_raw.py",
+      "sha256": "1b4cf675cf1c50dcf23910b185e735f71cb195ccdfa21a34873f1cedfa43bb71"
+    },
+    "aideck-person-following/utils/coco_follow_regression.py": {
+      "source_project": "pytorch_ssd",
+      "source_path": "utils/coco_follow_regression.py",
+      "sha256": "905997f1fdccade6c98848219e9cf814d132772c80840954f0c300cc3ce9f831"
+    },
+    "aideck-person-following/utils/coco_person.py": {
+      "source_project": "pytorch_ssd",
+      "source_path": "utils/coco_person.py",
+      "sha256": "5a11c1bb235a1b1e22d1479f5b4e6a3e9f9602600e135add825d30bcaae1d10a"
+    },
+    "aideck-person-following/utils/follow_task.py": {
+      "source_project": "pytorch_ssd",
+      "source_path": "utils/follow_task.py",
+      "sha256": "352ff2430071b080ee3ff9f86d81d80dc079e6533bdc5ded56836d7bb5503894"
+    },
+    "aideck-person-following/utils/transforms.py": {
+      "source_project": "pytorch_ssd",
+      "source_path": "utils/transforms.py",
+      "sha256": "de9e74819eb015690d5f48eb8f585ac817ab899e678a06e9808341be60ab98f8"
+    },
+    "aideck-person-following/nemo/export_nemo_quant.py": {
+      "source_project": "pytorch_ssd",
+      "source_path": "nemo/export_nemo_quant.py",
+      "sha256": "321c50a97fc10114c75202917ba439b04c6135a61741739b6e9c687c56180508"
+    },
+    "aideck-person-following/nemo/export_nemo_quant_analysis.py": {
+      "source_project": "pytorch_ssd",
+      "source_path": "nemo/export_nemo_quant_analysis.py",
+      "sha256": "1c79378c3f34c7dbdc71a415583592e36784f4abc323234df02c6be6f1782a2a"
+    },
+    "aideck-person-following/nemo/export_nemo_quant_cli.py": {
+      "source_project": "pytorch_ssd",
+      "source_path": "nemo/export_nemo_quant_cli.py",
+      "sha256": "1a29218e47f06506789b781fbac3884ac8a9a9a784657fa6ee54743568c96570"
+    },
+    "aideck-person-following/nemo/export_nemo_quant_core.py": {
+      "source_project": "pytorch_ssd",
+      "source_path": "nemo/export_nemo_quant_core.py",
+      "sha256": "185d2ba04fd7350037348f2410ca00a70ea63c4785839bad46a96b3ed59019c5"
+    },
+    "aideck-person-following/nemo/export_nemo_quant_presets.py": {
+      "source_project": "pytorch_ssd",
+      "source_path": "nemo/export_nemo_quant_presets.py",
+      "sha256": "59005974306626402e419bd7a853780c816a224bdabd0d8ae9b2e6d3ab1645ad"
+    },
+    "aideck-person-following/nemo/export_nemo_quant_scopes.py": {
+      "source_project": "pytorch_ssd",
+      "source_path": "nemo/export_nemo_quant_scopes.py",
+      "sha256": "3fc74616803250e26774adbf911711aaeb3dd83635014482fca8cebe715310da"
+    },
+    "aideck-person-following/nemo/export_nemo_quant_sweeps.py": {
+      "source_project": "pytorch_ssd",
+      "source_path": "nemo/export_nemo_quant_sweeps.py",
+      "sha256": "608db13db0fdf7090125514e319b0987fb152f5a360248b3cd00f99712d50b45"
+    },
+    "aideck-person-following/tools/build_aideck_plain_follow.py": {
+      "source_project": "pytorch_ssd",
+      "source_path": "tools/build_aideck_plain_follow.py",
+      "sha256": "823eaf288d8465146f268bfdbcfdd2a2ce69312dc43935d8652ce551ef36f98d"
+    },
+    "aideck-person-following/tools/capture_aideck_console.py": {
+      "source_project": "pytorch_ssd",
+      "source_path": "tools/capture_aideck_console.py",
+      "sha256": "d5e381b827b411c40b5589c820870a03bf2daa31abf829e4436e478a51b9d900"
+    },
+    "aideck-person-following/tools/capture_aideck_follow.py": {
+      "source_project": "pytorch_ssd",
+      "source_path": "tools/capture_aideck_follow.py",
+      "sha256": "bd651714163c082ffafa9b98f59e71332ffb5cb2193339ad525533bc2768bd79"
+    },
+    "aideck-person-following/tools/check_aideck_preprocess.py": {
+      "source_project": "pytorch_ssd",
+      "source_path": "tools/check_aideck_preprocess.py",
+      "sha256": "0612849297f455fe1c3b3aeff7b5ddceeb7dc0810264fa3a7888ec600cb3d977"
+    },
+    "aideck-person-following/tools/crazysim_frame.py": {
+      "source_project": "pytorch_ssd",
+      "source_path": "tools/crazysim_frame.py",
+      "sha256": "86d41122fd1ca7e8de2bd0b1c1ae186f3e43993b05a60d1e36bd8652ae9460f2"
+    },
+    "aideck-person-following/tools/flight_emergency_stop.py": {
+      "source_project": "pytorch_ssd",
+      "source_path": "tools/flight_emergency_stop.py",
+      "sha256": "5ed5c75356d415276c0b928cc34a0c4f52a8b4123124adebb8c31eff1a776b74"
+    },
+    "aideck-person-following/tools/follow_policy.py": {
+      "source_project": "pytorch_ssd",
+      "source_path": "tools/follow_policy.py",
+      "sha256": "80ea65e967b60da8a7ecd7c9f5604971755d8edb476393496a75fbdf03c281ed"
+    },
+    "aideck-person-following/tools/gvsoc_follow_runner.py": {
+      "source_project": "pytorch_ssd",
+      "source_path": "tools/gvsoc_follow_runner.py",
+      "sha256": "d397e6a78aa7fa84ebd5b403faa9a52df44ba43e1ac3bdf06111457b617a13de"
+    },
+    "aideck-person-following/tools/patch_gap8_bn_quant_int64.py": {
+      "source_project": "pytorch_ssd",
+      "source_path": "tools/patch_gap8_bn_quant_int64.py",
+      "sha256": "19d881e73a21fec67953cb492aa2055e3a6d51f36c7d7c1ce4c75f110e01b2be"
+    },
+    "aideck-person-following/tools/patch_gap8_network_trace.py": {
+      "source_project": "pytorch_ssd",
+      "source_path": "tools/patch_gap8_network_trace.py",
+      "sha256": "83dad95fa31e5d5f00d5d9e80c67a29709c64421685b0e1ce246b4abf6f2d944"
+    },
+    "aideck-person-following/tools/reapply_gap8_raw_residual_patches.py": {
+      "source_project": "pytorch_ssd",
+      "source_path": "tools/reapply_gap8_raw_residual_patches.py",
+      "sha256": "7f010fb1b4b837046ae29ae2322fb5e4d036772664f44c29d31342be25de46d0"
+    },
+    "aideck-person-following/tools/run_aideck_val_impl.sh": {
+      "source_project": "pytorch_ssd",
+      "source_path": "tools/run_aideck_val_impl.sh",
+      "sha256": "feb57924165eb7a538b27a39b657e73b323b1637423f2cfd3f0e28a63f58d759"
+    },
+    "aideck-person-following/tools/run_crazysim_follow.py": {
+      "source_project": "pytorch_ssd",
+      "source_path": "tools/run_crazysim_follow.py",
+      "sha256": "c369efcae69ea21b9144c343ead3d81055858a34789a95ae16596aed9fd386cf"
+    },
+    "aideck-person-following/tools/run_real_image_val_impl.sh": {
+      "source_project": "pytorch_ssd",
+      "source_path": "tools/run_real_image_val_impl.sh",
+      "sha256": "a79ba910abe3281d1ccf9f2e2376c61f24a96fb629d60afa76afe619b37186cd"
+    },
+    "aideck-person-following/tools/verify_aideck_memory.py": {
+      "source_project": "pytorch_ssd",
+      "source_path": "tools/verify_aideck_memory.py",
+      "sha256": "a7b2295ea2cf80e87f1f5d0ff64607e99ab519ced9c7ef74f4a6b294ebb7116c"
+    },
+    "aideck-person-following/tools/verify_aideck_output.py": {
+      "source_project": "pytorch_ssd",
+      "source_path": "tools/verify_aideck_output.py",
+      "sha256": "50ef61a64c6f0a02e6121bcacd74eba9c97aca9b07856e4c99a249a44bbde0d1"
+    },
+    "aideck-person-following/tools/verify_plain_follow_handoff.py": {
+      "source_project": "pytorch_ssd",
+      "source_path": "tools/verify_plain_follow_handoff.py",
+      "sha256": "9320fe9beb643b5be179253a1237c10da63a42f208b0bd662ea9af7d1e358a37"
+    },
+    "aideck-person-following/tests/test_flight_emergency_stop.py": {
+      "source_project": "pytorch_ssd",
+      "source_path": "tests/test_flight_emergency_stop.py",
+      "sha256": "4342f4d137e93bb1df4eb1cfdda0d40a146ffe7b890ad257b49ee7a6c0c437e2"
+    },
+    "aideck-person-following/tests/test_patch_gap8_bn_quant_int64.py": {
+      "source_project": "pytorch_ssd",
+      "source_path": "tests/test_patch_gap8_bn_quant_int64.py",
+      "sha256": "2f015a60c75947b0a3b7e58e19188a7a5e6910009f59c26402b7899d67faf5b3"
+    },
+    "aideck-person-following/tests/test_plain_follow_release_promotion.py": {
+      "source_project": "pytorch_ssd",
+      "source_path": "tests/test_plain_follow_release_promotion.py",
+      "sha256": "443c006a8ff5d386d8e9a1ec1c5c453a3f9f1057ceae36b9374714d641f1abea"
+    },
+    "aideck-person-following/tests/test_verify_plain_follow_handoff.py": {
+      "source_project": "pytorch_ssd",
+      "source_path": "tests/test_verify_plain_follow_handoff.py",
+      "sha256": "00d5f5e70da77e94e68a7a443c808a0c65cfad7d5ab7f5d32349f2e16b073668"
+    },
+    "aideck-person-following/export/check_export_nemo_quant_determinism.py": {
+      "source_project": "pytorch_ssd",
+      "source_path": "export/check_export_nemo_quant_determinism.py",
+      "sha256": "45dc4034855d602360fe1077c1ebe215bb2253b7910bd485262d7c520754df8d"
+    },
+    "aideck-person-following/export/strip_transpose.py": {
+      "source_project": "pytorch_ssd",
+      "source_path": "export/strip_transpose.py",
+      "sha256": "3b6ffc050847ea795f8c1eb8c1b97c2cd6418c62ba8f350bbca34cccae232266"
+    },
+    "aideck-person-following/export/compare_hybrid_follow_stages.py": {
+      "source_project": "pytorch_ssd",
+      "source_path": "export/compare_hybrid_follow_stages.py",
+      "sha256": "27a85001100d3b78096362ef2b172450181ab8183644b51bbaf3dbdfc72eda38"
+    },
+    "aideck-person-following/export/compare_gap8_layer_bytes.py": {
+      "source_project": "pytorch_ssd",
+      "source_path": "export/compare_gap8_layer_bytes.py",
+      "sha256": "402fb090ad21958826a2a15f99f9a9922fbd7354ddaa7179099c61f37f98957e"
+    },
+    "aideck-person-following/export/README.md": {
+      "source_project": "pytorch_ssd",
+      "source_path": "export/README.md",
+      "sha256": "cd90e8b8dd44ca446e38bf505ebb53b0b35a5e02673cd3bc663cc8ccf4a95f28"
+    },
+    "aideck-person-following/export/config_person_ssd_runtime.json": {
+      "source_project": "pytorch_ssd",
+      "source_path": "export/config_person_ssd_runtime.json",
+      "sha256": "1a418b4fb5cf151cc0ed9267d0d406bdde0889479cf9ae528fc83ebad834a52e"
+    },
+    "aideck-person-following/export/validate_follow_rep16_overlays.py": {
+      "source_project": "pytorch_ssd",
+      "source_path": "export/validate_follow_rep16_overlays.py",
+      "sha256": "746f9a63f3b3d26a0f1872a1124afdf6dfa8a509479d4645d31a2281cd5c7d4c"
+    },
+    "aideck-person-following/export/simplify_onnx.py": {
+      "source_project": "pytorch_ssd",
+      "source_path": "export/simplify_onnx.py",
+      "sha256": "3448f09f9e26d75a3d26e0d9584f146f937e3bc1520359eb39ddcf584481053a"
+    },
+    "aideck-person-following/export/evaluate_quant_native_follow.py": {
+      "source_project": "pytorch_ssd",
+      "source_path": "export/evaluate_quant_native_follow.py",
+      "sha256": "90557a4938dc8d55f8a0703b6f9ed9d45ca1926fdea72a7314302d15fcce73f5"
+    },
+    "aideck-person-following/export/generate_dory_io_artifacts.py": {
+      "source_project": "pytorch_ssd",
+      "source_path": "export/generate_dory_io_artifacts.py",
+      "sha256": "13b3a4a1ae1a7c8b4a2aa67a41b3169c7105736577aa3b102a9bae1e46ed0be7"
+    },
+    "aideck-person-following/export/build_follow_calibration_manifest.py": {
+      "source_project": "pytorch_ssd",
+      "source_path": "export/build_follow_calibration_manifest.py",
+      "sha256": "97a7c89e2d9801d6ce066c2dc509395166fc5c66b4d779a9c558fe8f5ce0fd37"
+    },
+    "aideck-person-following/export/dory_semantic_follow_inference.py": {
+      "source_project": "pytorch_ssd",
+      "source_path": "export/dory_semantic_follow_inference.py",
+      "sha256": "bc6abd504105ec74c45b552a94d124fa3935af77bc8de4b8125f72866ff9275b"
+    },
+    "aideck-person-following/export/check_model_compatibility.py": {
+      "source_project": "pytorch_ssd",
+      "source_path": "export/check_model_compatibility.py",
+      "sha256": "5d54e40eb48dd0467613775bbbfc173db06565ea54723b9f4dd726d4bf76cfa8"
+    },
+    "aideck-person-following/export/config_person_ssd_runtime_gray1_128.json": {
+      "source_project": "pytorch_ssd",
+      "source_path": "export/config_person_ssd_runtime_gray1_128.json",
+      "sha256": "8ddb6acc5650ec53c2846d49cb61e8f9cdf6f7bc6dfb3ee4429c6e2fc127181d"
+    },
+    "aideck-person-following/export/hybrid_follow_image_artifacts.py": {
+      "source_project": "pytorch_ssd",
+      "source_path": "export/hybrid_follow_image_artifacts.py",
+      "sha256": "e4a1a8ca586c09c4f6edc98ccdde011214d5f2d215da88bde615a31884c59cb3"
+    },
+    "aideck-person-following/export/sweep_hybrid_follow_quant_drift.py": {
+      "source_project": "pytorch_ssd",
+      "source_path": "export/sweep_hybrid_follow_quant_drift.py",
+      "sha256": "dd319e62d913f1029771f2a93e7e0c9ffb45771c4a10f2bc8567eaf36a38f1c7"
+    },
+    "aideck-person-following/export/visualize_hybrid_follow_batch.py": {
+      "source_project": "pytorch_ssd",
+      "source_path": "export/visualize_hybrid_follow_batch.py",
+      "sha256": "c32aba83686a9185bff5e1517b78f1cba4b27a94c319454659520154e3785536"
+    },
+    "aideck-person-following/export/strip_min.py": {
+      "source_project": "pytorch_ssd",
+      "source_path": "export/strip_min.py",
+      "sha256": "b331a21bf43b28b48d31c13d8bdae77e97ee88623ea9faa8a4331f3376c48e32"
+    },
+    "aideck-person-following/export/visualize_hybrid_follow_prediction.py": {
+      "source_project": "pytorch_ssd",
+      "source_path": "export/visualize_hybrid_follow_prediction.py",
+      "sha256": "e1b4d603aaa39eae1429ceb820e7e7e66975a153a3b4a7f37c8c30ef4e68cc88"
+    },
+    "aideck-person-following/export/run_plain_follow_release.py": {
+      "source_project": "pytorch_ssd",
+      "source_path": "export/run_plain_follow_release.py",
+      "sha256": "b097c6d22b3f12a088d4321a78fd6fba78053d48de4ed9e22b96c27d5650bca7"
+    },
+    "aideck-person-following/export/compare_hybrid_follow_export_runs.py": {
+      "source_project": "pytorch_ssd",
+      "source_path": "export/compare_hybrid_follow_export_runs.py",
+      "sha256": "fabcd81dbc78357c77ed9337c2aa68f29c89cc023964faba756f4bf640ecdeed"
+    },
+    "aideck-person-following/export/validate_hybrid_follow_real_images.py": {
+      "source_project": "pytorch_ssd",
+      "source_path": "export/validate_hybrid_follow_real_images.py",
+      "sha256": "a8179113cb9db5fb935d6b681ab50658d1fba1e2b02ff6a6e5a7eb082170ad55"
+    },
+    "aideck-person-following/export/prepare_follow_qat_eval_checkpoint.py": {
+      "source_project": "pytorch_ssd",
+      "source_path": "export/prepare_follow_qat_eval_checkpoint.py",
+      "sha256": "c2d013c28b69c7100d891219df2bd62c79b9f2c5921a4c8c288798e6391d5519"
+    },
+    "aideck-person-following/export/evaluate_hybrid_follow_application.py": {
+      "source_project": "pytorch_ssd",
+      "source_path": "export/evaluate_hybrid_follow_application.py",
+      "sha256": "33ab7dfcdeb82c9e7e312cf62174e76bf2d1115b41c152101a625ea4e4ef3caf"
+    },
+    "aideck-person-following/export/check_hybrid_follow_export_regression.py": {
+      "source_project": "pytorch_ssd",
+      "source_path": "export/check_hybrid_follow_export_regression.py",
+      "sha256": "aa5cb7473e138c54ed0bf7060f80d6ae7258f1d8c12e59aedd515165f7c80c13"
+    },
+    "aideck-person-following/export/build_gap8_layer_manifest.py": {
+      "source_project": "pytorch_ssd",
+      "source_path": "export/build_gap8_layer_manifest.py",
+      "sha256": "9143b61baf0387efdf888e665de4c42486ecd08b0e9f3e7f95dacdf338248ea1"
+    },
+    "aideck-person-following/export/compare_quant_native_follow_rep16_overlays.py": {
+      "source_project": "pytorch_ssd",
+      "source_path": "export/compare_quant_native_follow_rep16_overlays.py",
+      "sha256": "b8c9f90b9bdc7e6367b352c20b7a9d57c72b9c14253aa456bcdf75c27fef8737"
+    },
+    "aideck-person-following/export/strip_affine_mul_add.py": {
+      "source_project": "pytorch_ssd",
+      "source_path": "export/strip_affine_mul_add.py",
+      "sha256": "ffd85b02ca49147ba042f1fff61dc187d5b5cd463f2661223cec41bf981765a3"
+    },
+    "aideck-person-following/export/strip_fake_quant.py": {
+      "source_project": "pytorch_ssd",
+      "source_path": "export/strip_fake_quant.py",
+      "sha256": "e268f3a70bfd1101b215284caba207945c1fd7b9d13faaa6c03a64549ec98ce4"
+    },
+    "aideck-person-following/export/plain_follow/config_plain_follow_runtime.json": {
+      "source_project": "pytorch_ssd",
+      "source_path": "export/plain_follow/config_plain_follow_runtime.json",
+      "sha256": "34786db542a7f931626a09ec83c5af00b7267447e1d0a16f407e0e133455c9d9"
+    },
+    "aideck-person-following/run_all.sh": {
+      "source_project": "pytorch_ssd",
+      "source_path": "run_all.sh",
+      "sha256": "7139ecc34d624e31b53a6d59796b9e3bc44aaa8d8f06fe270854b6e9b39f9d91"
+    },
+    "aideck-person-following/requirements_trainenv.txt": {
+      "source_project": "pytorch_ssd",
+      "source_path": "requirements_trainenv.txt",
+      "sha256": "743c165b60843b7c616dc3af0a07dc4f6c02a92a6774f797d9fb2a950271fa06"
+    },
+    "aideck-person-following/inference_demo.py": {
+      "source_project": "pytorch_ssd",
+      "source_path": "inference_demo.py",
+      "sha256": "b29638fdf2843ca6ce206664da7ac083e4dc64483b08827aaeccadc555b94bc5"
+    },
+    "aideck-person-following/requirements_doryenv.txt": {
+      "source_project": "pytorch_ssd",
+      "source_path": "requirements_doryenv.txt",
+      "sha256": "ddd510b28442b90e42ce9a0023fa80526e86e293740ec26c0793a3dc062c8c66"
+    },
+    "aideck-person-following/inference_follow_demo.py": {
+      "source_project": "pytorch_ssd",
+      "source_path": "inference_follow_demo.py",
+      "sha256": "08863aa7b9be6e75438ab35c9026e4a51116fe6d4f380edfeabe62f44b434d96"
+    },
+    "aideck-person-following/train.py": {
+      "source_project": "pytorch_ssd",
+      "source_path": "train.py",
+      "sha256": "24e37b4eaa50388210b048f5e41ae89afbfd3b8e977240d3ebafa65dd20d2ba5"
+    },
+    "aideck-person-following/requirements_nemoenv.txt": {
+      "source_project": "pytorch_ssd",
+      "source_path": "requirements_nemoenv.txt",
+      "sha256": "7601342ecc4c2f0fcb70ecc3166f15ac6f14f9720d35eaf0d96a8898845edb4b"
+    },
+    "aideck-person-following/aideck_val_main_hybrid.c": {
+      "source_project": "pytorch_ssd",
+      "source_path": "aideck_val_main_hybrid.c",
+      "sha256": "8ecf7570ded273192a7a892be2216b511067ca26e6c0a262816a7ba43b50aee7"
+    },
+    "aideck-person-following/run_val.sh": {
+      "source_project": "pytorch_ssd",
+      "source_path": "run_val.sh",
+      "sha256": "452ae087e3aa9fe3342a8a2040077fd052fb9c74a4c351eab9f25acb4e49df12"
+    },
+    "aideck-person-following/run_plain_follow.sh": {
+      "source_project": "pytorch_ssd",
+      "source_path": "run_plain_follow.sh",
+      "sha256": "0e0606b71fe6a9d07f7a92433a73d3f430b66b65bd96c1f8d9ccc1634daaf47d"
+    },
+    "aideck-person-following/run_plain_follow_app_val.sh": {
+      "source_project": "pytorch_ssd",
+      "source_path": "run_plain_follow_app_val.sh",
+      "sha256": "95ce331ada13866538db669cc76f9797acbf58fdef0d4d1925aa6f8b7bf48ccb"
+    },
+    "aideck-person-following/aideck_val_main_plain_follow.c": {
+      "source_project": "pytorch_ssd",
+      "source_path": "aideck_val_main_plain_follow.c",
+      "sha256": "d379ea3e249a95c3025fd7a72cd89db8b4c3d7f0db3492bb61d0333dc8605673"
+    },
+    "aideck-person-following/artifacts/plain_follow_best_follow_score.pth": {
+      "source_project": "pytorch_ssd",
+      "source_path": "artifacts/plain_follow_best_follow_score.pth",
+      "sha256": "c523048c2703c731573388a7d594d453f238437e2825e956bd92258c8704987b"
+    },
+    "aideck-person-following/artifacts/handoff_2026_08/MANIFEST.sha256": {
+      "source_project": "pytorch_ssd",
+      "source_path": "artifacts/handoff_2026_08/MANIFEST.sha256",
+      "sha256": "77e1cd1162116db45581bc8f5baf6827b4442db32ec2697be962e861c6fcc20e"
+    },
+    "aideck-person-following/artifacts/handoff_2026_08/checkpoints/hybrid_follow_best_follow_score.pth": {
+      "source_project": "pytorch_ssd",
+      "source_path": "artifacts/handoff_2026_08/checkpoints/hybrid_follow_best_follow_score.pth",
+      "sha256": "2d0df26b5d50fa07a0bce0f609f5d00fd2cc465ccc45eed915a358a2ad23c877"
+    },
+    "aideck-person-following/artifacts/handoff_2026_08/checkpoints/hybrid_follow_best_visibility.pth": {
+      "source_project": "pytorch_ssd",
+      "source_path": "artifacts/handoff_2026_08/checkpoints/hybrid_follow_best_visibility.pth",
+      "sha256": "8465257b0d9570010114ce61ab90f4abf178740c63f64cb0086b67ea8e41a319"
+    },
+    "aideck-person-following/artifacts/handoff_2026_08/golden/hybrid_follow_output.txt": {
+      "source_project": "pytorch_ssd",
+      "source_path": "artifacts/handoff_2026_08/golden/hybrid_follow_output.txt",
+      "sha256": "233bb21219217afa88126c6e343ec55cc69a80f9320cf5cd0266889f85be9ccc"
+    },
+    "aideck-person-following/artifacts/handoff_2026_08/golden/plain_follow_output.txt": {
+      "source_project": "pytorch_ssd",
+      "source_path": "artifacts/handoff_2026_08/golden/plain_follow_output.txt",
+      "sha256": "5f77ea01d14d43987f8a2653ecdf4ab9daf3a1a470b8853ca8a01a58e4613c5a"
+    },
+    "aideck-person-following/artifacts/handoff_2026_08/onnx/hybrid_follow_dory.onnx": {
+      "source_project": "pytorch_ssd",
+      "source_path": "artifacts/handoff_2026_08/onnx/hybrid_follow_dory.onnx",
+      "sha256": "97c5f53d663680bf67ac2987f9a3ef79f5b0d30506adc16bff2280c355f1960a"
+    },
+    "aideck-person-following/artifacts/handoff_2026_08/onnx/hybrid_follow_quant_sim.onnx": {
+      "source_project": "pytorch_ssd",
+      "source_path": "artifacts/handoff_2026_08/onnx/hybrid_follow_quant_sim.onnx",
+      "sha256": "97c5f53d663680bf67ac2987f9a3ef79f5b0d30506adc16bff2280c355f1960a"
+    },
+    "aideck-person-following/artifacts/handoff_2026_08/onnx/plain_follow_dory.onnx": {
+      "source_project": "pytorch_ssd",
+      "source_path": "artifacts/handoff_2026_08/onnx/plain_follow_dory.onnx",
+      "sha256": "07cb52f3712f6bb12615ac75606a8f7dffd7eba5caea9b6b33853fa9dfaa8f7c"
+    },
+    "aideck-person-following/artifacts/handoff_2026_08/onnx/plain_follow_quant_sim.onnx": {
+      "source_project": "pytorch_ssd",
+      "source_path": "artifacts/handoff_2026_08/onnx/plain_follow_quant_sim.onnx",
+      "sha256": "4483bec3c75bebf3bf9278da4b33da94fa2ad9bc09a3dfca2ab9c54527cddc34"
+    },
+    "aruco-positioning/webcam_bench/__init__.py": {
+      "source_project": "crazyflie-room-navigation",
+      "source_path": "webcam_bench/__init__.py",
+      "sha256": "eef85156fc9faebf52a63d8b6c4c9c2ed22304122fa732705a0d6db9f14ab8c6"
+    },
+    "aruco-positioning/webcam_bench/__main__.py": {
+      "source_project": "crazyflie-room-navigation",
+      "source_path": "webcam_bench/__main__.py",
+      "sha256": "c5ca5215b3e948eeb8300f3a4b7d481e8c0ef7d7600c4647cbe4f0d9b1588b6d"
+    },
+    "aruco-positioning/webcam_bench/core.py": {
+      "source_project": "crazyflie-room-navigation",
+      "source_path": "webcam_bench/core.py",
+      "sha256": "f8fbebde6365ba1184998dc15d6b82108518c81b6d5a442d299f59c70da49fde"
+    },
+    "aruco-positioning/webcam_bench/corner_probe.py": {
+      "source_project": "crazyflie-room-navigation",
+      "source_path": "webcam_bench/corner_probe.py",
+      "sha256": "5cf03cbbed9bd66a97324f368707ee25fde8ad61aaa2b81324bee2fdfb14cda3"
+    },
+    "aruco-positioning/webcam_bench/files.py": {
+      "source_project": "crazyflie-room-navigation",
+      "source_path": "webcam_bench/files.py",
+      "sha256": "a0151eb36c4d1cdf495636dda9b1a2088fd98497a136521873a310095a6a24ff"
+    },
+    "aruco-positioning/webcam_bench/latest.py": {
+      "source_project": "crazyflie-room-navigation",
+      "source_path": "webcam_bench/latest.py",
+      "sha256": "c52ca240081909096aae6317d5addbaf3f0c7dc9316704218a786d8dc762678f"
+    },
+    "aruco-positioning/webcam_bench/pose.py": {
+      "source_project": "crazyflie-room-navigation",
+      "source_path": "webcam_bench/pose.py",
+      "sha256": "2f431ed0061bd4bf2c0f5d23a8fa022bd2fefdfdfe22a28b528806bbeeba4cdb"
+    },
+    "aruco-positioning/webcam_bench/pose_quality.py": {
+      "source_project": "crazyflie-room-navigation",
+      "source_path": "webcam_bench/pose_quality.py",
+      "sha256": "c311b72e5317f131f462286aa60097b2bfe24d31558948dbf48010a03b985d52"
+    },
+    "aruco-positioning/webcam_bench/usb.py": {
+      "source_project": "crazyflie-room-navigation",
+      "source_path": "webcam_bench/usb.py",
+      "sha256": "df49517e8e21b4813b109b85fb9a6fd848045c60346805239d7d012246621a1a"
+    },
+    "aruco-positioning/webcam_bench/video.py": {
+      "source_project": "crazyflie-room-navigation",
+      "source_path": "webcam_bench/video.py",
+      "sha256": "dae20dc6ea0fe33e3b38f42f948440ffcc26618647fe1b1a8e5b84ff9a977747"
+    },
+    "aruco-positioning/tools/compare_distance_test.py": {
+      "source_project": "crazyflie-room-navigation",
+      "source_path": "tools/compare_distance_test.py",
+      "sha256": "b7e5102bdd6d3b8ccb193c43381072157a7842054dcf4c365d284073678869be"
+    },
+    "aruco-positioning/tools/distance_test.py": {
+      "source_project": "crazyflie-room-navigation",
+      "source_path": "tools/distance_test.py",
+      "sha256": "2645c373fc8ec9af2c63da1d258e09a1efbac0e67f8c77b954ac22d5c5dfd304"
+    },
+    "aruco-positioning/tools/medium_displacement_test.py": {
+      "source_project": "crazyflie-room-navigation",
+      "source_path": "tools/medium_displacement_test.py",
+      "sha256": "6b34210398419fea84cca22270bb1eda6fae88a09c557707b609544cd7ce1fbc"
+    },
+    "aruco-positioning/tools/review_latest_pose.py": {
+      "source_project": "crazyflie-room-navigation",
+      "source_path": "tools/review_latest_pose.py",
+      "sha256": "86308557f729a73f23f02e55ac89c99b23a72df8a433553ed39ed894de1738f2"
+    },
+    "aruco-positioning/tools/validate_corner_probe.py": {
+      "source_project": "crazyflie-room-navigation",
+      "source_path": "tools/validate_corner_probe.py",
+      "sha256": "98dfc1b9604a4db58f802574e03e65e958183d55537836d4a89dac717a884209"
+    },
+    "aruco-positioning/tests/test_camera_pose.py": {
+      "source_project": "crazyflie-room-navigation",
+      "source_path": "tests/test_camera_pose.py",
+      "sha256": "6c99ae2f7c40139f613b262533d32dba4c4e7863b4cb33aba1625c031bab31c9"
+    },
+    "aruco-positioning/tests/test_corner_probe.py": {
+      "source_project": "crazyflie-room-navigation",
+      "source_path": "tests/test_corner_probe.py",
+      "sha256": "33b0d887f60aacf0212beabb681e143e2ce8e578f38d2e519524f057ee270e2c"
+    },
+    "aruco-positioning/tests/test_distance_test.py": {
+      "source_project": "crazyflie-room-navigation",
+      "source_path": "tests/test_distance_test.py",
+      "sha256": "b3cfe3a8c1d82a510419a29a7b6978bdb5926e8bdcdfd79ebbf2fb677ac732de"
+    },
+    "aruco-positioning/tests/test_iphone_recording.py": {
+      "source_project": "crazyflie-room-navigation",
+      "source_path": "tests/test_iphone_recording.py",
+      "sha256": "974ba64557e69ddba1ce4faad51389137c578a42aa1fffae8b7b8b1fee4badfc"
+    },
+    "aruco-positioning/tests/test_iphone_usb.py": {
+      "source_project": "crazyflie-room-navigation",
+      "source_path": "tests/test_iphone_usb.py",
+      "sha256": "1159ac9d2b388fba443166ca5a1ce7ab0ee0f1f3558ac6a359db2ffdbac2a3e3"
+    },
+    "aruco-positioning/tests/test_latest_pose.py": {
+      "source_project": "crazyflie-room-navigation",
+      "source_path": "tests/test_latest_pose.py",
+      "sha256": "2a4f14410532003ce5040802602bfc34ba2befaa2cf0c1b31b81f7fc643fa008"
+    },
+    "aruco-positioning/tests/test_medium_displacement.py": {
+      "source_project": "crazyflie-room-navigation",
+      "source_path": "tests/test_medium_displacement.py",
+      "sha256": "72ba0f3cbb77393d593384a2d290e887de9e3f82bdf4080ff0cde4557c0d50e6"
+    },
+    "aruco-positioning/tests/test_webcam_bench.py": {
+      "source_project": "crazyflie-room-navigation",
+      "source_path": "tests/test_webcam_bench.py",
+      "sha256": "d2b20a3d2db38c9969fc0ff5abf93803b6ce073524f415f268430931070ce6a4"
+    },
+    "aruco-positioning/assets/camera_calibration_v1/checkerboard-9x6.png": {
+      "source_project": "crazyflie-room-navigation",
+      "source_path": "assets/camera_calibration_v1/checkerboard-9x6.png",
+      "sha256": "5f9377b47de818ef621d05649d286568c9b8c06c712993e4e86cf82525abf010"
+    },
+    "aruco-positioning/assets/camera_calibration_v1/target.json": {
+      "source_project": "crazyflie-room-navigation",
+      "source_path": "assets/camera_calibration_v1/target.json",
+      "sha256": "7d3badb22f8ff551ceef4ea647f16743a945e81088ee697959e08df272d39e4a"
+    },
+    "aruco-positioning/assets/webcam_marker_v1/aruco_4x4_50_id1.png": {
+      "source_project": "crazyflie-room-navigation",
+      "source_path": "assets/webcam_marker_v1/aruco_4x4_50_id1.png",
+      "sha256": "089683fd3ba3faa20d1bc43ccef6d9b2d43c3975f5bc5cba094e6c7f89f81abd"
+    },
+    "aruco-positioning/assets/webcam_marker_v1/aruco_id1_40mm.svg": {
+      "source_project": "crazyflie-room-navigation",
+      "source_path": "assets/webcam_marker_v1/aruco_id1_40mm.svg",
+      "sha256": "d5d1736a1e65fab11d5b496fb152760079f85f826ccac297a3fb2a747f348cd1"
+    },
+    "aruco-positioning/assets/webcam_marker_v1/aruco_id1_80mm.svg": {
+      "source_project": "crazyflie-room-navigation",
+      "source_path": "assets/webcam_marker_v1/aruco_id1_80mm.svg",
+      "sha256": "ae9e9282c8367dabd8f4c91ca0570e4a827e7f2c4cf939d32f2afbf6cf411a72"
+    },
+    "aruco-positioning/assets/webcam_marker_v1/print_markers.html": {
+      "source_project": "crazyflie-room-navigation",
+      "source_path": "assets/webcam_marker_v1/print_markers.html",
+      "sha256": "e16afd310983d25346d956c88011354fa68fc340887b99d8d1d6324f65956f16"
+    },
+    "aruco-positioning/data/iphone-calibration-fit-20261111-015359-refined/calibration.json": {
+      "source_project": "crazyflie-room-navigation",
+      "source_path": "data/iphone-calibration-fit-20261111-015359-refined/calibration.json",
+      "sha256": "b362533e3c00e9e3d383d8283e2c3c23b0a3e14224f3f9e3831ed7885adb1ccd"
+    },
+    "aideck-person-following/export/archive/compare_gap8_outputs.py": {
+      "source_project": "pytorch_ssd",
+      "source_path": "export/archive/compare_gap8_outputs.py",
+      "sha256": "36908d108f29bc667521dc43a544d9b30a2391cec133a2853a74bc8367acf758"
+    },
+    "aideck-person-following/export/archive/batch_localize_hybrid_follow_stages.py": {
+      "source_project": "pytorch_ssd",
+      "source_path": "export/archive/batch_localize_hybrid_follow_stages.py",
+      "sha256": "ab796c9b1f15939709c08b11cbe5a1ed91734e04014044039941c1c303ea194e"
+    },
+    "aideck-person-following/export/archive/compare_gap8_final_tensor.py": {
+      "source_project": "pytorch_ssd",
+      "source_path": "export/archive/compare_gap8_final_tensor.py",
+      "sha256": "13db29a4658d8d115025b97b84af04807c1f4d6058e3af63697c03599d047501"
+    },
+    "aideck-person-following/export/archive/run_hybrid_follow_stage4_variant_study.py": {
+      "source_project": "pytorch_ssd",
+      "source_path": "export/archive/run_hybrid_follow_stage4_variant_study.py",
+      "sha256": "22b57eb264a5cffd4adb3d7c70a4abe4715681523fe8bb6698805fe1272ac26d"
+    },
+    "aideck-person-following/export/archive/run_quant_native_follow_study.py": {
+      "source_project": "pytorch_ssd",
+      "source_path": "export/archive/run_quant_native_follow_study.py",
+      "sha256": "ed7a0b37f90ef7f9dd67011272212498d4eae5bcb56fd663abb67fe4889d781f"
+    },
+    "aideck-person-following/export/archive/run_hybrid_follow_earliest_bad_op.py": {
+      "source_project": "pytorch_ssd",
+      "source_path": "export/archive/run_hybrid_follow_earliest_bad_op.py",
+      "sha256": "64bb15a31802791008e101f3f2514350e401e5200059c9ae1d3b66e1d81d586e"
+    },
+    "aideck-person-following/export/plain_follow/application/src/pulp_nn_utils.c": {
+      "source_project": "pytorch_ssd",
+      "source_path": "export/plain_follow/application/src/pulp_nn_utils.c",
+      "sha256": "930ab025864806debecc3931a8f1fff1a188e0028828e58b687b855db132405b"
+    }
+  },
+  "packaging_edits": {
+    "aideck-person-following/tools/run_crazysim_follow.py": "CRAZYSIM_ROOT override for external checkout; no simulation launched.",
+    "aideck-person-following/tests/test_plain_follow_release_promotion.py": "Mark the export-dependent test module skipped when ONNX Runtime is absent; no production behavior changed.",
+    "aideck-person-following/application/README.md": "Replaced inherited long README with concise package-local documentation.",
+    "aideck-person-following/hardware/plain_follow_aideck/README.md": "Replaced inherited long README with concise package-local documentation.",
+    "aideck-person-following/export/README.md": "Replaced inherited long README with concise package-local documentation."
+  },
+  "packaged_file_sha256": {
+    "README.md": "71711c4145cd65bd819a785c03a92bb0b5d6dc6d018d0f636333b65f8fb1dacd",
+    "VALIDATION.json": "514372fc5a5de2c5daf8ca28914a375238894cddf7342cb578cbdd926137a7b1",
+    ".gitattributes": "a36ca2bd776636cf9f6a76d7d04b11f1b29e892e7819c3be05f00acbc6a19a89",
+    "THIRD_PARTY.md": "839214b6fb476c53ef6a8ed3ffd3742c5893c9de98106a57b27fdfd11c188043",
+    ".gitignore": "4172c8cfacf3e5b22fb9c754fd0d27eaafa937ed415823c9dfbdb75fbab78817",
+    "aideck-person-following/run_all.sh": "7139ecc34d624e31b53a6d59796b9e3bc44aaa8d8f06fe270854b6e9b39f9d91",
+    "aideck-person-following/README.md": "5bea4347b2e319edb763034e04c4ff572996efc17a6a3a599e50221062e7afb3",
+    "aideck-person-following/requirements_host.txt": "7897f2c1cb03e68dbc7559315ad726431e9a31d41ea3b16caeb6a63c0bf3681d",
+    "aideck-person-following/requirements_trainenv.txt": "743c165b60843b7c616dc3af0a07dc4f6c02a92a6774f797d9fb2a950271fa06",
+    "aideck-person-following/inference_demo.py": "b29638fdf2843ca6ce206664da7ac083e4dc64483b08827aaeccadc555b94bc5",
+    "aideck-person-following/requirements_doryenv.txt": "ddd510b28442b90e42ce9a0023fa80526e86e293740ec26c0793a3dc062c8c66",
+    "aideck-person-following/inference_follow_demo.py": "08863aa7b9be6e75438ab35c9026e4a51116fe6d4f380edfeabe62f44b434d96",
+    "aideck-person-following/train.py": "24e37b4eaa50388210b048f5e41ae89afbfd3b8e977240d3ebafa65dd20d2ba5",
+    "aideck-person-following/requirements_nemoenv.txt": "7601342ecc4c2f0fcb70ecc3166f15ac6f14f9720d35eaf0d96a8898845edb4b",
+    "aideck-person-following/aideck_val_main_hybrid.c": "8ecf7570ded273192a7a892be2216b511067ca26e6c0a262816a7ba43b50aee7",
+    "aideck-person-following/run_val.sh": "452ae087e3aa9fe3342a8a2040077fd052fb9c74a4c351eab9f25acb4e49df12",
+    "aideck-person-following/run_plain_follow.sh": "0e0606b71fe6a9d07f7a92433a73d3f430b66b65bd96c1f8d9ccc1634daaf47d",
+    "aideck-person-following/run_plain_follow_app_val.sh": "95ce331ada13866538db669cc76f9797acbf58fdef0d4d1925aa6f8b7bf48ccb",
+    "aideck-person-following/aideck_val_main_plain_follow.c": "d379ea3e249a95c3025fd7a72cd89db8b4c3d7f0db3492bb61d0333dc8605673",
+    "docs/validation.md": "e82e636d83d33118d0d5e1501df49370b07283291cd06c05e2ede4133ed0a5f7",
+    "aruco-positioning/README.md": "77f23b170a7f99b89cde6623856d320024042631fbab0d709eee781298b7f8e5",
+    "LICENSES/GPL-3.txt": "3972dc9744f6499f0f9b2dbf76696f2ae7ad8af9b23dde66d6af86c9dfb36986",
+    "LICENSES/Apache-2.0.txt": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30",
+    "tools/publish_github.sh": "59027de7e8c2bf660b77878592e3a518890387c30ea06342fef8995a048f73a4",
+    "aideck-person-following/nemo/export_nemo_quant.py": "321c50a97fc10114c75202917ba439b04c6135a61741739b6e9c687c56180508",
+    "aideck-person-following/nemo/export_nemo_quant_analysis.py": "1c79378c3f34c7dbdc71a415583592e36784f4abc323234df02c6be6f1782a2a",
+    "aideck-person-following/nemo/export_nemo_quant_cli.py": "1a29218e47f06506789b781fbac3884ac8a9a9a784657fa6ee54743568c96570",
+    "aideck-person-following/nemo/export_nemo_quant_core.py": "185d2ba04fd7350037348f2410ca00a70ea63c4785839bad46a96b3ed59019c5",
+    "aideck-person-following/nemo/export_nemo_quant_presets.py": "59005974306626402e419bd7a853780c816a224bdabd0d8ae9b2e6d3ab1645ad",
+    "aideck-person-following/nemo/export_nemo_quant_scopes.py": "3fc74616803250e26774adbf911711aaeb3dd83635014482fca8cebe715310da",
+    "aideck-person-following/nemo/export_nemo_quant_sweeps.py": "608db13db0fdf7090125514e319b0987fb152f5a360248b3cd00f99712d50b45",
+    "aideck-person-following/dory_configs/config_person_ssd.json": "fa192979bd9d6089b310071d588ac0a254d0a4c0d5b757d047de28fe6f3f8d55",
+    "aideck-person-following/export/check_export_nemo_quant_determinism.py": "45dc4034855d602360fe1077c1ebe215bb2253b7910bd485262d7c520754df8d",
+    "aideck-person-following/export/strip_transpose.py": "3b6ffc050847ea795f8c1eb8c1b97c2cd6418c62ba8f350bbca34cccae232266",
+    "aideck-person-following/export/compare_hybrid_follow_stages.py": "27a85001100d3b78096362ef2b172450181ab8183644b51bbaf3dbdfc72eda38",
+    "aideck-person-following/export/compare_gap8_layer_bytes.py": "402fb090ad21958826a2a15f99f9a9922fbd7354ddaa7179099c61f37f98957e",
+    "aideck-person-following/export/README.md": "861b70b10a762c4bb3716f42f37b050824ed8eb5328286ee4baec20ca6632e0a",
+    "aideck-person-following/export/config_person_ssd_runtime.json": "1a418b4fb5cf151cc0ed9267d0d406bdde0889479cf9ae528fc83ebad834a52e",
+    "aideck-person-following/export/validate_follow_rep16_overlays.py": "746f9a63f3b3d26a0f1872a1124afdf6dfa8a509479d4645d31a2281cd5c7d4c",
+    "aideck-person-following/export/simplify_onnx.py": "3448f09f9e26d75a3d26e0d9584f146f937e3bc1520359eb39ddcf584481053a",
+    "aideck-person-following/export/evaluate_quant_native_follow.py": "90557a4938dc8d55f8a0703b6f9ed9d45ca1926fdea72a7314302d15fcce73f5",
+    "aideck-person-following/export/generate_dory_io_artifacts.py": "13b3a4a1ae1a7c8b4a2aa67a41b3169c7105736577aa3b102a9bae1e46ed0be7",
+    "aideck-person-following/export/build_follow_calibration_manifest.py": "97a7c89e2d9801d6ce066c2dc509395166fc5c66b4d779a9c558fe8f5ce0fd37",
+    "aideck-person-following/export/dory_semantic_follow_inference.py": "bc6abd504105ec74c45b552a94d124fa3935af77bc8de4b8125f72866ff9275b",
+    "aideck-person-following/export/check_model_compatibility.py": "5d54e40eb48dd0467613775bbbfc173db06565ea54723b9f4dd726d4bf76cfa8",
+    "aideck-person-following/export/config_person_ssd_runtime_gray1_128.json": "8ddb6acc5650ec53c2846d49cb61e8f9cdf6f7bc6dfb3ee4429c6e2fc127181d",
+    "aideck-person-following/export/hybrid_follow_image_artifacts.py": "e4a1a8ca586c09c4f6edc98ccdde011214d5f2d215da88bde615a31884c59cb3",
+    "aideck-person-following/export/sweep_hybrid_follow_quant_drift.py": "dd319e62d913f1029771f2a93e7e0c9ffb45771c4a10f2bc8567eaf36a38f1c7",
+    "aideck-person-following/export/visualize_hybrid_follow_batch.py": "c32aba83686a9185bff5e1517b78f1cba4b27a94c319454659520154e3785536",
+    "aideck-person-following/export/strip_min.py": "b331a21bf43b28b48d31c13d8bdae77e97ee88623ea9faa8a4331f3376c48e32",
+    "aideck-person-following/export/visualize_hybrid_follow_prediction.py": "e1b4d603aaa39eae1429ceb820e7e7e66975a153a3b4a7f37c8c30ef4e68cc88",
+    "aideck-person-following/export/run_plain_follow_release.py": "b097c6d22b3f12a088d4321a78fd6fba78053d48de4ed9e22b96c27d5650bca7",
+    "aideck-person-following/export/compare_hybrid_follow_export_runs.py": "fabcd81dbc78357c77ed9337c2aa68f29c89cc023964faba756f4bf640ecdeed",
+    "aideck-person-following/export/validate_hybrid_follow_real_images.py": "a8179113cb9db5fb935d6b681ab50658d1fba1e2b02ff6a6e5a7eb082170ad55",
+    "aideck-person-following/export/prepare_follow_qat_eval_checkpoint.py": "c2d013c28b69c7100d891219df2bd62c79b9f2c5921a4c8c288798e6391d5519",
+    "aideck-person-following/export/evaluate_hybrid_follow_application.py": "33ab7dfcdeb82c9e7e312cf62174e76bf2d1115b41c152101a625ea4e4ef3caf",
+    "aideck-person-following/export/check_hybrid_follow_export_regression.py": "aa5cb7473e138c54ed0bf7060f80d6ae7258f1d8c12e59aedd515165f7c80c13",
+    "aideck-person-following/export/build_gap8_layer_manifest.py": "9143b61baf0387efdf888e665de4c42486ecd08b0e9f3e7f95dacdf338248ea1",
+    "aideck-person-following/export/compare_quant_native_follow_rep16_overlays.py": "b8c9f90b9bdc7e6367b352c20b7a9d57c72b9c14253aa456bcdf75c27fef8737",
+    "aideck-person-following/export/strip_affine_mul_add.py": "ffd85b02ca49147ba042f1fff61dc187d5b5cd463f2661223cec41bf981765a3",
+    "aideck-person-following/export/strip_fake_quant.py": "e268f3a70bfd1101b215284caba207945c1fd7b9d13faaa6c03a64549ec98ce4",
+    "aideck-person-following/utils/transforms.py": "de9e74819eb015690d5f48eb8f585ac817ab899e678a06e9808341be60ab98f8",
+    "aideck-person-following/utils/follow_task.py": "352ff2430071b080ee3ff9f86d81d80dc079e6533bdc5ded56836d7bb5503894",
+    "aideck-person-following/utils/coco_person.py": "5a11c1bb235a1b1e22d1479f5b4e6a3e9f9602600e135add825d30bcaae1d10a",
+    "aideck-person-following/utils/coco_follow_regression.py": "905997f1fdccade6c98848219e9cf814d132772c80840954f0c300cc3ce9f831",
+    "aideck-person-following/models/ssd_mobilenet_v2.py": "981592c2cd20a8d00891ce56c6691c4fd6b8cd6e28edab7f8355cbec710215c7",
+    "aideck-person-following/models/quant_native_follow_net.py": "6e978c101c6a0d4f13871440e11d45b8c45b4f277c065889f071c295e244a1df",
+    "aideck-person-following/models/ssd_mobilenet_v2_raw.py": "1b4cf675cf1c50dcf23910b185e735f71cb195ccdfa21a34873f1cedfa43bb71",
+    "aideck-person-following/models/hybrid_follow_net.py": "ba01303527ea435da8c29c79bdcd4bc9c1ab83653dc2abb517c40a7760f4bb0d",
+    "aideck-person-following/models/follow_model_factory.py": "841b88fffc7e01040e86dd1433263b07f78251c7c72a3509c2756dde506b5f0d",
+    "aideck-person-following/tests/test_verify_plain_follow_handoff.py": "00d5f5e70da77e94e68a7a443c808a0c65cfad7d5ab7f5d32349f2e16b073668",
+    "aideck-person-following/tests/test_plain_follow_release_promotion.py": "39fe722dfa3b065e38998a52eb4d3b83714d67514209d56899a48e01e5f22984",
+    "aideck-person-following/tests/test_flight_emergency_stop.py": "4342f4d137e93bb1df4eb1cfdda0d40a146ffe7b890ad257b49ee7a6c0c437e2",
+    "aideck-person-following/tests/test_patch_gap8_bn_quant_int64.py": "2f015a60c75947b0a3b7e58e19188a7a5e6910009f59c26402b7899d67faf5b3",
+    "aideck-person-following/artifacts/plain_follow_best_follow_score.pth": "c523048c2703c731573388a7d594d453f238437e2825e956bd92258c8704987b",
+    "aideck-person-following/tools/verify_aideck_memory.py": "a7b2295ea2cf80e87f1f5d0ff64607e99ab519ced9c7ef74f4a6b294ebb7116c",
+    "aideck-person-following/tools/run_crazysim_follow.py": "0173918fdc8dee9afe78f75a175ef520ce7ae67edee59880e8e97c99d15a6cc5",
+    "aideck-person-following/tools/flight_emergency_stop.py": "5ed5c75356d415276c0b928cc34a0c4f52a8b4123124adebb8c31eff1a776b74",
+    "aideck-person-following/tools/capture_aideck_follow.py": "bd651714163c082ffafa9b98f59e71332ffb5cb2193339ad525533bc2768bd79",
+    "aideck-person-following/tools/check_aideck_preprocess.py": "0612849297f455fe1c3b3aeff7b5ddceeb7dc0810264fa3a7888ec600cb3d977",
+    "aideck-person-following/tools/run_aideck_val_impl.sh": "feb57924165eb7a538b27a39b657e73b323b1637423f2cfd3f0e28a63f58d759",
+    "aideck-person-following/tools/reapply_gap8_raw_residual_patches.py": "7f010fb1b4b837046ae29ae2322fb5e4d036772664f44c29d31342be25de46d0",
+    "aideck-person-following/tools/run_real_image_val_impl.sh": "a79ba910abe3281d1ccf9f2e2376c61f24a96fb629d60afa76afe619b37186cd",
+    "aideck-person-following/tools/patch_gap8_network_trace.py": "83dad95fa31e5d5f00d5d9e80c67a29709c64421685b0e1ce246b4abf6f2d944",
+    "aideck-person-following/tools/build_aideck_plain_follow.py": "823eaf288d8465146f268bfdbcfdd2a2ce69312dc43935d8652ce551ef36f98d",
+    "aideck-person-following/tools/verify_plain_follow_handoff.py": "9320fe9beb643b5be179253a1237c10da63a42f208b0bd662ea9af7d1e358a37",
+    "aideck-person-following/tools/capture_aideck_console.py": "d5e381b827b411c40b5589c820870a03bf2daa31abf829e4436e478a51b9d900",
+    "aideck-person-following/tools/patch_gap8_bn_quant_int64.py": "19d881e73a21fec67953cb492aa2055e3a6d51f36c7d7c1ce4c75f110e01b2be",
+    "aideck-person-following/tools/crazysim_frame.py": "86d41122fd1ca7e8de2bd0b1c1ae186f3e43993b05a60d1e36bd8652ae9460f2",
+    "aideck-person-following/tools/verify_aideck_output.py": "50ef61a64c6f0a02e6121bcacd74eba9c97aca9b07856e4c99a249a44bbde0d1",
+    "aideck-person-following/tools/gvsoc_follow_runner.py": "d397e6a78aa7fa84ebd5b403faa9a52df44ba43e1ac3bdf06111457b617a13de",
+    "aideck-person-following/tools/follow_policy.py": "80ea65e967b60da8a7ecd7c9f5604971755d8edb476393496a75fbdf03c281ed",
+    "aideck-person-following/application/README.md": "86fa68d35a8e7146996f3cfe12d8a59616ba91d9b1ed2b869ef5e886809341b5",
+    "aideck-person-following/application/Makefile": "f7e74729b5893e3cd379f618617c8fe0c198b9c2f41a8fe13c9b63ff19c0ce23",
+    "aideck-person-following/application/vars.mk": "1d3f169cb6e8158884eed5bb9189681d5a119b8069128c5501e3b3159a5adeb6",
+    "aideck-person-following/export/plain_follow/config_plain_follow_runtime.json": "34786db542a7f931626a09ec83c5af00b7267447e1d0a16f407e0e133455c9d9",
+    "aideck-person-following/export/archive/compare_gap8_outputs.py": "36908d108f29bc667521dc43a544d9b30a2391cec133a2853a74bc8367acf758",
+    "aideck-person-following/export/archive/batch_localize_hybrid_follow_stages.py": "ab796c9b1f15939709c08b11cbe5a1ed91734e04014044039941c1c303ea194e",
+    "aideck-person-following/export/archive/compare_gap8_final_tensor.py": "13db29a4658d8d115025b97b84af04807c1f4d6058e3af63697c03599d047501",
+    "aideck-person-following/export/archive/run_hybrid_follow_stage4_variant_study.py": "22b57eb264a5cffd4adb3d7c70a4abe4715681523fe8bb6698805fe1272ac26d",
+    "aideck-person-following/export/archive/run_quant_native_follow_study.py": "ed7a0b37f90ef7f9dd67011272212498d4eae5bcb56fd663abb67fe4889d781f",
+    "aideck-person-following/export/archive/run_hybrid_follow_earliest_bad_op.py": "64bb15a31802791008e101f3f2514350e401e5200059c9ae1d3b66e1d81d586e",
+    "aideck-person-following/export/plain_follow/application/src/pulp_nn_utils.c": "930ab025864806debecc3931a8f1fff1a188e0028828e58b687b855db132405b",
+    "aideck-person-following/hardware/plain_follow_aideck/README.md": "03a70f3408333134f55458ffa3d52b3867a5fab9b152f37740a9ba53c772a3dd",
+    "aideck-person-following/hardware/plain_follow_aideck/preprocess.h": "2fe327344e04b6f3f8aa4bfb94d356cfdb1841a1a10eb3e4fa4883fc86dd51fe",
+    "aideck-person-following/hardware/plain_follow_aideck/alive.c": "adbc9290b882379252b7b65ad4a1e655ab0ce581e9789238f6e258277c9f6eac",
+    "aideck-person-following/hardware/plain_follow_aideck/wifi.h": "2fd1ffa1091baf57466f8cf3e868114f9f34423dfcaefb20741a291da7783677",
+    "aideck-person-following/hardware/plain_follow_aideck/camera.c": "1154b5ea383514a8ada070e4a2ff7003927489f17e3fa3748b8c358a7a4c3f03",
+    "aideck-person-following/hardware/plain_follow_aideck/main.c": "3791ba748a688e400846739c56ed0f5aefc333e2beca2f562307a4ea42fa2c54",
+    "aideck-person-following/hardware/plain_follow_aideck/resize_coeffs.h": "0d951ce9b0e01b77f1f57f83d02aadc445aacf2db00d4958ef502c26bac87b5d",
+    "aideck-person-following/hardware/plain_follow_aideck/memory.c": "90172d300223761283e1e248a7972608fa88695a9859c08f152312d659dffb29",
+    "aideck-person-following/hardware/plain_follow_aideck/vendor/cpx/README.md": "7d070d9d008cb443b47fcdab42bbff368320cd8886e0d9b3bce3d4bccbdc9905",
+    "aideck-person-following/hardware/plain_follow_aideck/vendor/cpx/src/com.c": "d7801c19c791e19636b8472046fde78f991e49dbdfcd6ffe7b28d56f85066a3a",
+    "aideck-person-following/hardware/plain_follow_aideck/vendor/cpx/src/cpx.c": "379871366234000d6acccdc8408c2c0f926d723d3ca39741254f489a25b8c6ab",
+    "aideck-person-following/hardware/plain_follow_aideck/vendor/cpx/inc/cpx.h": "e28c04e016c0d2edbf936d7983b08274902a325f535bfcf98cee890d99c156f1",
+    "aideck-person-following/hardware/plain_follow_aideck/vendor/cpx/inc/com.h": "5549907bee6f2a05137c1319e87a8bfd3dd66ac79acb5c32707757165e350cca",
+    "aideck-person-following/artifacts/handoff_2026_08/MANIFEST.sha256": "77e1cd1162116db45581bc8f5baf6827b4442db32ec2697be962e861c6fcc20e",
+    "aideck-person-following/artifacts/handoff_2026_08/onnx/plain_follow_dory.onnx": "07cb52f3712f6bb12615ac75606a8f7dffd7eba5caea9b6b33853fa9dfaa8f7c",
+    "aideck-person-following/artifacts/handoff_2026_08/onnx/hybrid_follow_quant_sim.onnx": "97c5f53d663680bf67ac2987f9a3ef79f5b0d30506adc16bff2280c355f1960a",
+    "aideck-person-following/artifacts/handoff_2026_08/onnx/plain_follow_quant_sim.onnx": "4483bec3c75bebf3bf9278da4b33da94fa2ad9bc09a3dfca2ab9c54527cddc34",
+    "aideck-person-following/artifacts/handoff_2026_08/onnx/hybrid_follow_dory.onnx": "97c5f53d663680bf67ac2987f9a3ef79f5b0d30506adc16bff2280c355f1960a",
+    "aideck-person-following/artifacts/handoff_2026_08/checkpoints/hybrid_follow_best_follow_score.pth": "2d0df26b5d50fa07a0bce0f609f5d00fd2cc465ccc45eed915a358a2ad23c877",
+    "aideck-person-following/artifacts/handoff_2026_08/checkpoints/hybrid_follow_best_visibility.pth": "8465257b0d9570010114ce61ab90f4abf178740c63f64cb0086b67ea8e41a319",
+    "aideck-person-following/artifacts/handoff_2026_08/golden/hybrid_follow_output.txt": "233bb21219217afa88126c6e343ec55cc69a80f9320cf5cd0266889f85be9ccc",
+    "aideck-person-following/artifacts/handoff_2026_08/golden/plain_follow_output.txt": "5f77ea01d14d43987f8a2653ecdf4ab9daf3a1a470b8853ca8a01a58e4613c5a",
+    "aideck-person-following/application/hex/BNReluConvolution1_weights.hex": "35a622c57ba8d8140b853c1e57ee256c9af5bae549465b39999ce53167711efb",
+    "aideck-person-following/application/hex/BNReluConvolution2_weights.hex": "4103494e7f7fc82cff5632d5b4b3fa7a223d00c870a9e2d856f0920be5bb55d9",
+    "aideck-person-following/application/hex/BNReluConvolution5_weights.hex": "b0b00fc8fd67417bda85fcedb5471300321e3108ba9af85a69c31368adfe875b",
+    "aideck-person-following/application/hex/inputs.hex": "e4546224503ae9aa6f5ef55f627ebff3496bd0d7be695f2760f792fe56e68328",
+    "aideck-person-following/application/hex/BNReluConvolution0_weights.hex": "b29f59b9f97b11c15984fb7d81d79adae5de057a282ea5785b91e9598b41da26",
+    "aideck-person-following/application/hex/BNReluConvolution4_weights.hex": "10efcfdc8ff73a47b8b5eb3c8e337b8dc4c94ffe7918aea287ea983337463d1c",
+    "aideck-person-following/application/hex/BNReluConvolution3_weights.hex": "9f377eac2c2935f75f2344f28628b19416e2c49b221aab0052d8c5e3d16eb218",
+    "aideck-person-following/application/hex/BNReluConvolution6_weights.hex": "d61c472216c38b2c21b3be1df4f048fa805c9965f130966d0333963783a69755",
+    "aideck-person-following/application/hex/FullyConnected8_weights.hex": "85267cd7ce7355fd1b617251ade1936a82806619dc51a1e3fc16f4b92b3fc36f",
+    "aideck-person-following/application/validation/output.txt": "126dba6b9a87d660763a27659a63b64c9e41dce1173a80e8bbfde1e9bb1bfb58",
+    "aideck-person-following/application/validation/manifest.json": "8e4b3503e9c63489f9bac8dea4283482068ec9cf99e42ad71e02133694a2517d",
+    "aideck-person-following/application/src/BNReluConvolution0.c": "16e4220ddc53371bbcec7b8094317ba265151c15f35080b77d319c15d005d7b0",
+    "aideck-person-following/application/src/pulp_nn_linear.c": "5f7e0a46f4e172bf99a18f4e273c177e5919567f6b02888d32ca456f3e0df5f4",
+    "aideck-person-following/application/src/ReluPooling7.c": "9e54195f24c02f37142ae96736223e7cea7ea932dbc1394cb55725d8164b67ad",
+    "aideck-person-following/application/src/net_utils.c": "2de853788154c05597ad4e4ee9ad949b5bf9094df8f0e885cef6812c0eed96c5",
+    "aideck-person-following/application/src/BNReluConvolution3.c": "bb0ad3f49364198c602568154f45749fde83e27c6257bb2a06cef434f9614b7a",
+    "aideck-person-following/application/src/BNReluConvolution2.c": "ec2cf666e1d7a8fc873f88a313bf9bf508252ca05051f148f7f7f328a46e0443",
+    "aideck-person-following/application/src/dory_dma.c": "fc3f6ace89e61ab4ffa0e2b864635c1d87ba65ddd63ac18c0f95e334f1cf4d6a",
+    "aideck-person-following/application/src/pulp_nn_pointwise_Ho_parallel.c": "d0b75574cb86e3a989092d2f79f122ece0452d6d53fc25bf0252a7c0542962ac",
+    "aideck-person-following/application/src/BNReluConvolution5.c": "21144ec497837009262d9af6d0b313c41893a22763121d26c105a9974f0bc125",
+    "aideck-person-following/application/src/pulp_nn_utils.c": "6cb903143b5023572267895f0644c54023882c64e197174495ea67a4f9c918f1",
+    "aideck-person-following/application/src/mem.c": "19c1e5c72b902de023d66ff50f683acc976cda8860db719ca0c1c2f9c1d07a70",
+    "aideck-person-following/application/src/pulp_nn_conv_Ho_parallel.c": "3969bb53b108259ba6c3bd0929e7dcbf18bac1bdfd7c12fe9c246cb30a056625",
+    "aideck-person-following/application/src/pulp_nn_conv_HoWo_parallel.c": "bb788a0b320533c96294f9c4ae465c95d207a7f46d011b73ee2c118aca9ebe99",
+    "aideck-person-following/application/src/pulp_nn_matmul.c": "26945923234d02aed95897b6138c162dac5f995fc600f71d51d2073378d26477",
+    "aideck-person-following/application/src/pulp_nn_pointwise_Co_parallel.c": "b173adafa370fe519bcea76bf4011628f7a93da80c8dd69f965b5fd0c8c24a70",
+    "aideck-person-following/application/src/pulp_nn_pointwise_HoWo_parallel.c": "2ff2795bac595a823fb635328ebc574d9625e0dcb421cec069727ee159276c9d",
+    "aideck-person-following/application/src/main.c": "5240cf77dedb4ff70352c8bdf76ebc0f69fa33de65b576d237ec22015506c3ec",
+    "aideck-person-following/application/src/network.c": "10cdc36719c044a35a6ed42438dd12ac76256b3efa344403019bee4b5f5bbe1f",
+    "aideck-person-following/application/src/BNReluConvolution4.c": "7d3f3b53ff2469723b1e30d6e28f37a3688aecdd31686cc0f1c0e05460bd98b0",
+    "aideck-person-following/application/src/pulp_nn_avgpool.c": "928440be6145a7e007672caab2a8b37e24c8d3db24e2d037b5ad11992d80c995",
+    "aideck-person-following/application/src/FullyConnected8.c": "9ec95acbe86645c430850944e9b818bce4a5ddef79292b43a58215d2fae85be7",
+    "aideck-person-following/application/src/pulp_nn_add.c": "9e28b38bd9ee6653c2b638fac97104ced0140e934fbe2a500c384a9d1175d23f",
+    "aideck-person-following/application/src/pulp_nn_depthwise_3x3_s1.c": "2a32a1d9dea491a0e5a244b60c1cb5d70c70f160c87b483bace260e5f44d23d8",
+    "aideck-person-following/application/src/BNReluConvolution6.c": "d2463ef17aad7a5ce754b9525a0727adb3c04ddb1520055e3ab2dcfef0a6ef9f",
+    "aideck-person-following/application/src/pulp_nn_depthwise_generic.c": "33c923ba9c6ff7be75a059a4345055e4f06e7b33b78e58909f61ddf45289c947",
+    "aideck-person-following/application/src/pulp_nn_conv_Co_parallel.c": "0ef4902edbd6952d14359f9bde029e9fc459fd1f6a46354bdc795e5190ddd43d",
+    "aideck-person-following/application/src/pulp_nn_maxpool.c": "800226b3f7177a83354d770a3fa2cd9c47a437c7f0982f2711d44bb9cf012dbd",
+    "aideck-person-following/application/src/pulp_nn_depthwise_generic_less_4_weights.c": "92872fa2e1957500905f770f2962d151f7919eb647ce5e7cdf94d428e4412bfc",
+    "aideck-person-following/application/src/BNReluConvolution1.c": "6295845a64818a155082a32f62588c4c4cd8cb381a20dcc360c64dfb0c033ffe",
+    "aideck-person-following/application/src/pulp_nn_linear_out_32.c": "32db4234ab9af18cce31e835063e9b8d87c52564d9bc38c8ba227a31ef225d0d",
+    "aideck-person-following/application/inc/BNReluConvolution2.h": "266aba88c8b7626c23580def1ac26c4c206ba9b58edfa59130471c6e6cce9000",
+    "aideck-person-following/application/inc/BNReluConvolution3.h": "d71a17b98a7606cc77263d14750f6aab4b00059dfb9b58655e36ee083cdb6688",
+    "aideck-person-following/application/inc/network.h": "590d5285f569453e43724f7d96f8cb6ab67fa737260038ac280caabb220fa135",
+    "aideck-person-following/application/inc/dory_dma.h": "47a783da52aade49d9b5ad1d643356c459372ca5d5d0f103cacbbb08dcb90b9f",
+    "aideck-person-following/application/inc/BNReluConvolution6.h": "cb4dd9ffb1a4f9dae928cbcf0a20b74717683b24445fd414dc3b65242aff8c60",
+    "aideck-person-following/application/inc/BNReluConvolution0.h": "83e91217e8e2ed38254017a9910fc964d48e5d3dff63a37295ac3da5b324c7fb",
+    "aideck-person-following/application/inc/net_utils.h": "9e919398f1b2235d6f45efca5a5b963f8cc78a2ea42dfd9928e68d0dca960a0e",
+    "aideck-person-following/application/inc/pulp_nn_kernels.h": "e172720a2269f90f1e95ea1c12832b00ff286735bc46fae5ced9015a0c2769bf",
+    "aideck-person-following/application/inc/dory_get_tile.h": "5b65e6ea29cf939451b6aabd21201e85eae8c1b94b9e1905d2ce495c1f224385",
+    "aideck-person-following/application/inc/directional_allocator.h": "91ad8e78ab0b70ee1de6c9ae8052a99ce5b3a205e354d8278815a153a3cb26bf",
+    "aideck-person-following/application/inc/BNReluConvolution1.h": "cbe3f260c0e1a82da15aa622044e77168aa5e2405bb0a5ad65c206c7dc72305f",
+    "aideck-person-following/application/inc/pulp_nn_utils.h": "4677687fc190fe64648f8d9206a0513eb3f8927f252a3c7f4f3534d907a6d2ef",
+    "aideck-person-following/application/inc/ReluPooling7.h": "c25cbf5943e1d377a1eb530080e2da15be82de807ef4e17c7a6298de59a48a1f",
+    "aideck-person-following/application/inc/BNReluConvolution5.h": "da4b0ac3692aafb988957a63d02f7dda86d8ed867780a76641c4180a746785de",
+    "aideck-person-following/application/inc/BNReluConvolution4.h": "8915882a2e749b1f6afa7ec143df2b3efbc23695d7406136f8a615bea500db0b",
+    "aideck-person-following/application/inc/FullyConnected8.h": "0dc6909595c86a1911baff4576d02dc2a7375edf3a62d41efb18709cc364764b",
+    "aideck-person-following/application/inc/mem.h": "7d93cafc360eb12f3e78172905bc17f0ab490956f1a72d838ddcf36a39800eb1",
+    "aideck-person-following/application/inc/mchan.h": "dc0f989ac2d18051953ee55d8ade09eb5cc63995fcfc978b17bdbb3fe542ca93",
+    "aruco-positioning/tests/test_iphone_usb.py": "1159ac9d2b388fba443166ca5a1ce7ab0ee0f1f3558ac6a359db2ffdbac2a3e3",
+    "aruco-positioning/tests/test_webcam_bench.py": "d2b20a3d2db38c9969fc0ff5abf93803b6ce073524f415f268430931070ce6a4",
+    "aruco-positioning/tests/test_corner_probe.py": "33b0d887f60aacf0212beabb681e143e2ce8e578f38d2e519524f057ee270e2c",
+    "aruco-positioning/tests/test_distance_test.py": "b3cfe3a8c1d82a510419a29a7b6978bdb5926e8bdcdfd79ebbf2fb677ac732de",
+    "aruco-positioning/tests/test_medium_displacement.py": "72ba0f3cbb77393d593384a2d290e887de9e3f82bdf4080ff0cde4557c0d50e6",
+    "aruco-positioning/tests/test_camera_pose.py": "6c99ae2f7c40139f613b262533d32dba4c4e7863b4cb33aba1625c031bab31c9",
+    "aruco-positioning/tests/test_latest_pose.py": "2a4f14410532003ce5040802602bfc34ba2befaa2cf0c1b31b81f7fc643fa008",
+    "aruco-positioning/tests/test_iphone_recording.py": "974ba64557e69ddba1ce4faad51389137c578a42aa1fffae8b7b8b1fee4badfc",
+    "aruco-positioning/tools/medium_displacement_test.py": "6b34210398419fea84cca22270bb1eda6fae88a09c557707b609544cd7ce1fbc",
+    "aruco-positioning/tools/review_latest_pose.py": "86308557f729a73f23f02e55ac89c99b23a72df8a433553ed39ed894de1738f2",
+    "aruco-positioning/tools/distance_test.py": "2645c373fc8ec9af2c63da1d258e09a1efbac0e67f8c77b954ac22d5c5dfd304",
+    "aruco-positioning/tools/compare_distance_test.py": "b7e5102bdd6d3b8ccb193c43381072157a7842054dcf4c365d284073678869be",
+    "aruco-positioning/tools/validate_corner_probe.py": "98dfc1b9604a4db58f802574e03e65e958183d55537836d4a89dac717a884209",
+    "aruco-positioning/webcam_bench/pose.py": "2f431ed0061bd4bf2c0f5d23a8fa022bd2fefdfdfe22a28b528806bbeeba4cdb",
+    "aruco-positioning/webcam_bench/__main__.py": "c5ca5215b3e948eeb8300f3a4b7d481e8c0ef7d7600c4647cbe4f0d9b1588b6d",
+    "aruco-positioning/webcam_bench/corner_probe.py": "5cf03cbbed9bd66a97324f368707ee25fde8ad61aaa2b81324bee2fdfb14cda3",
+    "aruco-positioning/webcam_bench/video.py": "dae20dc6ea0fe33e3b38f42f948440ffcc26618647fe1b1a8e5b84ff9a977747",
+    "aruco-positioning/webcam_bench/latest.py": "c52ca240081909096aae6317d5addbaf3f0c7dc9316704218a786d8dc762678f",
+    "aruco-positioning/webcam_bench/usb.py": "df49517e8e21b4813b109b85fb9a6fd848045c60346805239d7d012246621a1a",
+    "aruco-positioning/webcam_bench/__init__.py": "eef85156fc9faebf52a63d8b6c4c9c2ed22304122fa732705a0d6db9f14ab8c6",
+    "aruco-positioning/webcam_bench/core.py": "f8fbebde6365ba1184998dc15d6b82108518c81b6d5a442d299f59c70da49fde",
+    "aruco-positioning/webcam_bench/files.py": "a0151eb36c4d1cdf495636dda9b1a2088fd98497a136521873a310095a6a24ff",
+    "aruco-positioning/webcam_bench/pose_quality.py": "c311b72e5317f131f462286aa60097b2bfe24d31558948dbf48010a03b985d52",
+    "aruco-positioning/data/iphone-calibration-fit-20261111-015359-refined/calibration.json": "b362533e3c00e9e3d383d8283e2c3c23b0a3e14224f3f9e3831ed7885adb1ccd",
+    "aruco-positioning/assets/camera_calibration_v1/checkerboard-9x6.png": "5f9377b47de818ef621d05649d286568c9b8c06c712993e4e86cf82525abf010",
+    "aruco-positioning/assets/camera_calibration_v1/target.json": "7d3badb22f8ff551ceef4ea647f16743a945e81088ee697959e08df272d39e4a",
+    "aruco-positioning/assets/webcam_marker_v1/aruco_id1_40mm.svg": "d5d1736a1e65fab11d5b496fb152760079f85f826ccac297a3fb2a747f348cd1",
+    "aruco-positioning/assets/webcam_marker_v1/print_markers.html": "e16afd310983d25346d956c88011354fa68fc340887b99d8d1d6324f65956f16",
+    "aruco-positioning/assets/webcam_marker_v1/aruco_4x4_50_id1.png": "089683fd3ba3faa20d1bc43ccef6d9b2d43c3975f5bc5cba094e6c7f89f81abd",
+    "aruco-positioning/assets/webcam_marker_v1/aruco_id1_80mm.svg": "ae9e9282c8367dabd8f4c91ca0570e4a827e7f2c4cf939d32f2afbf6cf411a72"
+  }
+}

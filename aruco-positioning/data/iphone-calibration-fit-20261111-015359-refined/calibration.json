@@ -1,0 +1,158 @@
+{
+  "schema_version": "camera-calibration.v1",
+  "status": "provisional",
+  "usable_for_preview": true,
+  "flight_ready": false,
+  "image_size": [
+    1920,
+    1080
+  ],
+  "camera_matrix": [
+    [
+      1364.7951547741638,
+      0.0,
+      918.3342305709475
+    ],
+    [
+      0.0,
+      1361.2657451661532,
+      554.3521975832406
+    ],
+    [
+      0.0,
+      0.0,
+      1.0
+    ]
+  ],
+  "distortion_coefficients": [
+    0.1984524720666183,
+    -0.5589845352814162,
+    0.007574935659882224,
+    -0.009435495666296768,
+    0.0
+  ],
+  "model": "OpenCV pinhole; k1,k2,p1,p2 fitted; k3 fixed to zero",
+  "training_views": 20,
+  "held_out_views": 6,
+  "training_view_indices": [
+    0,
+    1,
+    3,
+    6,
+    7,
+    8,
+    10,
+    11,
+    12,
+    13,
+    15,
+    16,
+    17,
+    21,
+    22,
+    25,
+    28,
+    30,
+    31,
+    32
+  ],
+  "held_out_view_indices": [
+    4,
+    9,
+    14,
+    19,
+    24,
+    29
+  ],
+  "excluded_training_view_indices": [
+    2,
+    5,
+    18,
+    20,
+    23,
+    26,
+    27
+  ],
+  "training_view_outlier_threshold_px": 2,
+  "initial_training_rms_px": 1.7306299991272203,
+  "training_rms_px": 0.7034638335654482,
+  "held_out_errors_px": [
+    0.1213730201125145,
+    0.8001487851142883,
+    0.27999356389045715,
+    1.3931812047958374,
+    0.22703039646148682,
+    1.8122047185897827
+  ],
+  "center_span_fraction": [
+    0.23382571538289387,
+    0.29554497047706885
+  ],
+  "corner_coverage_fraction": 0.20594064285221145,
+  "max_board_normal_separation_deg": 75.82145229851824,
+  "rejection_reasons": [],
+  "metric_accuracy_validated": false,
+  "limits": "Screening thresholds are heuristics. Low reprojection error does not prove metric accuracy.",
+  "created_utc": "2026-11-11T08:13:54.223342+00:00",
+  "camera_settings_label": "iPhone 11 rear main 1x; autofocus ENABLED (operator confirmed); 1920x1080 DroidCam USB; stabilization state unknown",
+  "source_session": "/home/black-book/Projects/crazyflie-room-navigation/data/iphone-calibration-20261111-015359",
+  "target": "9x6 inner-corner flat screen checkerboard; arbitrary square units",
+  "source_summary_sha256": "f60084b548006f7f8f71000c03edb405db2666050a5f10a8c7b42290c84231d4",
+  "source_frame_log_sha256": "837d7ec1cc95f6ae08b2c7f92ef0932ca3499b9c282ed80775e8ac7dc0547a38",
+  "source_corner_cache": "reports/iphone_calibration_20261111_015359_classic_corners.json",
+  "source_corner_cache_sha256": "10f1dbdd5769a0e9b10fc790bdee0a6d4e8dc18abb6119626feca7884966bb30",
+  "autofocus_enabled_operator_confirmed": true,
+  "source_indices": [
+    31,
+    62,
+    93,
+    123,
+    276,
+    921,
+    951,
+    981,
+    1012,
+    1043,
+    1074,
+    1105,
+    1135,
+    1166,
+    1258,
+    1318,
+    1379,
+    1410,
+    1441,
+    1839,
+    1870,
+    1900,
+    1930,
+    1960,
+    2265,
+    2296,
+    2327,
+    2358,
+    2389,
+    2480,
+    2541,
+    2602,
+    2632
+  ],
+  "excluded_training_source_indices": [
+    93,
+    921,
+    1441,
+    1870,
+    1960,
+    2327,
+    2358
+  ],
+  "held_out_source_indices": [
+    276,
+    1043,
+    1258,
+    1839,
+    2265,
+    2480
+  ],
+  "physical_metric_accuracy_validated": false
+}

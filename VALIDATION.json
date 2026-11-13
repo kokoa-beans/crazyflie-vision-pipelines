@@ -1,0 +1,27 @@
+{
+  "aruco": {
+    "python": "system Python 3.12",
+    "discovered": 91,
+    "passed": 90,
+    "skipped": 1,
+    "skip": "local socket-shutdown denied by sandbox",
+    "command": "/usr/bin/python3 -B -m unittest discover -s tests -q"
+  },
+  "aideck": {
+    "python": "existing Python 3.10.20 environment with cflib 0.1.34 and Pillow 12.2.0",
+    "discovered": 19,
+    "passed": 18,
+    "skipped": 1,
+    "skip": "release-promotion test needs export environment / ONNX Runtime",
+    "command": "python -B -m unittest discover -s tests -q",
+    "artifact_integrity": "PASS",
+    "preprocess": "13 synthetic C/Pillow fixtures byte-exact"
+  },
+  "packaging": {
+    "all_python_files_parse": true,
+    "relative_markdown_links": "checked",
+    "private_capture_files_included": false,
+    "original_sources_changed": false,
+    "model_build_or_hardware_rerun": false
+  }
+}
