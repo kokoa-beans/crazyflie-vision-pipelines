@@ -99,6 +99,7 @@
     "specified_white_square_mm": 100,
     "verification": "Rendered with pdftoppm to 1800 px page height; visually reviewed; OpenCV DICT_4X4_50 detected exactly ID 1; raster black width/height 79.86 mm (pixel edge quantization).",
     "physical_print_verified": false,
-    "camera_or_hardware_opened": false
+    "camera_or_hardware_opened": false,
+    "cut_guide": "Light gray dotted 100 x 100 mm outline on outer white edge; 10 mm white margin retained around black square; rendered page visually reviewed and exactly ID 1 detected again."
   }
 }

@@ -25,7 +25,7 @@ def main():
     text(274, 'ArUco marker - ID 1', 19, 'bold')
     text(263, 'DICT_4X4_50 | black square: 80 x 80 mm')
     text(250, 'Print at 100% / Actual size. Disable Fit to page.')
-    text(242, 'Keep the full white border. Show only this one ID 1 marker.')
+    text(242, 'Cut along the dotted outline. Keep the full white border inside it.')
 
     # SVG top-left (0, 0) maps to page (55 mm, 220 mm).
     # The 600-unit SVG is 100 mm wide; its black square spans 480 units = 80 mm.
@@ -39,8 +39,14 @@ def main():
             width / 210, height / 297, transform=fig.transFigure,
             facecolor=rect.attrib['fill'], edgecolor='none', linewidth=0,
         ))
-    text(102, 'White square: 100 x 100 mm. Black square excludes white margin.')
-    text(94, 'Keep flat; do not fold, stretch, or resize the pattern.')
+    # Cut guide lies on the outer white edge, 10 mm from the black square.
+    fig.add_artist(Rectangle(
+        (55 / 210, 120 / 297), 100 / 210, 100 / 297,
+        transform=fig.transFigure, fill=False, edgecolor='0.55',
+        linewidth=0.6, linestyle=(0, (1, 3)),
+    ))
+    text(102, 'Dotted cut outline: 100 x 100 mm. Black square: 80 x 80 mm.')
+    text(94, 'Show only one ID 1 marker. Keep flat; do not fold or resize.')
     text(78, 'Printer scaling can change physical size. This file specifies 80 mm.')
     text(70, 'A reprint does not verify airborne mounting or position accuracy.')
     output = assets / 'aruco_id1_80mm_print.pdf'
