@@ -1,0 +1,7 @@
+{
+  "alignment_confirmed": false,
+  "alignment_notes": "TEMPLATE ONLY: replace with physically checked camera-to-Z-up/heading alignment; identity is not assumed correct.",
+  "origin_marker_camera_m": [0, 0, 0],
+  "camera_to_world_rotation": [[1, 0, 0], [0, 1, 0], [0, 0, 1]],
+  "max_abs_world_position_m": [1, 1, 1]
+}

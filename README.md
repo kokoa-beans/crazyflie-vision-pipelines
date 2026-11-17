@@ -5,9 +5,11 @@ Two separate experiments for a Crazyflie 2.1, organized from the existing workin
 | Pipeline | Runs on | Current result |
 | --- | --- | --- |
 | [AI-Deck person following](aideck-person-following/README.md) | GAP8 inference; laptop logging and simulator control | Generated network validated in GVSOC and on GAP8. Physical camera tests logged proposed commands only. Currently deferred. |
-| [ArUco positioning](aruco-positioning/README.md) | Fixed iPhone camera → USB → laptop | Camera-relative marker XYZ works at close range. Reliable operation through the fixed medium location is the current target. |
+| [ArUco positioning](aruco-positioning/README.md) | Fixed iPhone camera → USB → laptop | Close-range estimator integration is prepared. Medium reliability is logged and deferred; no physical hover yet. |
 
-Neither pipeline has established autonomous physical flight. The ArUco pipeline has no aircraft-control interface; the AI-Deck simulator bridge sends commands to SITL, while its physical camera logger only records proposals.
+Neither pipeline has established autonomous physical flight. ArUco camera tools and replay previews send no aircraft commands; a separate bench can explicitly opt into diagnostic position feedback with propellers removed. The AI-Deck simulator bridge sends commands to SITL; its physical camera logger records proposals only.
+
+Current priority: a small close-range ArUco hover demo. Medium reliability is an [open deferred issue](docs/issues/001-medium-tracking.md). The [external-position estimator bench](aruco-positioning/docs/estimator_bench.md) is implemented for diagnostic integration, but has not been physically run and is not a flight controller.
 
 ## Measured progress
 

@@ -1,5 +1,13 @@
 # Validation snapshot — 2026-11-13
 
+## First-hover integration preparation — 2026-11-17
+
+Medium reliability is logged as [GitHub issue #1](https://github.com/kokoa-beans/crazyflie-vision-pipelines/issues/1) and deferred, without changing the data or quality screen. First-hover integration targets a small close-range region.
+
+The external-position adapter and opt-in estimator bench are implemented. Nine offline/mocked tests cover rigid coordinate transforms, stale/rejected/duplicate/gapped/bounded samples, line framing/coalescing, props-off guards and the mocked radio path. The radio-path test checks external-position delivery, no parameter writes and no arming or commander calls. No real radio/camera/aircraft operation was run. The ArUco suite discovered 115 tests: 114 passed and one existing sandbox socket-shutdown case skipped. The later countdown change passed the nine targeted bench tests.
+
+The supplied alignment template is deliberately unconfirmed and cannot enable radio use. Camera/world alignment, actual mounted tracking, marker-to-body transform, latency and integrated flight stop/watchdogs remain physically unvalidated. See [bench setup and boundaries](../aruco-positioning/docs/estimator_bench.md).
+
 ## AI-Deck person following
 
 The source project records exact nine-layer and final 14-value GVSOC parity for the shipped `plain_follow` application. `application/validation/manifest.json` pins the checkpoint, selected generated files, golden output and SDK image digest.

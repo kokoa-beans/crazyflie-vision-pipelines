@@ -1,8 +1,8 @@
 {
   "aruco": {
     "python": "system Python 3.12",
-    "discovered": 106,
-    "passed": 105,
+    "discovered": 115,
+    "passed": 114,
     "skipped": 1,
     "skip": "local socket-shutdown denied by sandbox",
     "command": "/usr/bin/python3 -B -m unittest discover -s tests -q"
@@ -80,5 +80,15 @@
     "controller_replay": "all 1114 blocked, no origins",
     "source_footage_published": false,
     "code_tests": "analysis run against actual captures; Python parsing, count invariants and documentation links checked; camera/control source unchanged"
+  },
+  "external_position_bench": {
+    "offline_and_mocked_tests_passed": 9,
+    "radio_path": "mocked only; position sink called, no arming/commander/parameter writes",
+    "real_hardware_opened": false,
+    "camera_started": false,
+    "physical_alignment": "pending; template refuses unconfirmed alignment",
+    "control_ready": false,
+    "flight_ready": false,
+    "issue": "https://github.com/kokoa-beans/crazyflie-vision-pipelines/issues/1"
   }
 }

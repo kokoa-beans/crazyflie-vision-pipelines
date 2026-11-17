@@ -1,6 +1,10 @@
 # External iPhone / ArUco positioning
 
-A fixed iPhone 11 views one measured **80 mm black-square ArUco ID 1** marker. The laptop estimates marker-center XYZ and orientation. This is a diagnostic positioning pipeline with **no radio, arming or motor interface**.
+A fixed iPhone 11 views one measured **80 mm black-square ArUco ID 1** marker. The laptop estimates marker-center XYZ and orientation. Camera/replay tools have no radio interface; a separate explicit opt-in bench sends diagnostic position packets with propellers removed. No arming or movement interface is implemented here.
+
+## Current priority: first close-range hover
+
+The user chose to defer medium improvements while progressing toward flight. [The issue remains open with evidence](../docs/issues/001-medium-tracking.md). Screening has not been lowered; medium flight is unsupported. Next is the [propellers-removed estimator bench](docs/estimator_bench.md): transform accepted XYZ into a checked world frame, log the onboard estimator, and check movement signs. Software/mocked checks do not establish physical readiness. Mounting, alignment, body offset, delay and integrated stop/watchdogs remain outstanding before takeoff.
 
 ## Data flow
 
@@ -26,6 +30,7 @@ Coordinates are OpenCV camera coordinates in metres: **X image-right, Y image-do
 | `tools/distance_test.py` | User-run stationary close/medium/far captures |
 | `tools/medium_displacement_test.py` | User-run medium A/B/A displacement and return captures |
 | `tools/medium_motion_test.py` | Current user-run, unmeasured medium movement/loss check |
+| `webcam_bench/extpos_bridge.py`, `tools/external_position_bench.py` | Quality/freshness-gated transform and explicit props-off estimator bench; offline replay by default |
 | `webcam_bench/relative_preview.py`, `tools/preview_relative_controller.py` | Pure, logged-only correction policy and offline replay plot; no transport or aircraft API |
 | `tools/review_latest_pose.py`, `compare_distance_test.py` | Offline original-image verification and capture comparison |
 | `tools/review_medium_motion.py` | Five-clip motion review, hash/accounting/quality checks and privacy-filtered numerical export |
