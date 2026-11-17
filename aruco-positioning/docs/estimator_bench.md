@@ -12,6 +12,30 @@ Live mode tails only complete new lines appended after connection. Saved histori
 
 ## Before a user-run radio bench
 
+### Current physical step: unpowered mounted-marker camera check
+
+The operator reports an upright marker facing the phone, two motors disconnected and the other two propellers removed. This is an operator report, not an inspected all-propellers-removed configuration. Keep the battery disconnected and no USB/other power to the drone for this camera-only check; it does not use the radio bench or its `--props-off` flag.
+
+From `aruco-positioning/`, run this yourself:
+
+```bash
+/usr/bin/python3 -B tools/mounted_axis_check.py
+```
+
+Keep the phone fixed at its existing lens/settings and use a close, fully visible marker position. Choose a room-forward direction and use the same level drone heading and START marker position before every clip. The runner records mounting/forward notes, requires `unpowered` before proceeding, then separately waits for `ready` and a five-second countdown before **each** 20-second clip:
+
+| Clip | Hand movement |
+| --- | --- |
+| `still` | Hold level at START throughout |
+| `world_up` | Hold START 0–5 s; move straight up during 5–10 s; hold endpoint 10–20 s |
+| `world_forward` | Same timing, horizontally along your chosen forward |
+| `world_left` | Same timing, horizontally left relative to chosen forward, not image-left |
+| `tilt_rotation` | Hold level 0–5 s, gentle tilt/rotation, return level for last 5 s |
+
+Preview elapsed time begins when the stream starts, after the countdown. Reset between clips while the script waits. Report actual timing or departures in the per-clip notes and send the printed session folder afterward. No ruler is needed. Thresholds remain unchanged and corner refinement explicitly remains `scale-aware-v2`. A fresh stream/quality history starts per clip. This is a visibility/direction check, **not** metric accuracy, a confirmed transform or estimator validation; no alignment config is generated or enabled. `--plan-only` writes the protocol without prompts, camera/GUI or subprocesses.
+
+### Later powered estimator bench
+
 1. Physically remove **all four propellers**; review marker attachment, rigidity and clearances. Confirm readiness for the actual session. No simultaneous flight/control clients.
 2. Recheck tracking in the actual close-range mounted configuration; historical close measurements are not a mounting validation.
 3. Check camera axes against room up and chosen heading. Images previously appeared sideways: **do not assume** an axis swap. Choose an initial marker position as the diagnostic origin; no precise camera-to-medium range is required.

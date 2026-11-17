@@ -13,7 +13,7 @@ import medium_motion_test as runner
 
 
 class MediumMotionTests(unittest.TestCase):
-    def invoke(self,folder,answers=(),plan_only=False,status='completed',mode='scale-aware-v2',interrupt_countdown=False):
+    def invoke(self,folder,answers=(),plan_only=False,status='completed',mode='scale-aware-v2',interrupt_countdown=False,protocol='medium-motion'):
         self.events=[]
         def countdown(unused):
             self.events.append('sleep')
@@ -27,7 +27,7 @@ class MediumMotionTests(unittest.TestCase):
         with patch.object(runner.sys,'argv',argv),patch('builtins.input',side_effect=answers) as prompt, \
                 patch.object(runner.time,'sleep',side_effect=countdown), \
                 patch.object(runner.subprocess,'run',side_effect=fake_capture) as capture,contextlib.redirect_stdout(io.StringIO()):
-            code=runner.main()
+            code=runner.main(protocol=protocol)
         return code,json.loads((folder/'test_plan.json').read_text()),prompt.call_count,capture.call_count
 
     def test_plan_only_opens_nothing_and_preserves_diagnostic_settings(self):
@@ -95,6 +95,41 @@ class MediumMotionTests(unittest.TestCase):
         self.assertEqual(plan['trials'][0]['status'],'completed')
         self.assertFalse(plan['trials'][1]['operator_ready_confirmed'])
         self.assertEqual(self.events,['sleep']*5+['capture'])
+
+    def test_mounted_plan_only_has_explicit_axes_and_no_hardware(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            code,plan,prompts,captures=self.invoke(Path(tmp)/'run',plan_only=True,protocol='mounted-axes')
+        self.assertEqual((code,prompts,captures),(0,0,0))
+        self.assertEqual([t['label'] for t in plan['trials']],['still','world_up','world_forward','world_left','tilt_rotation'])
+        self.assertFalse(plan['alignment_confirmed'])
+        self.assertFalse(plan['aircraft_unpowered_confirmed'])
+        self.assertEqual(self.events,[])
+
+    def test_mounted_requires_unpowered_confirmation_before_ready(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            code,plan,_,captures=self.invoke(Path(tmp)/'run',answers=['ready','yes','q'],protocol='mounted-axes')
+        self.assertEqual((code,captures),(1,0))
+        self.assertFalse(plan['aircraft_unpowered_confirmed'])
+        self.assertEqual(self.events,[])
+
+    def test_mounted_each_clip_has_own_ready_and_countdown(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            answers=['unpowered','upright facing phone','toward window',
+                     'ready','','y', 'ready','', 'ready','', 'ready','', 'ready','']
+            code,plan,_,captures=self.invoke(Path(tmp)/'run',answers=answers,protocol='mounted-axes')
+        self.assertEqual((code,captures),(0,5))
+        self.assertTrue(plan['aircraft_unpowered_confirmed'])
+        self.assertEqual(plan['mounting_description'],'upright facing phone')
+        self.assertEqual(plan['forward_reference'],'toward window')
+        self.assertFalse(plan['alignment_confirmed'])
+        self.assertEqual(self.events,(['sleep']*5+['capture'])*5)
+
+    def test_mounted_blank_second_ready_does_not_start(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            answers=['unpowered','upright','toward window','ready','','y','','q']
+            code,plan,_,captures=self.invoke(Path(tmp)/'run',answers=answers,protocol='mounted-axes')
+        self.assertEqual((code,captures),(1,1))
+        self.assertFalse(plan['trials'][1]['operator_ready_confirmed'])
 
 
 if __name__=='__main__':unittest.main()

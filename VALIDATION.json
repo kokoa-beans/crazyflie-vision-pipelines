@@ -1,8 +1,8 @@
 {
   "aruco": {
     "python": "system Python 3.12",
-    "discovered": 115,
-    "passed": 114,
+    "discovered": 119,
+    "passed": 118,
     "skipped": 1,
     "skip": "local socket-shutdown denied by sandbox",
     "command": "/usr/bin/python3 -B -m unittest discover -s tests -q"
@@ -101,5 +101,18 @@
     "physical_print_verified": false,
     "camera_or_hardware_opened": false,
     "cut_guide": "Light gray dotted 100 x 100 mm outline on outer white edge; 10 mm white margin retained around black square; rendered page visually reviewed and exactly ID 1 detected again."
+  },
+  "mounted_axis_setup": {
+    "status": "software_tested_user_capture_pending",
+    "operator_report": "80 mm ID 1 marker mounted upright facing phone; two motors disconnected and other two propellers removed; not all propellers removed",
+    "new_mocked_tests": 4,
+    "shared_runner_tests_passed": 12,
+    "full_suite": "119 discovered, 118 passed, one existing sandbox socket-shutdown skip",
+    "plan_only": "CLI wrote plan without prompts, GUI, camera, route queries or subprocesses",
+    "readiness": "unpowered confirmation then independent ready and five-second countdown for each clip",
+    "thresholds_unchanged": true,
+    "corner_mode": "scale-aware-v2 explicit opt-in",
+    "physical_alignment_confirmed": false,
+    "camera_or_aircraft_operation_by_agent": false
   }
 }

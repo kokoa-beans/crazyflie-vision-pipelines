@@ -8,6 +8,8 @@ A fixed iPhone 11 views one measured **80 mm black-square ArUco ID 1** marker. T
 
 The user chose to defer medium improvements while progressing toward flight. [The issue remains open with evidence](../docs/issues/001-medium-tracking.md). Screening has not been lowered; medium flight is unsupported. Next is the [propellers-removed estimator bench](docs/estimator_bench.md): transform accepted XYZ into a checked world frame, log the onboard estimator, and check movement signs. Software/mocked checks do not establish physical readiness. Mounting, alignment, body offset, delay and integrated stop/watchdogs remain outstanding before takeoff.
 
+The marker is now operator-reported mounted upright facing the phone. The immediate user-run step is `/usr/bin/python3 -B tools/mounted_axis_check.py`: five close-range camera-only clips, with drone completely unpowered, separate `ready` plus five-second countdown per clip. See the [physical protocol](docs/estimator_bench.md#current-physical-step-unpowered-mounted-marker-camera-check). No camera or aircraft operation was started by the agent; capture results are pending.
+
 ## Data flow
 
 ```mermaid
