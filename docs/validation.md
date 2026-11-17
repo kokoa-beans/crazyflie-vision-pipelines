@@ -26,7 +26,7 @@ The measured 800 mm A/B/A test is postponed. Next is an unmeasured medium motion
 
 ## Logged-only preview — 2026-11-16
 
-The pure camera-coordinate correction preview is software-tested for origin acquisition, correction direction/vector limits, stale/rejected/gapped/backward timestamps and invalid coordinates. Five mocked runner checks verify readiness, cancellation, failure retention and selected mode. No transport or aircraft API is present in the preview module.
+The pure camera-coordinate correction preview is software-tested for origin acquisition, correction direction/vector limits, stale/rejected/gapped/backward timestamps and invalid coordinates. Eight mocked runner checks verify separate readiness/countdowns for five test types, cancellation, interruption, failure retention and selected mode. No transport or aircraft API is present in the preview module. Each new motion test type is a separate clip; inter-clip reconnections are not continuous tracking evidence.
 
 Offline replay of the full historical close log produced 304 holds, three correction proposals and nine blocked samples; the medium log stayed blocked on all 306 samples and acquired no origin. Those logs used the original detector and include startup. This is a behavior check on existing quality decisions, not a new candidate capture or physical controller test. The original raw positions and proposals remain local; aggregate counts and source hashes are in [relative_preview.json](evidence/relative_preview.json).
 

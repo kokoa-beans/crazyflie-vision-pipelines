@@ -34,19 +34,23 @@ class MediumMotionTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             code,plan,prompts,captures=self.invoke(Path(tmp)/'run',plan_only=True)
         self.assertEqual((code,prompts,captures),(0,0,0))
-        cmd=plan['command']
-        for key,value in [('--seconds','60'),('--corner-mode','scale-aware-v2'),('--pose-min-edge-px','30')]:
-            self.assertEqual(cmd[cmd.index(key)+1],value)
+        self.assertEqual(len(plan['trials']),5)
+        for trial in plan['trials']:
+            cmd=trial['command']
+            for key,value in [('--seconds','20'),('--corner-mode','scale-aware-v2'),('--pose-min-edge-px','30')]:
+                self.assertEqual(cmd[cmd.index(key)+1],value)
         self.assertIsNone(plan['reference_displacement_m'])
         self.assertEqual(self.events,[])
 
     def test_complete_capture_keeps_operator_notes(self):
         with tempfile.TemporaryDirectory() as tmp:
-            code,plan,_,captures=self.invoke(Path(tmp)/'run',answers=['ready','still 0-10 s'])
-        self.assertEqual((code,captures),(0,1))
-        self.assertEqual(plan['operator_notes'],'still 0-10 s')
-        self.assertTrue(plan['operator_ready_confirmed'])
-        self.assertEqual(self.events,['sleep']*5+['capture'])
+            answers=['ready','held fixed','y', 'ready','', 'ready','', 'ready','','y', 'ready','covered 5-7 s']
+            code,plan,_,captures=self.invoke(Path(tmp)/'run',answers=answers)
+        self.assertEqual((code,captures),(0,5))
+        self.assertEqual(plan['status'],'all_tests_completed')
+        self.assertEqual(plan['trials'][0]['operator_notes'],'held fixed')
+        self.assertTrue(all(t['operator_ready_confirmed'] for t in plan['trials']))
+        self.assertEqual(self.events,(['sleep']*5+['capture'])*5)
 
     def test_cancel_never_captures(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -59,21 +63,23 @@ class MediumMotionTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             folder=Path(tmp)/'run'
             code,plan,_,captures=self.invoke(folder,answers=['ready'],status='failed')
-            self.assertTrue((folder/'capture/summary.json').exists())
+            self.assertTrue((folder/'still/summary.json').exists())
         self.assertEqual((code,captures),(1,1))
-        self.assertEqual(plan['status'],'failed')
+        self.assertEqual(plan['status'],'capture_incomplete')
+        self.assertEqual(plan['trials'][0]['status'],'failed')
+        self.assertEqual(plan['trials'][1]['status'],'planned')
 
     def test_wrong_mode_is_not_called_a_success(self):
         with tempfile.TemporaryDirectory() as tmp:
             code,plan,_,captures=self.invoke(Path(tmp)/'run',answers=['ready'],mode='legacy')
         self.assertEqual((code,captures),(1,1))
-        self.assertEqual(plan['status'],'configuration_mismatch')
+        self.assertEqual(plan['trials'][0]['status'],'configuration_mismatch')
 
     def test_empty_or_unrecognized_answers_never_start_capture(self):
         with tempfile.TemporaryDirectory() as tmp:
             code,plan,prompts,captures=self.invoke(Path(tmp)/'run',answers=['','yes','q'])
         self.assertEqual((code,prompts,captures),(1,3,0))
-        self.assertFalse(plan['operator_ready_confirmed'])
+        self.assertFalse(plan['trials'][0]['operator_ready_confirmed'])
         self.assertEqual(self.events,[])
 
     def test_interrupt_during_countdown_never_captures(self):
@@ -81,6 +87,14 @@ class MediumMotionTests(unittest.TestCase):
             code,plan,_,captures=self.invoke(Path(tmp)/'run',answers=['ready'],interrupt_countdown=True)
         self.assertEqual((code,captures),(1,0))
         self.assertEqual(plan['status'],'operator_interrupted')
+
+    def test_second_test_does_not_reuse_first_ready(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            code,plan,_,captures=self.invoke(Path(tmp)/'run',answers=['ready','','y','','yes','q'])
+        self.assertEqual((code,captures),(1,1))
+        self.assertEqual(plan['trials'][0]['status'],'completed')
+        self.assertFalse(plan['trials'][1]['operator_ready_confirmed'])
+        self.assertEqual(self.events,['sleep']*5+['capture'])
 
 
 if __name__=='__main__':unittest.main()

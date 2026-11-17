@@ -1,4 +1,4 @@
-"""USER-RUN 60-second medium movement sanity check; no aircraft interface."""
+"""USER-RUN separately gated medium movement checks; no aircraft interface."""
 import argparse
 from datetime import datetime,timezone
 import json
@@ -22,20 +22,24 @@ def main():
     if hashlib.sha256(CALIBRATION.read_bytes()).hexdigest()!=CALIBRATION_HASH:
         raise SystemExit('Reviewed calibration hash differs.')
     folder=safe_new_directory(args.output or ROOT/'data'/('iphone-medium-motion-'+datetime.now().strftime('%Y%m%d-%H%M%S-%f')))
-    cmd=command(folder/'capture',args.host)+['--corner-mode','scale-aware-v2']
-    cmd[cmd.index('--seconds')+1]='60'
-    plan=dict(schema_version='medium-motion.v1',status='planned',created_utc=datetime.now(timezone.utc).isoformat(),
-              purpose='Unmeasured relative-motion sanity check; not a metric calibration or aircraft test.',
-              protocol=['0-10 s: hold stationary at usual medium position',
-                        '10-25 s: slowly move sideways and back, then nearer/farther and back',
-                        '25-40 s: gentle tilt/rotation while marker remains visible',
-                        '40-50 s: return near initial mark and hold still',
-                        '50-52 s: cover marker for about two seconds',
-                        '52-60 s: uncover, return to initial mark and hold still'],
-              phase_timing='Operator approximate timing from preview startup; actual intervals must be confirmed before jitter claims.',
-              reference_displacement_m=None,thresholds_unchanged=True,command=cmd,
-              readiness_required='type ready before every invocation',start_delay_seconds=5,
-              operator_ready_confirmed=False)
+    phases=[
+        ('still','Hold the marker stationary at the usual medium position for the whole clip.'),
+        ('translation','Slowly move sideways and back, then nearer/farther and back. Keep facing direction steady.'),
+        ('tilt_rotation','Gently tilt and rotate while keeping the marker visible near medium.'),
+        ('return_still','Return to the original medium mark, then hold stationary for the whole clip.'),
+        ('cover_recovery','Use preview time: show marker for 5 s, cover around 5-7 s, then uncover and hold until the clip ends.'),
+    ]
+    trials=[]
+    for label,instruction in phases:
+        cmd=command(folder/label,args.host)+['--corner-mode','scale-aware-v2']
+        cmd[cmd.index('--seconds')+1]='20'
+        trials.append(dict(label=label,instruction=instruction,seconds=20,status='planned',
+                           command=cmd,operator_ready_confirmed=False))
+    plan=dict(schema_version='medium-motion.v2',status='planned',created_utc=datetime.now(timezone.utc).isoformat(),
+              purpose='Unmeasured relative-motion sanity checks; not a metric calibration or aircraft test.',
+              trials=trials,reference_displacement_m=None,thresholds_unchanged=True,
+              readiness_required='type ready independently before EACH test type',start_delay_seconds=5,
+              phase_timing='Five separate clips; stream/quality history restarts between clips. Cover/recovery stays within one continuous clip. Confirm actual timing before jitter/recovery claims.')
     path=folder/'test_plan.json'
     def save():path.write_text(json.dumps(plan,indent=2)+'\n')
     save();print('Test folder:',folder,flush=True)
@@ -43,37 +47,54 @@ def main():
         print('Plan only: no prompts, stream, GUI or subprocess opened.');return 0
     print('Keep drone OFF. Fix phone, rear main 1x, autofocus enabled, USB tether on, DroidCam foreground.')
     print('Only one measured 80 mm ID 1 marker visible. No ruler or measured displacement required.')
-    for step in plan['protocol']:print(step)
+    print('Five separate 20-second clips; EACH waits for ready and its own five-second countdown.')
     print('XYZ may remain rejected at medium: raw estimates are still saved; screening is unchanged.')
+    current=None
     try:
-        plan['status']='waiting_for_ready';save()
-        while True:
-            answer=input('Type ready to start the 5-second countdown, or q to stop: ').strip().lower()
-            if answer in ('q','quit'):
-                plan['status']='operator_stopped';return 1
-            if answer=='ready':break
-            print('Waiting for you: type ready when prepared. Enter alone does not start recording.')
-        plan.update(status='countdown',operator_ready_confirmed=True,
-                    ready_utc=datetime.now(timezone.utc).isoformat());save()
-        for remaining in range(5,0,-1):
-            print(f'Capture starts in {remaining}...',flush=True)
-            time.sleep(1)
-        print('Starting capture. Follow the preview elapsed time for the movement sequence.',flush=True)
-        plan['status']='requested';save()
-        result=subprocess.run(cmd,cwd=ROOT)
-        plan['returncode']=result.returncode
-        summary=folder/'capture/summary.json'
-        status=json.loads(summary.read_text()) if summary.exists() else {}
-        plan['status']=status.get('status','failed_without_summary')
-        if status.get('marker_corner_mode')!='scale-aware-v2' and plan['status']=='completed':
-            plan['status']='configuration_mismatch'
-        if result.returncode==0 and plan['status']=='completed':
-            plan['operator_notes']=input('Which intervals were still, moved, covered or interrupted? [Enter=timing unknown]: ').strip()
+        plan['status']='in_progress';save()
+        for trial in trials:
+            current=trial
+            print(f"\nNEXT TEST: {trial['label']} ({trial['seconds']} seconds)")
+            print(trial['instruction'])
+            trial['status']='waiting_for_ready';save()
+            while True:
+                answer=input('Type ready for THIS test, or q to stop: ').strip().lower()
+                if answer in ('q','quit'):
+                    trial['status']='operator_stopped';plan['status']='operator_stopped';return 1
+                if answer=='ready':break
+                print('Waiting for you: type ready when prepared. Enter alone does not start recording.')
+            trial.update(status='countdown',operator_ready_confirmed=True,
+                         ready_utc=datetime.now(timezone.utc).isoformat());save()
+            for remaining in range(5,0,-1):
+                print(f"{trial['label']} starts in {remaining}...",flush=True)
+                time.sleep(1)
+            print('Starting this clip. Use the preview elapsed time.',flush=True)
+            trial['status']='requested';save()
+            result=subprocess.run(trial['command'],cwd=ROOT)
+            trial['returncode']=result.returncode
+            summary=folder/trial['label']/'summary.json'
+            status=json.loads(summary.read_text()) if summary.exists() else {}
+            trial['status']=status.get('status','failed_without_summary')
+            if status.get('marker_corner_mode')!='scale-aware-v2' and trial['status']=='completed':
+                trial['status']='configuration_mismatch'
+            save()
+            if result.returncode!=0 or trial['status']!='completed':
+                plan['status']='capture_incomplete'
+                print('Incomplete clip preserved; stopping before the next test.')
+                break
+            trial['operator_notes']=input('Any movement, obstruction or timing deviations for this clip? [Enter=none reported]: ').strip()
+            if trial['label'] in ('still','return_still'):
+                answer=input('Did phone and marker stay fixed throughout? [y/n/Enter=unsure]: ').strip().lower()
+                trial['stationary_confirmed']=True if answer=='y' else False if answer=='n' else None
+            save()
+        else:
+            plan['status']='all_tests_completed'
     except (KeyboardInterrupt,EOFError):
         plan['status']='operator_interrupted'
+        if current is not None and current['status']!='completed':current['status']='operator_interrupted'
     finally:
         save();print('Send this test folder for review:',folder,flush=True)
-    return 0 if plan['status']=='completed' else 1
+    return 0 if plan['status']=='all_tests_completed' else 1
 
 
 if __name__=='__main__':raise SystemExit(main())

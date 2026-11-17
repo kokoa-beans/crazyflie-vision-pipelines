@@ -51,23 +51,25 @@ Keep the drone off, phone fixed and raised, rear main camera at 1×, USB tetheri
 
 Run one experiment at a time. Both prompt before each 30-second stationary recording and create a fresh output folder. The displacement runner explicitly selects `--corner-mode scale-aware-v2`; other USB commands default to `legacy`.
 
-The measured A/B/A test is postponed. The next check needs no ruler: remain near the usual medium location, hold still, move slowly sideways and nearer/farther, return, then cover/uncover the marker. On every invocation, the runner waits until you type `ready`, then counts down five seconds before starting capture. Enter alone does not start it; `q` cancels and Ctrl+C interrupts the countdown. The runner prints an approximate 60-second protocol; the preview shows elapsed receipt time. Keep the phone fixed and drone off.
+The measured A/B/A test is postponed. The next check needs no ruler and records **five separate 20-second clips**: still, translation, tilt/rotation, return-to-start still, and cover/recovery. Before **each test type**, the runner shows its instructions and waits until you type `ready`, then counts down five seconds. Enter alone does not start it; `q` cancels and Ctrl+C interrupts the countdown. Keep the phone fixed and drone off. Pauses between clips are unlimited.
+
+For the cover/recovery clip, show the marker for roughly the first five seconds of preview elapsed time, cover it for about two seconds, then uncover and hold it visible. Record actual deviations in the notes. Each clip opens a fresh stream and resets quality history; the cover and recovery happen within the same clip, so that transition stays continuous.
 
 ```bash
 /usr/bin/python3 -B tools/medium_motion_test.py
 ```
 
-Send the printed test folder for review. XYZ may remain rejected at medium; the raw estimates remain available. Actual stationary/cover intervals must be confirmed before assigning jitter or recovery timings. This check cannot establish metric movement scale.
+Send the printed test folder for review. It contains `test_plan.json` and `still/`, `translation/`, `tilt_rotation/`, `return_still/`, `cover_recovery/`. XYZ may remain rejected at medium; raw estimates remain available. Confirm stationary/cover intervals before assigning jitter or recovery timings. This check cannot establish metric movement scale.
 
 After a capture, the offline controller preview can be generated without opening any stream:
 
 ```bash
 /usr/bin/python3 -B tools/preview_relative_controller.py \
-  --session data/YOUR_TEST_FOLDER/capture \
+  --session data/YOUR_TEST_FOLDER/translation \
   --output data/relative-preview-NEW
 ```
 
-The plot separates unscreened raw relative motion from quality-gated proposals. The controller anchors only to the first eligible position, applies a 3 cm deadband and a 0.1 model-m/s vector cap, and emits zero for rejected/old/gapped samples. These are illustrative preview parameters, not flight limits. No eligible position means no origin and no correction proposals. Receipt timing does not establish sensor freshness; this offline tool is not a flight watchdog.
+Replay one clip at a time; do not treat the pauses/reconnections as continuous tracking. The plot separates unscreened raw relative motion from quality-gated proposals. The controller anchors only to the first eligible position in that replay, applies a 3 cm deadband and a 0.1 model-m/s vector cap, and emits zero for rejected/old/gapped samples. These are illustrative preview parameters, not flight limits. No eligible position means no origin and no correction proposals. Receipt timing does not establish sensor freshness; this offline tool is not a flight watchdog.
 
 For an optional later measured test, A is medium, B is a known sideways offset, then return to A. The user selected **800 mm**; enter `800` instead of accepting the older `240` suggestion. Ten measured marker widths can guide placement, with uncertainty recorded. An eyeballed offset cannot validate scale.
 

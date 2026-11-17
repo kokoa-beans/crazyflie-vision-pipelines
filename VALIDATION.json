@@ -1,8 +1,8 @@
 {
   "aruco": {
     "python": "system Python 3.12",
-    "discovered": 103,
-    "passed": 102,
+    "discovered": 106,
+    "passed": 105,
     "skipped": 1,
     "skip": "local socket-shutdown denied by sandbox",
     "command": "/usr/bin/python3 -B -m unittest discover -s tests -q"
@@ -57,5 +57,17 @@
     ],
     "camera_launched": false,
     "full_suite": "previous 103-case full-suite result predates this small readiness change; only targeted checks rerun"
+  },
+  "medium_motion_readiness": {
+    "targeted_tests_passed": 8,
+    "full_suite": "106 discovered, 105 passed, one existing sandbox socket skip",
+    "checks": [
+      "five independent test-type ready gates and five-second countdowns",
+      "prior ready cannot start next test",
+      "plan-only/cancel/countdown interruption do not capture",
+      "mode mismatch or failure stops later tests and retains completed clips"
+    ],
+    "camera_launched": false,
+    "layout": "medium-motion.v2: five separate 20-second clips; independent receiver/quality state per clip; cover/recovery inside one clip"
   }
 }
