@@ -1,8 +1,8 @@
 {
   "aruco": {
     "python": "system Python 3.12",
-    "discovered": 134,
-    "passed": 133,
+    "discovered": 138,
+    "passed": 137,
     "skipped": 1,
     "skip": "local socket-shutdown denied by sandbox",
     "command": "/usr/bin/python3 -B -m unittest discover -s tests -q"
@@ -116,12 +116,12 @@
     "camera_or_aircraft_operation_by_agent": false
   },
   "integrated_estimator_bench": {
-    "status": "software_mocked_validated_user_physical_session_pending",
+    "status": "first_user_run_radio_logging_observed_up_failed_prefeed_sampler_fixed_retest_pending",
     "tool": "aruco-positioning/tools/integrated_estimator_bench.py",
-    "new_tests": 15,
-    "system_python_new_tests_passed": 15,
-    "host_python_3_10_20_new_tests_passed": 15,
-    "full_suite": "134 discovered, 133 passed, one existing sandbox socket-shutdown skip",
+    "new_tests": 19,
+    "system_python_new_tests_passed": 19,
+    "host_python_3_10_20_new_tests_passed": 19,
+    "full_suite": "138 discovered, 137 passed, one existing sandbox socket-shutdown skip",
     "plan_only": "CLI verified without prompts, GUI, subprocess, route queries, camera or radio; default also plan-only",
     "mocked_radio_flow": "onboard logging before camera/axis fit, no external positions before operator alignment, three ready-gated tests, no arming/motion/firmware commands",
     "fault_tests": [
@@ -143,5 +143,20 @@
     "body_offset_applied": false,
     "flight_ready": false,
     "camera_or_aircraft_operation_by_agent": false
+  },
+  "alignment_settling_fix": {
+    "reported_failure": "UP alignment moved after countdown; first variable window raised ValueError and aborted session",
+    "change": "Keep sampling rolling full2s consecutive accepted window until stable, max12s per attempt; explicit retry same endpoint with radio/camera still open",
+    "unchanged": "radius<=0.03 model-m, >=12 samples spanning>=2s; camera pose thresholds and all no-flight gates unchanged",
+    "regression_tests": [
+      "move after countdown then settle passes only with full stable window",
+      "sustained movement never passes",
+      "timeout retries only endpoint without reconnecting",
+      "cover phase prints SHOW/COVER/UNCOVER at test seconds0/5/12"
+    ],
+    "audit": "alignment_samples.jsonl includes window span/capture indices/radius and acceptance; summary includes current stage and attempts",
+    "physical_retest_pending": true,
+    "new_agent_camera_or_radio_operation": false,
+    "instruction_cues": "Explicit post-countdown MOVE NOW or HOLD NOW; STOP/HOLD until ACCEPTED; timed UP/FORWARD/LEFT and SHOW/COVER/UNCOVER; FINISHED/Feed OFF between tests"
   }
 }

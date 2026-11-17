@@ -20,6 +20,10 @@ The marker is operator-reported mounted upright facing the phone. The user chose
 
 The runner logs onboard position first, starts one continuous camera stream, samples START/UP/initial-nose FORWARD/LEFT, fits an orthonormal diagnostic frame and requires operator confirmation before any external-position packet. Three 30 s feeding tests follow: stationary, hand movement and cover/recovery. Feeding is off between tests. Watch terminal **per-test elapsed time** for cover timing; camera preview elapsed time spans the entire stream. A fresh pose is required for each packet; rejected/stale samples are not resent. No arming or motion commands are implemented. Send the printed session folder for offline review. Physical integration is pending; no camera/aircraft operation was started by the agent. [Detailed protocol and limits](docs/estimator_bench.md#current-step-combined-estimator-integration).
 
+First user-run attempt: radio logging produced 624 onboard samples; START alignment passed, UP failed, **zero external positions sent**. The operator moved after the countdown, while the first sampler aborted immediately on a variable two-second window. Fixed: for direction samples, move **after** the countdown, then hold; the sampler waits for a full stable two-second window within 12 s, preserving the 0.03 model-m radius limit. On timeout, `retry` repeats just that endpoint without reconnecting. [Aggregate attempt review](../docs/evidence/integration_attempt_20261117.json); physical retest and fusion validation remain pending.
+
+The terminal now explicitly cues **MOVE NOW → STOP/HOLD → ACCEPTED** during alignment, timed **MOVE UP/FORWARD/LEFT** during the movement test, and **SHOW → COVER NOW → UNCOVER NOW** during loss/recovery. Each test ends with **FINISHED / Feed OFF**; follow these cues instead of guessing from the preview clock.
+
 ## Data flow
 
 ```mermaid

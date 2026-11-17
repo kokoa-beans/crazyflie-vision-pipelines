@@ -1,0 +1,42 @@
+{
+  "schema_version": "integration-attempt-review.v1",
+  "source_session_label": "iphone-estimator-integration-20261117-012620-245962",
+  "status": "failed_pre_feed_alignment_up",
+  "operator_confirmation": "Moved UP after the countdown; supplied in chat after failure.",
+  "radio": {
+    "estimator_samples": 624,
+    "selected_estimator": "2",
+    "initial_parameters_zero": true,
+    "parameter_writes": [],
+    "external_positions_sent": 0
+  },
+  "camera": {
+    "processed_frames": 599,
+    "position_eligible_frames": 546,
+    "position_eligible_fraction": 0.9115191986644408,
+    "unique_marker_detection_fraction": 0.9616026711185309,
+    "capture_received_fps": 30.013815528820842,
+    "processed_fps": 12.094479705097116,
+    "receiver_error": null,
+    "host_stale_frames_skipped": 0,
+    "saved_jpeg_hashes_verified": 10,
+    "cleanup_status": "interrupted"
+  },
+  "alignment": {
+    "saved_endpoints": [
+      "origin"
+    ],
+    "failed_endpoint": "up",
+    "old_behavior": "Aborted on first two-second window exceeding 0.03 model-m radius; no opportunity to settle within the 12s sampling deadline.",
+    "change": "Rolling full two-second consecutive accepted window, same 0.03 model-m radius and >=12 samples. Wait for settling; on timeout offer retry of this endpoint without reconnecting.",
+    "new_behavior_software_verified": true,
+    "new_behavior_physical_retest_pending": true
+  },
+  "scope": "Aggregate first bench attempt. Radio logging physically observed, external-position fusion NOT validated. No arming/movement commands implemented; raw frames, trajectories and state logs remain local.",
+  "source_sha256": {
+    "summary.json": "c87bc92ec7b39cf2a16d80fb05703865865835801ee5460841c43e91fc780b81",
+    "camera/summary.json": "b93e81277531a11652084114a26acc4ad3a6128efd2701211e7e0d1ebbbb6740",
+    "camera/frames.jsonl": "ec65be118b542ac9a753a4c0d5b96dbe15187220ecd7cbdffb61b271117e5a0f",
+    "estimator.jsonl": "a598f7aa2b31ec2aceebf95c8d4aa9bbe615409417581f0028b12551b8f98761"
+  }
+}

@@ -117,10 +117,14 @@ class LiveCamera:
             self.transcript.close()
 
 
-def collect_center(camera, check_radio):
+class AlignmentNotStable(TimeoutError):
+    """An endpoint did not settle; retry this stage without reconnecting."""
+
+
+def collect_center(camera, check_radio, audit=None, label='alignment'):
     camera.reset_tail()  # Discard all frames that arrived during prompts/countdown.
     deadline = time.monotonic()+12
-    points, previous_time, previous_index, began = [], None, None, None
+    samples, previous_time, previous_index = [], None, None
     last_notice = -math.inf
     while time.monotonic() < deadline:
         check_radio()
@@ -134,17 +138,72 @@ def collect_center(camera, check_radio):
         if (point is None or not isinstance(index, int) or index < 0 or
                 (previous_time is not None and not 0 < received-previous_time <= .25) or
                 (previous_index is not None and index <= previous_index)):
-            points, previous_time, previous_index, began = [], None, None, None
+            samples, previous_time, previous_index = [], None, None
             if now-last_notice > 1:
                 print('Waiting for fresh accepted XYZ; keep marker close, flat and fully visible.', flush=True)
                 last_notice = now
             continue
         previous_time, previous_index = received, index
-        began = received if began is None else began
-        points.append(point)
-        if received-began >= 2 and len(points) >= 12:
-            return stable_center(points)
-    raise TimeoutError('No stable accepted XYZ sample in 12 s; no external positions have been sent.')
+        samples.append((received, index, point))
+        # Retain a full two-second window, including the oldest boundary sample.
+        # Old movement ages out only after enough new consecutive samples arrive.
+        while len(samples) > 1 and received-samples[1][0] >= 2:
+            samples.pop(0)
+        if received-samples[0][0] >= 2 and len(samples) >= 12:
+            detail = dict(phase=label, host_checked_s=now,
+                          first_capture_index=samples[0][1], last_capture_index=index,
+                          first_received_s=samples[0][0], last_received_s=received,
+                          span_s=received-samples[0][0])
+            try:
+                center = stable_center([s[2] for s in samples], diagnostics=detail)
+            except ValueError as error:
+                detail.update(status='moving_or_variable', reason=str(error))
+                center = None
+            else:
+                detail['status'] = 'accepted'
+            if audit is not None:
+                audit.write(json.dumps(detail, allow_nan=False)+'\n'); audit.flush()
+            if center is not None:
+                return center
+            if now-last_notice > 1:
+                print(f"{label}: waiting for you to settle; window radius "
+                      f"{detail['max_radius_model_m']:.3f} model-m, limit 0.030. Hold the endpoint still.", flush=True)
+                last_notice = now
+    raise AlignmentNotStable('No stable two-second accepted-XYZ window in 12 s. No external positions sent; retry this endpoint.')
+
+
+def sample_alignment_point(camera, check_radio, label, instruction, output, report):
+    while True:
+        report['current_stage'] = 'align_'+label
+        print('\n'+instruction+' No external positions sent yet.', flush=True)
+        ready('Align '+label)
+        if label == 'origin':
+            print('HOLD NOW: stay level and still at START until the sample is ACCEPTED.', flush=True)
+        else:
+            direction = {'up': 'straight UP', 'forward': 'horizontally FORWARD', 'left': 'horizontally LEFT'}[label]
+            print(f'MOVE NOW: move {direction} once, about a hand-span, then STOP and HOLD.', flush=True)
+            print('Keep the same heading and level attitude. Do not return to START until ACCEPTED.', flush=True)
+        print('COLLECTING: waiting up to 12 seconds for a stable two-second window.', flush=True)
+        attempt = dict(phase=label, host_started_s=time.monotonic(), status='collecting')
+        report.setdefault('alignment_attempts', []).append(attempt)
+        try:
+            with (output/'alignment_samples.jsonl').open('a') as audit:
+                center = collect_center(camera, check_radio, audit=audit, label=label)
+        except AlignmentNotStable as error:
+            attempt.update(status='not_stable', reason=str(error))
+            print(str(error), flush=True)
+        else:
+            attempt.update(status='accepted', center_camera_m=center)
+            print(f'{label.upper()} ACCEPTED. Follow the next instruction before moving again.', flush=True)
+            return center
+        finally:
+            attempt['host_finished_s'] = time.monotonic()
+        while True:
+            answer = input('Type retry to repeat THIS endpoint (radio/camera stay open), or q to stop: ').strip().lower()
+            if answer == 'retry':
+                break
+            if answer in ('q', 'quit'):
+                raise KeyboardInterrupt
 
 
 def configure_estimator(cf, allow, writes):
@@ -174,6 +233,23 @@ def reset_estimator(cf, allow, writes):
     time.sleep(1)
 
 
+PHASE_CUES = {
+    'stationary': [(0, 'HOLD STILL at START, level and at the original heading, until this test ends.')],
+    'hand_movement': [
+        (0, 'HOLD STILL at START; wait for the next MOVE cue.'),
+        (5, 'MOVE slowly UP and BACK to START; keep level and heading fixed.'),
+        (10, 'MOVE slowly FORWARD and BACK to START; keep level and heading fixed.'),
+        (15, 'MOVE slowly LEFT and BACK to START; keep level and heading fixed.'),
+        (20, 'HOLD STILL at START until this test ends.'),
+    ],
+    'cover_recovery': [
+        (0, 'SHOW the marker and HOLD STILL at START.'),
+        (5, 'COVER the marker NOW; keep the drone and phone still.'),
+        (12, 'UNCOVER the marker NOW; keep it visible and HOLD STILL until this test ends.'),
+    ],
+}
+
+
 def feed_phase(camera, bridge, send, state, check_radio, label, seconds, events, counts=None):
     import select
     if counts is None:
@@ -181,6 +257,7 @@ def feed_phase(camera, bridge, send, state, check_radio, label, seconds, events,
     camera.reset_tail()
     end, next_status = time.monotonic()+seconds, 0
     last_sent, last_target = None, None
+    cue_shown = None
     while time.monotonic() < end:
         check_radio()
         readable, _, _ = select.select([sys.stdin], [], [], 0)
@@ -188,6 +265,11 @@ def feed_phase(camera, bridge, send, state, check_radio, label, seconds, events,
             raise KeyboardInterrupt
         row = camera.next()
         now = time.monotonic()
+        elapsed = seconds-(end-now)
+        due = [cue for cue in PHASE_CUES.get(label, []) if cue[0] <= elapsed]
+        if due and due[-1][0] != cue_shown:
+            cue_shown = due[-1][0]
+            print(f'\nACTION [{label} t={elapsed:.1f}s]: {due[-1][1]}', flush=True)
         if row is None:
             counts['idle_polls'] += 1
             time.sleep(.02)
@@ -214,12 +296,17 @@ def feed_phase(camera, bridge, send, state, check_radio, label, seconds, events,
 
 def run_session(args, output, report):
     # Hardware imports occur only after explicit runtime flags and confirmations.
+    report['current_stage'] = 'preflight'
     safety = confirm_safety(args.motor_safety)
     report['propulsion_disabled_confirmation'] = safety
     print('Fixed phone, rear main 1x, USB tether on, DroidCam foreground; upright 80 mm ID 1 facing phone.')
     print('Choose room FORWARD as the drone nose direction. Keep drone level at a close START position.')
     print('You may now power the propulsion-disabled drone at START. Connect Crazyradio; keep cfclient closed.')
+    print('Nothing moves the drone automatically: all movement is by your hand.')
+    print('For alignment, wait for MOVE NOW after each countdown, then STOP and HOLD until ACCEPTED.')
+    print('For estimator tests, follow the terminal ACTION cues, not the camera preview clock.')
     print('Optional --configure-ekf permits ONLY stabilizer.estimator=2 and kalman.resetEstimation=1/0.')
+    report['current_stage'] = 'radio_log_only'
     ready('Connect radio and log onboard estimator (no external positions yet)')
     import cflib.crtp
     from cflib.crazyflie import Crazyflie
@@ -282,26 +369,25 @@ def run_session(args, output, report):
                             raise TimeoutError('No onboard state samples; inspect log configuration.')
                         time.sleep(.05)
                     print('Onboard estimate received:', state['latest'], flush=True)
+                    report['current_stage'] = 'camera_start'
                     ready('Start camera within this same integration session')
                     check_radio()
                     camera.start()
                     points = {}
                     instructions = [
                         ('origin', 'At START, keep level and still; nose points chosen FORWARD.'),
-                        ('up', 'From START move straight UP a hand-span; keep level and hold the endpoint.'),
-                        ('forward', 'Return to START; move horizontally FORWARD along initial nose direction. Keep heading/height; hold endpoint.'),
-                        ('left', 'Return to START; move horizontally LEFT relative to initial nose direction, not screen-left. Keep heading/height; hold endpoint.'),
+                        ('up', 'Return to START before ready. AFTER countdown, move straight UP a hand-span, then STOP and HOLD; keep level and heading.'),
+                        ('forward', 'Return to START before ready. AFTER countdown, move horizontally FORWARD along initial nose direction, then STOP and HOLD. Keep heading/height.'),
+                        ('left', 'Return to START before ready. AFTER countdown, move horizontally LEFT relative to initial nose direction, not screen-left, then STOP and HOLD. Keep heading/height.'),
                     ]
                     for label, instruction in instructions:
-                        print('\n'+instruction+' No external positions sent yet.', flush=True)
-                        ready('Align '+label)
-                        points[label] = collect_center(camera, check_radio)
+                        points[label] = sample_alignment_point(camera, check_radio, label, instruction, output, report)
                         report['alignment_points_camera_m'] = points.copy()
-                        print(label, points[label], flush=True)
                     profile = fit_diagnostic_frame(**points)
                     (output/'alignment_candidate.json').write_text(json.dumps(profile, indent=2)+'\n')
                     print('Observed direction shifts in diagnostic room XYZ:', profile['diagnostic_direction_checks'])
                     print('UP must be +Z, FORWARD +X, LEFT +Y. Confirm actual hand directions and unchanged phone/heading.')
+                    report['current_stage'] = 'confirm_alignment'
                     if input('Type aligned to confirm for this motor-disabled diagnostic only, or anything else to stop: ').strip().lower() != 'aligned':
                         raise KeyboardInterrupt
                     profile.update(alignment_confirmed=True,
@@ -315,9 +401,11 @@ def run_session(args, output, report):
                             ('cover_recovery', 'Hold at START. Show marker first 5 seconds, cover around seconds 5-12, then uncover and hold still.'),
                         ]:
                             print('\n'+instruction+' Feed is OFF while waiting.', flush=True)
+                            report['current_stage'] = 'test_'+label
                             ready('Estimator test '+label)
                             check_radio()
                             if label == 'stationary':
+                                print('Keep holding START: preparing the estimator before the timed test.', flush=True)
                                 reset_estimator(cf, args.configure_ekf, report['parameter_writes'])
                                 check_radio()
                             started = time.monotonic()
@@ -331,7 +419,8 @@ def run_session(args, output, report):
                             finally:
                                 result['host_finished_s'] = time.monotonic()
                                 report['positions_sent'] = sum(p['positions_sent'] for p in report['phases'])
-                            report['operator_notes'][label] = input('Timing, movement or obstruction notes [Enter=none reported]: ').strip()
+                            print(f'{label.upper()} FINISHED. Feed is OFF. Wait for the next test instructions.', flush=True)
+                            report['operator_notes'][label] = input('Notes (e.g. missed cue, late cover, moved phone) [Enter=none reported]: ').strip()
                     if not report['positions_sent']:
                         raise RuntimeError('Session sent no positions; integration remains unvalidated.')
                 finally:

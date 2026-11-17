@@ -24,14 +24,16 @@ def unit(a):
     return [x/length for x in a]
 
 
-def stable_center(samples):
+def stable_center(samples, diagnostics=None):
     if len(samples) < 12:
         raise ValueError('Need at least 12 consecutive fresh, accepted XYZ samples.')
     points = [vector(sample) for sample in samples]
     center = [statistics.median(axis) for axis in zip(*points)]
     radius = max(norm(subtract(p, center)) for p in points)
+    if diagnostics is not None:
+        diagnostics.update(sample_count=len(points), center_camera_m=center, max_radius_model_m=radius)
     if radius > .03:
-        raise ValueError('Marker moved or varied by >0.03 model-m during the stationary sample.')
+        raise ValueError(f'Marker moved or varied by {radius:.3f} model-m; stationary limit is 0.030 model-m.')
     return center
 
 

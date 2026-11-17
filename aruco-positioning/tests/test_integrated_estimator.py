@@ -125,6 +125,20 @@ class SessionTests(unittest.TestCase):
                              'test', 1, io.StringIO())
         sink.assert_not_called(); camera.next.assert_not_called()
 
+    def test_cover_test_prints_timed_show_cover_uncover_instructions(self):
+        config = fit_diagnostic_frame(**POINTS); config['alignment_confirmed'] = True
+        camera, terminal = Mock(), io.StringIO()
+        camera.next.side_effect = [frame(.01), frame(5.01, 2), frame(12.01, 3)]
+        ticks = [0, .01, .02, 5.01, 5.02, 12.01, 12.02, 31]
+        with patch.object(bench.time, 'monotonic', side_effect=ticks), \
+                patch('select.select', return_value=([], [], [])), contextlib.redirect_stdout(terminal):
+            bench.feed_phase(camera, ExtposBridge(config), Mock(), {}, Mock(), 'cover_recovery', 30, io.StringIO())
+        actions = [line for line in terminal.getvalue().splitlines() if line.startswith('ACTION')]
+        self.assertEqual(len(actions), 3)
+        self.assertIn('SHOW the marker', actions[0])
+        self.assertIn('COVER the marker NOW', actions[1])
+        self.assertIn('UNCOVER the marker NOW', actions[2])
+
     def test_fresh_position_rejects_stale_future_rejected_and_nonfinite(self):
         self.assertEqual(bench.fresh_position(frame(10), 10.05), [1, 2, 3])
         for row, now in [(frame(10), 11), (frame(10), 9), (frame(10, eligible=False), 10.05)]:
@@ -146,6 +160,54 @@ class SessionTests(unittest.TestCase):
             self.assertEqual(bench.collect_center(camera, Mock()), [1, 2, 3])
         camera.reset_tail.assert_called_once()
         self.assertGreaterEqual(clock[0], 2.6)
+
+    def test_move_after_countdown_then_settle_uses_full_stable_window(self):
+        clock = [0.0]
+        camera, audit = Mock(), io.StringIO()
+        def next_row():
+            clock[0] += .1
+            row = frame(clock[0], index=round(clock[0]*10))
+            row['pose_quality']['translation_m'][0] += .5*min(clock[0], 3)
+            return row
+        camera.next.side_effect = next_row
+        with patch.object(bench.time, 'monotonic', side_effect=lambda: clock[0]+.01), \
+                contextlib.redirect_stdout(io.StringIO()):
+            center = bench.collect_center(camera, Mock(), audit=audit, label='up')
+        self.assertEqual(center, [2.5, 2, 3])
+        self.assertGreaterEqual(clock[0], 4.9)
+        windows = [json.loads(line) for line in audit.getvalue().splitlines()]
+        self.assertEqual(windows[0]['status'], 'moving_or_variable')
+        self.assertEqual(windows[-1]['status'], 'accepted')
+        self.assertGreaterEqual(windows[-1]['span_s'], 2)
+        self.assertGreaterEqual(windows[-1]['sample_count'], 12)
+        self.assertLessEqual(windows[-1]['max_radius_model_m'], .03)
+
+    def test_continuous_motion_never_passes_stationary_screen(self):
+        clock = [0.0]
+        camera, audit = Mock(), io.StringIO()
+        def next_row():
+            clock[0] += .1
+            row = frame(clock[0], index=round(clock[0]*10))
+            row['pose_quality']['translation_m'][0] += .5*clock[0]
+            return row
+        camera.next.side_effect = next_row
+        with patch.object(bench.time, 'monotonic', side_effect=lambda: clock[0]+.01), \
+                contextlib.redirect_stdout(io.StringIO()):
+            with self.assertRaises(bench.AlignmentNotStable):
+                bench.collect_center(camera, Mock(), audit=audit, label='up')
+        self.assertTrue(all(json.loads(line)['status'] != 'accepted' for line in audit.getvalue().splitlines()))
+
+    def test_alignment_timeout_retries_only_endpoint_without_reconnecting(self):
+        camera, report = Mock(), {}
+        with tempfile.TemporaryDirectory() as tmp:
+            with patch.object(bench, 'ready') as ready, \
+                    patch.object(bench, 'collect_center', side_effect=[bench.AlignmentNotStable('not settled'), [1, 2, 3]]), \
+                    patch('builtins.input', side_effect=['', 'retry']), contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(bench.sample_alignment_point(camera, Mock(), 'up', 'move then hold', Path(tmp), report), [1, 2, 3])
+        self.assertEqual(ready.call_count, 2)
+        self.assertEqual([a['status'] for a in report['alignment_attempts']], ['not_stable', 'accepted'])
+        camera.start.assert_not_called()
+        self.assertEqual(report['current_stage'], 'align_up')
 
     def mock_run(self, output, confirm='aligned', feed_interrupt=False):
         cf, cfg, scf = Mock(), Mock(), Mock()
