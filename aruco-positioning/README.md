@@ -6,9 +6,19 @@ A fixed iPhone 11 views one measured **80 mm black-square ArUco ID 1** marker. T
 
 ## Current priority: first close-range hover
 
-The user chose to defer medium improvements while progressing toward flight. [The issue remains open with evidence](../docs/issues/001-medium-tracking.md). Screening has not been lowered; medium flight is unsupported. Next is the [propellers-removed estimator bench](docs/estimator_bench.md): transform accepted XYZ into a checked world frame, log the onboard estimator, and check movement signs. Software/mocked checks do not establish physical readiness. Mounting, alignment, body offset, delay and integrated stop/watchdogs remain outstanding before takeoff.
+The user chose to defer medium improvements while progressing toward flight. [The issue remains open with evidence](../docs/issues/001-medium-tracking.md). Screening has not been lowered; medium flight is unsupported. Next is the [combined propulsion-disabled estimator bench](docs/estimator_bench.md): establish a diagnostic room frame within the same session, send accepted XYZ and log the onboard estimate. Software/mocked checks do not establish physical readiness. Body offset, delay, flight-quality alignment and integrated stop/watchdogs remain outstanding before takeoff.
 
-The marker is now operator-reported mounted upright facing the phone. The immediate user-run step is `/usr/bin/python3 -B tools/mounted_axis_check.py`: five close-range camera-only clips, with drone completely unpowered, separate `ready` plus five-second countdown per clip. See the [physical protocol](docs/estimator_bench.md#current-physical-step-unpowered-mounted-marker-camera-check). No camera or aircraft operation was started by the agent; capture results are pending.
+The marker is operator-reported mounted upright facing the phone. The user chose to combine mounting/sign checks with estimator integration rather than repeat a separate camera-only test. Run the following yourself from this directory, using the saved local URI (change it if your aircraft URI changed):
+
+```bash
+/home/black-book/.pyenv/versions/3.10.20/bin/python3 -B tools/integrated_estimator_bench.py \
+  --bench-radio --uri radio://0/90/2M/E7E7E7E704 \
+  --motor-safety mixed-two-two --configure-ekf
+```
+
+`mixed-two-two` means two motors electrically disconnected and the **other two** propellers physically removed; every motor still carrying a propeller must be disconnected. Check with power disconnected; the runner requires a fresh `disabled` confirmation before prompting you to power the drone. Use `--motor-safety props-removed` instead if all four propellers are removed. Close cfclient/other control clients. Every session stage waits for `ready` and a five-second countdown. `--configure-ekf` explicitly permits only `stabilizer.estimator=2` and `kalman.resetEstimation=1/0`; omit it to refuse all parameter writes. The default without `--bench-radio`, or explicit `--plan-only`, opens no hardware.
+
+The runner logs onboard position first, starts one continuous camera stream, samples START/UP/initial-nose FORWARD/LEFT, fits an orthonormal diagnostic frame and requires operator confirmation before any external-position packet. Three 30 s feeding tests follow: stationary, hand movement and cover/recovery. Feeding is off between tests. Watch terminal **per-test elapsed time** for cover timing; camera preview elapsed time spans the entire stream. A fresh pose is required for each packet; rejected/stale samples are not resent. No arming or motion commands are implemented. Send the printed session folder for offline review. Physical integration is pending; no camera/aircraft operation was started by the agent. [Detailed protocol and limits](docs/estimator_bench.md#current-step-combined-estimator-integration).
 
 ## Data flow
 

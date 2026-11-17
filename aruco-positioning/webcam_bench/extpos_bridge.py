@@ -34,7 +34,7 @@ class ExtposBridge:
     def update(self,row,now_s):
         result=dict(status='blocked',reason=None,world_marker_m=None,bench_eligible=False,flight_send_allowed=False,
                     valid_for_control=False,sensor_age_known=False,body_offset_applied=False,
-                    scope='propellers-removed estimator diagnostic only; marker-center relative coordinates')
+                    scope='propulsion-disabled estimator diagnostic only; marker-center relative coordinates')
         received=row.get('host_payload_received_s')
         if not isinstance(received,(int,float)) or not math.isfinite(received) or not math.isfinite(now_s):
             result['reason']='invalid_time';return result

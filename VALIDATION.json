@@ -1,8 +1,8 @@
 {
   "aruco": {
     "python": "system Python 3.12",
-    "discovered": 119,
-    "passed": 118,
+    "discovered": 134,
+    "passed": 133,
     "skipped": 1,
     "skip": "local socket-shutdown denied by sandbox",
     "command": "/usr/bin/python3 -B -m unittest discover -s tests -q"
@@ -113,6 +113,35 @@
     "thresholds_unchanged": true,
     "corner_mode": "scale-aware-v2 explicit opt-in",
     "physical_alignment_confirmed": false,
+    "camera_or_aircraft_operation_by_agent": false
+  },
+  "integrated_estimator_bench": {
+    "status": "software_mocked_validated_user_physical_session_pending",
+    "tool": "aruco-positioning/tools/integrated_estimator_bench.py",
+    "new_tests": 15,
+    "system_python_new_tests_passed": 15,
+    "host_python_3_10_20_new_tests_passed": 15,
+    "full_suite": "134 discovered, 133 passed, one existing sandbox socket-shutdown skip",
+    "plan_only": "CLI verified without prompts, GUI, subprocess, route queries, camera or radio; default also plan-only",
+    "mocked_radio_flow": "onboard logging before camera/axis fit, no external positions before operator alignment, three ready-gated tests, no arming/motion/firmware commands",
+    "fault_tests": [
+      "missing radio/motor-safety flags",
+      "fresh mixed motor safety confirmation",
+      "incorrect or missing ready",
+      "wrong-handed or degenerate axis movements",
+      "stationary spread/availability",
+      "stale/future/rejected/nonfinite positions",
+      "link loss",
+      "unconfirmed alignment",
+      "interrupted feed accounting"
+    ],
+    "parameter_writes": "only with explicit --configure-ekf: stabilizer.estimator=2 and kalman.resetEstimation=1/0; no implicit writes",
+    "pose_quality_thresholds_changed": false,
+    "new_alignment_screens": "manual diagnostic only: 12 consecutive accepted samples over 2s, radius<=0.03 model-m, direction shift>=0.08 model-m, abs up/forward dot<=0.25, left within20deg of +Y",
+    "physical_alignment_confirmed": false,
+    "source_age_known": false,
+    "body_offset_applied": false,
+    "flight_ready": false,
     "camera_or_aircraft_operation_by_agent": false
   }
 }

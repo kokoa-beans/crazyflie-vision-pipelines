@@ -2,6 +2,33 @@
 
 The first flight target is a short close-range hover inside a camera-visible region. Medium reliability is an [open deferred issue](../../docs/issues/001-medium-tracking.md), not a supported flight region. No launch has been authorized or performed.
 
+## Current step: combined estimator integration
+
+The user chose to proceed into the onboard estimator, incorporating mounting/movement checks into the same session rather than requiring another standalone camera test. `tools/integrated_estimator_bench.py` is software/mocked-tested; the user-run physical session is pending. The operator reports an upright marker facing the phone, two motors electrically disconnected, and the OTHER two propellers removed. This is not an all-propellers-removed configuration. The combined runner explicitly supports this **mixed-two-two** arrangement, with fresh operator confirmation that every motor retaining a propeller is disconnected. The older `external_position_bench.py --props-off` still means all four propellers removed.
+
+With drone power disconnected, check the declared arrangement, secure the upright paper and keep other copies of ID 1 out of view. Close cfclient and all flight/control clients. Keep the phone fixed at the existing rear-main 1x settings, USB tether on and DroidCam foreground. Use the close camera-visible area. This is a hand-carried estimator bench, not flight.
+
+From `aruco-positioning/`, run yourself:
+
+```bash
+/home/black-book/.pyenv/versions/3.10.20/bin/python3 -B tools/integrated_estimator_bench.py \
+  --bench-radio --uri radio://0/90/2M/E7E7E7E704 \
+  --motor-safety mixed-two-two --configure-ekf
+```
+
+The URI above matches the locally saved cfclient setting at preparation time, not a live scan. Replace it if changed. The runner uses the existing cflib 0.1.34 Python environment; camera processing runs in a child `/usr/bin/python3`. No dependencies are installed. Without `--bench-radio` or with `--plan-only`, the runner only writes a plan/summary and opens no hardware or subprocess.
+
+1. Confirm `disabled` for the exact motor/propeller arrangement with power off. Choose FORWARD as the drone's initial nose direction; place it level at close START, then power it only when the runner instructs. Each stage requires its own typed `ready` and five-second countdown.
+2. Connect radio and log `stateEstimate.x/y/z` (and attitude where available). No external-position packets yet. `--configure-ekf` explicitly allows selection `stabilizer.estimator=2` if needed and later reset `kalman.resetEstimation=1/0` at START. No other parameters are written. Without this flag, a non-EKF estimator stops the run. The diagnostic origin/heading assumes `kalman.initialX/Y/Z/initialYaw` are zero; nonzero or missing values stop the run rather than being overwritten.
+3. Start one continuous 900 s maximum camera stream within this integration session. Thresholds and provisional calibration are unchanged; refinement explicitly uses `scale-aware-v2`. Up to one original JPEG per five seconds is saved locally.
+4. Collect stationary endpoint samples at START, UP, FORWARD, LEFT. For each direction, return to START first and keep the original heading/level attitude; move about a hand-span, hold the endpoint, then type `ready`. LEFT is relative to initial nose-forward, not image-left. No ruler is needed. No external positions are sent during alignment.
+5. Fit Z from UP, X from FORWARD projected perpendicular to Z, Y=Z cross X. An independent LEFT measurement checks handedness. Diagnostic screens: at least 12 consecutive fresh accepted samples spanning 2 s per endpoint, maximum radius 0.03 model-m, direction shifts at least 0.08 model-m, absolute UP/FORWARD unit dot <=0.25, LEFT within 20 degrees of +Y. These are explicit new **manual bench alignment screens**, not a change to camera pose acceptance or validated physical tolerances. Phone/heading movement invalidates the setup. The candidate starts `alignment_confirmed:false`; only typed `aligned` confirms the observed directions for this diagnostic, never for flight.
+6. Return to START and run three separately readied 30 s feeding tests: stationary; slow UP/back, FORWARD/back and LEFT/back; cover/recovery. For cover/recovery, use the **terminal test elapsed time**: show for 0–5 s, cover around 5–12 s, uncover and hold afterward. Record actual timing or deviations in the notes. Keep the drone level/heading fixed; attitude-dependent marker/body offset is not handled.
+
+Feeding pauses during every prompt/countdown and between tests. Live feeding skips queued frames, recomputes host freshness, rejects quality failures, gaps, duplicates and positions outside +/-0.75 model-m from START, and never resends a last valid position. Radio/log loss, stale/nonfinite onboard position or camera exit stops the feed. The terminal shows sent/blocked counts and current onboard position each second; a missing camera frame produces no packet. `q` plus Enter in the terminal or Ctrl+C stops the session; Q in the preview ends the camera and thus the feed. These are bench controls, **not a flight emergency-stop/watchdog implementation**. If externally observed movement disagrees with the estimated movement, stop and preserve the logs.
+
+The session folder retains `estimator.jsonl`, `events.jsonl`, camera frames/summary/sparse samples, alignment points/candidate/confirmed diagnostic transform, parameter-write history and per-test notes/counts. Raw data remain private. "Completed pending offline review" means the protocol finished, not that estimator accuracy, recovery or flight readiness passed. During intentional marker loss the onboard estimator may predict/drift; withholding packets does not freeze its estimate. Marker center, source exposure age and body offset remain unvalidated. Review the supplied session before deciding the next step toward a hover.
+
 ## Implemented
 
 `webcam_bench/extpos_bridge.py` converts quality-accepted marker-center XYZ using a supplied camera/world transform, rejects stale/future/duplicate/rejected/gapped/out-of-bounds samples, and calls an injected diagnostic position sink. It never holds the last pose through rejection. All flight-eligibility flags remain false.
@@ -10,9 +37,9 @@ The first flight target is a short close-range hover inside a camera-visible reg
 
 Live mode tails only complete new lines appended after connection. Saved historical frames are never replayed to the aircraft, and every delivered frame is rechecked against the current host monotonic clock. Exposure age remains unknown.
 
-## Before a user-run radio bench
+## Earlier individual tools (optional)
 
-### Current physical step: unpowered mounted-marker camera check
+### Standalone unpowered mounted-marker camera check
 
 The operator reports an upright marker facing the phone, two motors disconnected and the other two propellers removed. This is an operator report, not an inspected all-propellers-removed configuration. Keep the battery disconnected and no USB/other power to the drone for this camera-only check; it does not use the radio bench or its `--props-off` flag.
 
