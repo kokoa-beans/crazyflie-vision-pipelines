@@ -1,8 +1,8 @@
 {
   "aruco": {
     "python": "system Python 3.12",
-    "discovered": 138,
-    "passed": 137,
+    "discovered": 145,
+    "passed": 144,
     "skipped": 1,
     "skip": "local socket-shutdown denied by sandbox",
     "command": "/usr/bin/python3 -B -m unittest discover -s tests -q"
@@ -118,10 +118,10 @@
   "integrated_estimator_bench": {
     "status": "first_user_run_radio_logging_observed_up_failed_prefeed_sampler_fixed_retest_pending",
     "tool": "aruco-positioning/tools/integrated_estimator_bench.py",
-    "new_tests": 19,
-    "system_python_new_tests_passed": 19,
-    "host_python_3_10_20_new_tests_passed": 19,
-    "full_suite": "138 discovered, 137 passed, one existing sandbox socket-shutdown skip",
+    "new_tests": 23,
+    "system_python_new_tests_passed": 23,
+    "host_python_3_10_20_new_tests_passed": 23,
+    "full_suite": "145 discovered, 144 passed, one existing sandbox socket-shutdown skip",
     "plan_only": "CLI verified without prompts, GUI, subprocess, route queries, camera or radio; default also plan-only",
     "mocked_radio_flow": "onboard logging before camera/axis fit, no external positions before operator alignment, three ready-gated tests, no arming/motion/firmware commands",
     "fault_tests": [
@@ -158,5 +158,27 @@
     "physical_retest_pending": true,
     "new_agent_camera_or_radio_operation": false,
     "instruction_cues": "Explicit post-countdown MOVE NOW or HOLD NOW; STOP/HOLD until ACCEPTED; timed UP/FORWARD/LEFT and SHOW/COVER/UNCOVER; FINISHED/Feed OFF between tests"
+  },
+  "automatic_visual_stages": {
+    "default": "automatic10s stage countdown; initial disabled/ready and alignment confirmation remain; notes deferred to end",
+    "adjustable_delay": "--stage-delay5..60; default10",
+    "fallbacks": [
+      "--manual-stages",
+      "--no-cue-window"
+    ],
+    "visual": "Large1280x800 responsive high-contrast cue window; F11 fullscreen; keyboard/window close checked before continued feed. Finished window stays readable until closed.",
+    "system_runtime": "Existing /usr/bin/python3 with Tk8.6 and Pillow; cflib host lacks _tkinter, so cue child uses system Python. No packages installed.",
+    "preview_validation": "Same renderer produced offline countdown/action PNGs; visually reviewed. No live GUI/window, camera or radio opened.",
+    "guide_tests_passed": 3,
+    "host_python_guide_tests_passed": 3,
+    "integration_new_regressions": [
+      "automatic stages do not prompt; initial start still prompts",
+      "automatic phase notes deferred to end",
+      "automatic alignment retries bounded to3 without typing",
+      "direction endpoint cannot pass before the existing0.08 model-m shift from START"
+    ],
+    "default_plan_only": "CLI verified no prompts, GUI, camera, radio or subprocess",
+    "thresholds": "Pose screening unchanged; full2s stable-window0.03 model-m radius unchanged; existing direction displacement minimum now also gates sample collection.",
+    "user_physical_retest_pending": true
   }
 }

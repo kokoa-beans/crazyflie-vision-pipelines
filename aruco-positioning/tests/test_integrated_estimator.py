@@ -62,6 +62,8 @@ class SessionTests(unittest.TestCase):
                 report = json.loads((output/'summary.json').read_text())
                 self.assertEqual(report['mode'], 'plan_only')
                 self.assertEqual(report['positions_sent'], 0)
+                self.assertTrue(report['automatic_stages'])
+                self.assertEqual(report['start_delay_seconds'], 10)
 
     def test_live_missing_arrangement_or_uri_fails_before_hardware(self):
         with patch.object(sys, 'argv', ['bench', '--bench-radio']), contextlib.redirect_stderr(io.StringIO()):
@@ -88,6 +90,15 @@ class SessionTests(unittest.TestCase):
             with self.assertRaises(KeyboardInterrupt):
                 bench.ready('test')
         sleep.assert_not_called()
+
+    def test_auto_stage_skips_input_but_initial_start_still_waits(self):
+        guide = Mock(); guide.automatic = True
+        with patch('builtins.input', side_effect=AssertionError('routine prompt')):
+            bench.ready('next test', guide, 'return to START')
+        guide.countdown.assert_called_once_with('next test', 'return to START')
+        with patch('builtins.input', side_effect=['ready']) as prompt:
+            bench.ready('begin session', guide, force_manual=True)
+        self.assertEqual(prompt.call_count, 1)
 
     def test_parameter_setup_is_opt_in_and_restricted(self):
         cf = Mock(); values = {'stabilizer.estimator': '1'}
@@ -209,7 +220,32 @@ class SessionTests(unittest.TestCase):
         camera.start.assert_not_called()
         self.assertEqual(report['current_stage'], 'align_up')
 
-    def mock_run(self, output, confirm='aligned', feed_interrupt=False):
+    def test_automatic_alignment_retries_are_bounded_and_require_no_typing(self):
+        guide = Mock(); guide.automatic = True
+        with tempfile.TemporaryDirectory() as tmp:
+            with patch.object(bench, 'ready') as ready, \
+                    patch.object(bench, 'collect_center', side_effect=bench.AlignmentNotStable('not settled')), \
+                    patch('builtins.input', side_effect=AssertionError('retry prompt')), contextlib.redirect_stdout(io.StringIO()):
+                with self.assertRaises(bench.AlignmentNotStable):
+                    bench.sample_alignment_point(Mock(), Mock(), 'up', 'move then hold', Path(tmp), {}, guide)
+        self.assertEqual(ready.call_count, 3)
+
+    def test_direction_sample_does_not_accept_start_before_operator_moves(self):
+        clock = [0.0]
+        camera = Mock()
+        def next_row():
+            clock[0] += .1
+            row = frame(clock[0], index=round(clock[0]*10))
+            if clock[0] >= 3:
+                row['pose_quality']['translation_m'][0] += .2
+            return row
+        camera.next.side_effect = next_row
+        with patch.object(bench.time, 'monotonic', side_effect=lambda: clock[0]+.01), \
+                contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(bench.collect_center(camera, Mock(), start_origin=[1, 2, 3]), [1.2, 2, 3])
+        self.assertGreaterEqual(clock[0], 4.9)
+
+    def mock_run(self, output, confirm='aligned', feed_interrupt=False, automatic=False):
         cf, cfg, scf = Mock(), Mock(), Mock()
         cf.param.get_value.side_effect = lambda name: '2' if name == 'stabilizer.estimator' else '0'
         cf.log.toc.toc = {}
@@ -225,16 +261,20 @@ class SessionTests(unittest.TestCase):
         modules = {'cflib': cflib, 'cflib.crtp': crtp, 'cflib.crazyflie': crazy,
                    'cflib.crazyflie.syncCrazyflie': sync, 'cflib.crazyflie.log': log}
         report = dict(parameter_writes=[], estimator_samples=0, phases=[], positions_sent=0, operator_notes={})
-        def feed(camera, bridge, send, *args, counts):
+        def feed(camera, bridge, send, *args, counts, guide=None):
             send(0, 0, 0); counts['positions_sent'] += 1
             if feed_interrupt:
                 raise KeyboardInterrupt
             return counts
-        args = SimpleNamespace(motor_safety='mixed-two-two', configure_ekf=False, host='test', uri='radio://test', phase_seconds=30)
+        args = SimpleNamespace(motor_safety='mixed-two-two', configure_ekf=False, host='test', uri='radio://test', phase_seconds=30,
+                               manual_stages=not automatic, stage_delay=10, no_cue_window=False)
+        answers = ['disabled', confirm, 'notes at end'] if automatic else ['disabled', confirm, '', '', '']
         with patch.dict(sys.modules, modules), patch.object(bench, 'ready') as ready, \
-                patch('builtins.input', side_effect=['disabled', confirm, '', '', '']), \
+                patch.object(bench, 'StageGuide') as guides, \
+                patch('builtins.input', side_effect=answers), \
                 patch.object(bench, 'LiveCamera') as camera, patch.object(bench, 'collect_center', side_effect=list(POINTS.values())), \
                 patch.object(bench, 'feed_phase', side_effect=feed), contextlib.redirect_stdout(io.StringIO()):
+            guides.return_value.automatic = automatic
             if confirm != 'aligned' or feed_interrupt:
                 with self.assertRaises(KeyboardInterrupt):
                     bench.run_session(args, output, report)
@@ -242,6 +282,14 @@ class SessionTests(unittest.TestCase):
                 bench.run_session(args, output, report)
             camera.return_value.close.assert_called_once()
         return cf, cfg, ready, report
+
+    def test_mock_automatic_session_defers_all_phase_notes_until_end(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            cf, cfg, ready, report = self.mock_run(Path(tmp), automatic=True)
+        self.assertEqual(report['positions_sent'], 3)
+        self.assertTrue(all(note is None for note in report['operator_notes'].values()))
+        self.assertEqual(report['session_notes'], 'notes at end')
+        cf.supervisor.send_arming_request.assert_not_called()
 
     def test_mock_full_radio_flow_logs_first_and_never_arms_or_commands_motion(self):
         with tempfile.TemporaryDirectory() as tmp:
