@@ -47,6 +47,19 @@ class AlignmentTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 stable_center(samples)
 
+    def test_each_direction_uses_its_measured_start_without_relaxing_angles(self):
+        points = POINTS.copy()
+        starts = dict(up=POINTS['origin'], forward=[1, 1.94, 3], left=[1, 2.06, 3])
+        points['forward'] = [1, 1.94, 3.2]
+        points['left'] = [.8, 2.06, 3]
+        with self.assertRaises(bench.DirectionAlignmentError):
+            fit_diagnostic_frame(**points)
+        result = fit_diagnostic_frame(**points, direction_origins=starts)
+        self.assertFalse(result['alignment_confirmed'])
+        for name, expected in [('up', [0, 0, .2]), ('forward', [.2, 0, 0]), ('left', [0, .2, 0])]:
+            for a, b in zip(result['diagnostic_direction_checks'][name], expected):
+                self.assertAlmostEqual(a, b)
+
 
 class SessionTests(unittest.TestCase):
     def test_plan_only_and_default_open_no_hardware_or_subprocess(self):
@@ -245,6 +258,25 @@ class SessionTests(unittest.TestCase):
             self.assertEqual(bench.collect_center(camera, Mock(), start_origin=[1, 2, 3]), [1.2, 2, 3])
         self.assertGreaterEqual(clock[0], 4.9)
 
+    def test_failed_direction_retries_only_that_pair_without_reconnecting(self):
+        from webcam_bench.bench_alignment import diagnostic_axes, subtract
+        guide = Mock(); guide.automatic = True
+        report = dict(alignment_points_camera_m=dict(origin=POINTS['origin'], up=POINTS['up']),
+                      alignment_direction_origins_camera_m=dict(up=POINTS['origin']))
+        def validate(label, center, start):
+            diagnostic_axes(subtract(POINTS['up'], POINTS['origin']), subtract(center, start))
+        camera = Mock()
+        samples = [POINTS['origin'], [1, 1.85, 3.15], POINTS['origin'], POINTS['forward']]
+        with tempfile.TemporaryDirectory() as tmp:
+            with patch.object(bench, 'ready') as ready, patch.object(bench, 'collect_center', side_effect=samples), \
+                    patch('builtins.input', side_effect=AssertionError('routine prompt')), contextlib.redirect_stdout(io.StringIO()):
+                point = bench.sample_alignment_point(camera, Mock(), 'forward', 'hold start then move', Path(tmp), report, guide, validate)
+        self.assertEqual(point, POINTS['forward'])
+        self.assertEqual([a['status'] for a in report['alignment_attempts']], ['direction_check_failed', 'accepted'])
+        self.assertEqual(ready.call_count, 2)
+        self.assertEqual(report['alignment_direction_origins_camera_m']['up'], POINTS['origin'])
+        camera.start.assert_not_called()
+
     def mock_run(self, output, confirm='aligned', feed_interrupt=False, automatic=False):
         cf, cfg, scf = Mock(), Mock(), Mock()
         cf.param.get_value.side_effect = lambda name: '2' if name == 'stabilizer.estimator' else '0'
@@ -272,7 +304,9 @@ class SessionTests(unittest.TestCase):
         with patch.dict(sys.modules, modules), patch.object(bench, 'ready') as ready, \
                 patch.object(bench, 'StageGuide') as guides, \
                 patch('builtins.input', side_effect=answers), \
-                patch.object(bench, 'LiveCamera') as camera, patch.object(bench, 'collect_center', side_effect=list(POINTS.values())), \
+                patch.object(bench, 'LiveCamera') as camera, patch.object(bench, 'collect_center', side_effect=[
+                    POINTS['origin'], POINTS['origin'], POINTS['up'], POINTS['origin'], POINTS['forward'],
+                    POINTS['origin'], POINTS['left']]), \
                 patch.object(bench, 'feed_phase', side_effect=feed), contextlib.redirect_stdout(io.StringIO()):
             guides.return_value.automatic = automatic
             if confirm != 'aligned' or feed_interrupt:

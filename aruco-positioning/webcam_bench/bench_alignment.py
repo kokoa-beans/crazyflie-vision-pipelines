@@ -37,26 +37,41 @@ def stable_center(samples, diagnostics=None):
     return center
 
 
-def fit_diagnostic_frame(origin, up, forward, left):
-    z = unit(subtract(up, origin))
-    forward_delta = subtract(forward, origin)
+class DirectionAlignmentError(ValueError):
+    """A hand-movement pair failed its diagnostic geometry check."""
+
+
+def diagnostic_axes(up_delta, forward_delta, left_delta=None):
+    z = unit(up_delta)
     forward_unit = unit(forward_delta)
-    if abs(dot(z, forward_unit)) > .25:
-        raise ValueError('UP and FORWARD are not approximately perpendicular; repeat directions.')
+    cosine = max(-1, min(1, dot(z, forward_unit)))
+    angle = math.degrees(math.acos(cosine))
+    if abs(cosine) > .25:
+        raise DirectionAlignmentError(f'UP/FORWARD angle is {angle:.1f} degrees; allowed 75.5-104.5. '
+                                      'Repeat FORWARD horizontally, without tilting or changing height.')
     x = unit([v-dot(forward_delta, z)*a for v, a in zip(forward_delta, z)])
     y = [z[1]*x[2]-z[2]*x[1], z[2]*x[0]-z[0]*x[2], z[0]*x[1]-z[1]*x[0]]
-    left_delta = subtract(left, origin)
-    if dot(unit(left_delta), y) < math.cos(math.radians(20)):
-        raise ValueError('LEFT does not agree with UP/FORWARD (within 20 degrees); repeat directions.')
-    rotation = [x, y, z]
+    if left_delta is not None:
+        left_cosine = max(-1, min(1, dot(unit(left_delta), y)))
+        if left_cosine < math.cos(math.radians(20)):
+            raise DirectionAlignmentError(f'LEFT differs from expected +Y by {math.degrees(math.acos(left_cosine)):.1f} degrees; '
+                                          'limit is 20. Repeat LEFT relative to the initial nose heading.')
+    return [x, y, z]
+
+
+def fit_diagnostic_frame(origin, up, forward, left, direction_origins=None):
+    starts = direction_origins or {}
+    deltas = {name: subtract(point, starts.get(name, origin))
+              for name, point in [('up', up), ('forward', forward), ('left', left)]}
+    rotation = diagnostic_axes(deltas['up'], deltas['forward'], deltas['left'])
     return dict(
         alignment_confirmed=False,
         alignment_notes='Manual hand-movement diagnostic fit; awaiting operator confirmation. Not a flight calibration.',
         origin_marker_camera_m=vector(origin), camera_to_world_rotation=rotation,
         max_abs_world_position_m=[.75, .75, .75],
+        direction_origins_camera_m={name: vector(starts.get(name, origin)) for name in deltas},
         diagnostic_direction_checks={
-            name: [dot(axis, subtract(point, origin)) for axis in rotation]
-            for name, point in [('up', up), ('forward', forward), ('left', left)]
+            name: [dot(axis, delta) for axis in rotation] for name, delta in deltas.items()
         },
         metric_accuracy_validated=False, body_offset_applied=False, valid_for_control=False,
     )

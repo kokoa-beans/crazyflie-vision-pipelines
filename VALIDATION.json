@@ -1,8 +1,8 @@
 {
   "aruco": {
     "python": "system Python 3.12",
-    "discovered": 145,
-    "passed": 144,
+    "discovered": 147,
+    "passed": 146,
     "skipped": 1,
     "skip": "local socket-shutdown denied by sandbox",
     "command": "/usr/bin/python3 -B -m unittest discover -s tests -q"
@@ -118,10 +118,10 @@
   "integrated_estimator_bench": {
     "status": "first_user_run_radio_logging_observed_up_failed_prefeed_sampler_fixed_retest_pending",
     "tool": "aruco-positioning/tools/integrated_estimator_bench.py",
-    "new_tests": 23,
-    "system_python_new_tests_passed": 23,
-    "host_python_3_10_20_new_tests_passed": 23,
-    "full_suite": "145 discovered, 144 passed, one existing sandbox socket-shutdown skip",
+    "new_tests": 25,
+    "system_python_new_tests_passed": 25,
+    "host_python_3_10_20_new_tests_passed": 25,
+    "full_suite": "147 discovered, 146 passed, one existing sandbox socket-shutdown skip",
     "plan_only": "CLI verified without prompts, GUI, subprocess, route queries, camera or radio; default also plan-only",
     "mocked_radio_flow": "onboard logging before camera/axis fit, no external positions before operator alignment, three ready-gated tests, no arming/motion/firmware commands",
     "fault_tests": [
@@ -180,5 +180,20 @@
     "default_plan_only": "CLI verified no prompts, GUI, camera, radio or subprocess",
     "thresholds": "Pose screening unchanged; full2s stable-window0.03 model-m radius unchanged; existing direction displacement minimum now also gates sample collection.",
     "user_physical_retest_pending": true
+  },
+  "local_start_direction_fix": {
+    "trigger": "second physical attempt failed initial-origin UP/FORWARD angle73.8337deg; four stable endpoints accepted,784 onboard logs,0 external positions sent",
+    "operator_confirmation": "same START and heading before FORWARD; independent physical return not measured",
+    "change": "Measure a fresh stable local START before every direction; use endpoint-minus-local-start vectors, while preserving initial START as feed origin. Check FORWARD and LEFT immediately; retry only failed pair, max3 auto attempts.",
+    "new_diagnostic_check": "local START center must be within0.10 model-m of first START",
+    "unchanged": "pose quality screens; >=12 consecutive accepted samples spanning>=2s; radius<=0.03 model-m; shift>=0.08 model-m; UP/FORWARD absdot<=0.25; LEFT angle<=20deg",
+    "regression_tests": [
+      "known shifted starts produce correct axes without relaxing geometry",
+      "bad FORWARD pair retries without reconnecting or discarding UP"
+    ],
+    "user_instruction": "Countdown returns to START; then HOLD START until MOVE cue; move once then HOLD until ACCEPTED.",
+    "physical_retest_pending": true,
+    "old_session_transform_approved": false,
+    "agent_camera_or_radio_opened": false
   }
 }

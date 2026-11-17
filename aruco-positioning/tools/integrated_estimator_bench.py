@@ -18,7 +18,8 @@ import time
 
 from distance_test import ROOT, CALIBRATION, CALIBRATION_HASH, command
 from external_position_bench import tail_new_rows
-from webcam_bench.bench_alignment import fit_diagnostic_frame, stable_center, norm, subtract
+from webcam_bench.bench_alignment import (fit_diagnostic_frame, stable_center, norm, subtract,
+                                         diagnostic_axes, DirectionAlignmentError)
 from webcam_bench.bench_cues import StageGuide
 from webcam_bench.extpos_bridge import ExtposBridge, deliver_diagnostic, vector
 from webcam_bench.files import safe_new_directory
@@ -188,32 +189,52 @@ def collect_center(camera, check_radio, audit=None, label='alignment', guide=Non
     raise AlignmentNotStable('No stable two-second accepted-XYZ window in 12 s. No external positions sent; retry this endpoint.')
 
 
-def sample_alignment_point(camera, check_radio, label, instruction, output, report, guide=None):
+def sample_alignment_point(camera, check_radio, label, instruction, output, report, guide=None, validate_direction=None):
     retries = 0
     while True:
         report['current_stage'] = 'align_'+label
         print('\n'+instruction+' No external positions sent yet.', flush=True)
         ready('Align '+label, guide, instruction)
-        if label == 'origin':
-            print('HOLD NOW: stay level and still at START until the sample is ACCEPTED.', flush=True)
-        else:
-            direction = {'up': 'straight UP', 'forward': 'horizontally FORWARD', 'left': 'horizontally LEFT'}[label]
-            print(f'MOVE NOW: move {direction} once, about a hand-span, then STOP and HOLD.', flush=True)
-            print('Keep the same heading and level attitude. Do not return to START until ACCEPTED.', flush=True)
-        print('COLLECTING: waiting up to 12 seconds for a stable two-second window.', flush=True)
-        if guide:
-            action = 'HOLD STILL' if label == 'origin' else 'MOVE '+label.upper()+' THEN HOLD'
-            guide.show(action, 'Move once, then STOP and HOLD until ACCEPTED. Keep level and the same heading.'
-                       if label != 'origin' else 'Stay level and still at START until ACCEPTED.', stage='Align '+label)
         attempt = dict(phase=label, host_started_s=time.monotonic(), status='collecting')
         report.setdefault('alignment_attempts', []).append(attempt)
         try:
             with (output/'alignment_samples.jsonl').open('a') as audit:
-                origin = (report.get('alignment_points_camera_m') or {}).get('origin') if label != 'origin' else None
-                center = collect_center(camera, check_radio, audit=audit, label=label, guide=guide, start_origin=origin)
-        except AlignmentNotStable as error:
-            attempt.update(status='not_stable', reason=str(error))
+                origin = (report.get('alignment_points_camera_m') or {}).get('origin')
+                local_start = None
+                if label != 'origin' and origin is not None:
+                    print('HOLD START: stay at START, level and same heading. Wait for MOVE; sampling your current start first.', flush=True)
+                    if guide:
+                        guide.show('HOLD START', 'Stay level at START. Do NOT move yet. MOVE will appear after the start sample.',
+                                   stage='Baseline for '+label)
+                    report['current_stage'] = 'align_'+label+'_start'
+                    local_start = collect_center(camera, check_radio, audit=audit, label=label+'_start', guide=guide)
+                    attempt['start_center_camera_m'] = local_start
+                    attempt['start_offset_model_m'] = norm(subtract(local_start, origin))
+                    if attempt['start_offset_model_m'] > .10:
+                        raise AlignmentNotStable('Returned START differs by >0.10 model-m from the first START. Return closer and retry.')
+                report['current_stage'] = 'align_'+label
+                if label == 'origin':
+                    print('HOLD NOW: stay level and still at START until the sample is ACCEPTED.', flush=True)
+                else:
+                    direction = {'up': 'straight UP', 'forward': 'horizontally FORWARD', 'left': 'horizontally LEFT'}[label]
+                    print(f'MOVE NOW: move {direction} once, about a hand-span, then STOP and HOLD.', flush=True)
+                    print('Keep the same heading and level attitude. Do not return to START until ACCEPTED.', flush=True)
+                print('COLLECTING: waiting up to 12 seconds for a stable two-second window.', flush=True)
+                if guide:
+                    action = 'HOLD STILL' if label == 'origin' else 'MOVE '+label.upper()+' THEN HOLD'
+                    guide.show(action, 'Move once, then STOP and HOLD until ACCEPTED. Keep level and the same heading.'
+                               if label != 'origin' else 'Stay level and still at START until ACCEPTED.', stage='Align '+label)
+                center = collect_center(camera, check_radio, audit=audit, label=label, guide=guide, start_origin=local_start)
+                if validate_direction is not None:
+                    validate_direction(label, center, local_start)
+                if local_start is not None:
+                    report.setdefault('alignment_direction_origins_camera_m', {})[label] = local_start
+        except (AlignmentNotStable, DirectionAlignmentError) as error:
+            attempt.update(status='direction_check_failed' if isinstance(error, DirectionAlignmentError) else 'not_stable', reason=str(error))
             print(str(error), flush=True)
+            if guide:
+                guide.show('REPEAT '+label.upper(), str(error)+' Return to START for the next countdown.', color='amber')
+                guide.hold(3)
         else:
             attempt.update(status='accepted', center_camera_m=center)
             print(f'{label.upper()} ACCEPTED. Follow the next instruction before moving again.', flush=True)
@@ -227,7 +248,7 @@ def sample_alignment_point(camera, check_radio, label, instruction, output, repo
         if guide and guide.automatic:
             retries += 1
             if retries >= 3:
-                raise AlignmentNotStable('Three attempts failed for '+label+'; stopping with no external positions sent.')
+                raise AlignmentNotStable('Three attempts failed for '+label+'; stopping with no external positions sent. '+attempt['reason'])
             print('Repeating this endpoint automatically after the next countdown; return to START.', flush=True)
             continue
         while True:
@@ -435,16 +456,24 @@ def run_hardware_session(args, output, report, guide):
                     check_radio()
                     camera.start()
                     points = {}
+                    def validate_direction(label, center, local_start):
+                        starts = report.get('alignment_direction_origins_camera_m', {})
+                        if label == 'forward':
+                            diagnostic_axes(subtract(points['up'], starts['up']), subtract(center, local_start))
+                        elif label == 'left':
+                            diagnostic_axes(subtract(points['up'], starts['up']),
+                                            subtract(points['forward'], starts['forward']), subtract(center, local_start))
                     instructions = [
                         ('origin', 'At START, keep level and still; nose points chosen FORWARD.'),
-                        ('up', 'Return to START during countdown. At MOVE NOW, move straight UP a hand-span; then STOP and HOLD, level and same heading.'),
-                        ('forward', 'Return to START during countdown. At MOVE NOW, move horizontally FORWARD along initial nose direction; then STOP and HOLD.'),
-                        ('left', 'Return to START during countdown. At MOVE NOW, move horizontally LEFT relative to initial nose, not screen-left; then STOP and HOLD.'),
+                        ('up', 'Return to START during countdown. HOLD START until MOVE appears. Then move straight UP; STOP and HOLD, level and same heading.'),
+                        ('forward', 'Return to START during countdown. HOLD START until MOVE appears. Then move FORWARD along the initial nose direction, at the SAME HEIGHT; STOP and HOLD.'),
+                        ('left', 'Return to START during countdown. HOLD START until MOVE appears. Then move LEFT relative to initial nose, at the SAME HEIGHT; STOP and HOLD.'),
                     ]
                     for label, instruction in instructions:
-                        points[label] = sample_alignment_point(camera, check_radio, label, instruction, output, report, guide)
+                        points[label] = sample_alignment_point(camera, check_radio, label, instruction, output, report, guide, validate_direction)
                         report['alignment_points_camera_m'] = points.copy()
-                    profile = fit_diagnostic_frame(**points)
+                    report['current_stage'] = 'fit_alignment'
+                    profile = fit_diagnostic_frame(**points, direction_origins=report.get('alignment_direction_origins_camera_m'))
                     (output/'alignment_candidate.json').write_text(json.dumps(profile, indent=2)+'\n')
                     print('Observed direction shifts in diagnostic room XYZ:', profile['diagnostic_direction_checks'])
                     print('UP must be +Z, FORWARD +X, LEFT +Y. Confirm actual hand directions and unchanged phone/heading.')

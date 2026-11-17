@@ -1,0 +1,50 @@
+{
+  "schema_version": "integration-direction-review.v1",
+  "source_session_label": "iphone-estimator-integration-20261117-021354-089999",
+  "status": "all_endpoint_samples_accepted_frame_fit_rejected_before_feed",
+  "operator_confirmation": "Returned to the same START position and heading before FORWARD, per chat. No independent physical return reference.",
+  "onboard_logging": {
+    "samples": 784,
+    "selected_estimator": "2",
+    "parameter_writes": [
+      [
+        "stabilizer.estimator",
+        "2"
+      ]
+    ],
+    "external_positions_sent": 0
+  },
+  "camera": {
+    "processed_frames": 694,
+    "position_eligible_frames": 689,
+    "receiver_error": null,
+    "host_stale_frames_skipped": 0,
+    "saved_jpeg_hashes_verified": 14
+  },
+  "direction_geometry": {
+    "initial_origin_up_forward_angle_deg": 73.83366319207705,
+    "allowed_angle_deg": [
+      75.52248781407008,
+      104.47751218592994
+    ],
+    "threshold_dot_abs": 0.25,
+    "endpoint_window_radius_model_m": {
+      "origin": 0.006384159012701986,
+      "up": 0.02861608438563504,
+      "forward": 0.02721813973691345,
+      "left": 0.028451264945540355
+    }
+  },
+  "diagnosis": "Initial code used one initial START for all displacements, with no fresh start sample or per-direction retry. Returned-start pose variation and diagonal hand motion/vision bias cannot be separated from these logs.",
+  "fix": "Fresh stable local START per direction, within0.10 model-m of original; direction measured from this start, existing0.08 model-m movement and2s/0.03 model-m window unchanged; immediate pair geometry validation and bounded same-direction retry. No relaxation of angle or pose screens.",
+  "old_session_transform_approved": false,
+  "physical_retest_pending": true,
+  "limitations": "Physical radio logging only; no ArUco fusion or accuracy/flight validation. Raw images, positions and estimator trajectories remain private.",
+  "source_sha256": {
+    "summary.json": "30c81178ed6304dc80ce8bd63d71e55f6c72f9ea9280b0aa4500c8a3e8eeadd4",
+    "camera/summary.json": "5da8c62d7438ef92db76754b993b7fd70d14c3a4b160ff3560d613d230c103aa",
+    "camera/frames.jsonl": "6919c5851547ccda95247f9f567ce68f022e213a78e113020412746f999e4eb8",
+    "estimator.jsonl": "fffca4fb0a23226eead8e993eb64231a0e6c84faf6fc3ef14d30a5639bb4879f",
+    "alignment_samples.jsonl": "cca7d849b52e8fabb27c2e2db452dbefbeb235dc9433b9b824089dd56f14f63c"
+  }
+}
