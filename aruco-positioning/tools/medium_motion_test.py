@@ -5,6 +5,7 @@ import json
 from pathlib import Path
 import subprocess
 import sys
+import time
 
 from distance_test import ROOT,CALIBRATION,CALIBRATION_HASH,command
 import hashlib
@@ -32,7 +33,9 @@ def main():
                         '50-52 s: cover marker for about two seconds',
                         '52-60 s: uncover, return to initial mark and hold still'],
               phase_timing='Operator approximate timing from preview startup; actual intervals must be confirmed before jitter claims.',
-              reference_displacement_m=None,thresholds_unchanged=True,command=cmd)
+              reference_displacement_m=None,thresholds_unchanged=True,command=cmd,
+              readiness_required='type ready before every invocation',start_delay_seconds=5,
+              operator_ready_confirmed=False)
     path=folder/'test_plan.json'
     def save():path.write_text(json.dumps(plan,indent=2)+'\n')
     save();print('Test folder:',folder,flush=True)
@@ -43,8 +46,19 @@ def main():
     for step in plan['protocol']:print(step)
     print('XYZ may remain rejected at medium: raw estimates are still saved; screening is unchanged.')
     try:
-        answer=input('Press Enter when ready to START this camera capture, or q to stop: ').strip().lower()
-        if answer:plan['status']='operator_stopped';return 1
+        plan['status']='waiting_for_ready';save()
+        while True:
+            answer=input('Type ready to start the 5-second countdown, or q to stop: ').strip().lower()
+            if answer in ('q','quit'):
+                plan['status']='operator_stopped';return 1
+            if answer=='ready':break
+            print('Waiting for you: type ready when prepared. Enter alone does not start recording.')
+        plan.update(status='countdown',operator_ready_confirmed=True,
+                    ready_utc=datetime.now(timezone.utc).isoformat());save()
+        for remaining in range(5,0,-1):
+            print(f'Capture starts in {remaining}...',flush=True)
+            time.sleep(1)
+        print('Starting capture. Follow the preview elapsed time for the movement sequence.',flush=True)
         plan['status']='requested';save()
         result=subprocess.run(cmd,cwd=ROOT)
         plan['returncode']=result.returncode

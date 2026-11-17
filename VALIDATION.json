@@ -45,5 +45,17 @@
       "medium full 306 frames"
     ],
     "new_physical_validation": false
+  },
+  "medium_motion_readiness_update": {
+    "targeted_tests_passed": 7,
+    "command": "/usr/bin/python3 -B -m unittest discover -s tests -p test_medium_motion.py -v",
+    "checks": [
+      "ready explicitly required; empty/unknown input does not start",
+      "five mocked one-second waits precede capture",
+      "cancel and countdown interruption never launch capture",
+      "plan-only never prompts, waits or captures"
+    ],
+    "camera_launched": false,
+    "full_suite": "previous 103-case full-suite result predates this small readiness change; only targeted checks rerun"
   }
 }

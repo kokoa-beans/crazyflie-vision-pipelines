@@ -51,7 +51,7 @@ Keep the drone off, phone fixed and raised, rear main camera at 1×, USB tetheri
 
 Run one experiment at a time. Both prompt before each 30-second stationary recording and create a fresh output folder. The displacement runner explicitly selects `--corner-mode scale-aware-v2`; other USB commands default to `legacy`.
 
-The measured A/B/A test is postponed. The next check needs no ruler: remain near the usual medium location, hold still, move slowly sideways and nearer/farther, return, then cover/uncover the marker. The runner prints an approximate 60-second protocol; the preview shows elapsed receipt time. Keep the phone fixed and drone off.
+The measured A/B/A test is postponed. The next check needs no ruler: remain near the usual medium location, hold still, move slowly sideways and nearer/farther, return, then cover/uncover the marker. On every invocation, the runner waits until you type `ready`, then counts down five seconds before starting capture. Enter alone does not start it; `q` cancels and Ctrl+C interrupts the countdown. The runner prints an approximate 60-second protocol; the preview shows elapsed receipt time. Keep the phone fixed and drone off.
 
 ```bash
 /usr/bin/python3 -B tools/medium_motion_test.py

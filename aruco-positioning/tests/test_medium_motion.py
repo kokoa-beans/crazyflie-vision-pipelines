@@ -13,13 +13,19 @@ import medium_motion_test as runner
 
 
 class MediumMotionTests(unittest.TestCase):
-    def invoke(self,folder,answers=(),plan_only=False,status='completed',mode='scale-aware-v2'):
+    def invoke(self,folder,answers=(),plan_only=False,status='completed',mode='scale-aware-v2',interrupt_countdown=False):
+        self.events=[]
+        def countdown(unused):
+            self.events.append('sleep')
+            if interrupt_countdown:raise KeyboardInterrupt
         def fake_capture(command,**kwargs):
+            self.events.append('capture')
             target=Path(command[command.index('--output')+1]);target.mkdir()
             (target/'summary.json').write_text(json.dumps(dict(status=status,marker_corner_mode=mode)))
             return SimpleNamespace(returncode=0 if status=='completed' else 1)
         argv=['medium_motion_test.py','--output',str(folder)]+(['--plan-only'] if plan_only else [])
         with patch.object(runner.sys,'argv',argv),patch('builtins.input',side_effect=answers) as prompt, \
+                patch.object(runner.time,'sleep',side_effect=countdown), \
                 patch.object(runner.subprocess,'run',side_effect=fake_capture) as capture,contextlib.redirect_stdout(io.StringIO()):
             code=runner.main()
         return code,json.loads((folder/'test_plan.json').read_text()),prompt.call_count,capture.call_count
@@ -32,32 +38,49 @@ class MediumMotionTests(unittest.TestCase):
         for key,value in [('--seconds','60'),('--corner-mode','scale-aware-v2'),('--pose-min-edge-px','30')]:
             self.assertEqual(cmd[cmd.index(key)+1],value)
         self.assertIsNone(plan['reference_displacement_m'])
+        self.assertEqual(self.events,[])
 
     def test_complete_capture_keeps_operator_notes(self):
         with tempfile.TemporaryDirectory() as tmp:
-            code,plan,_,captures=self.invoke(Path(tmp)/'run',answers=['','still 0-10 s'])
+            code,plan,_,captures=self.invoke(Path(tmp)/'run',answers=['ready','still 0-10 s'])
         self.assertEqual((code,captures),(0,1))
         self.assertEqual(plan['operator_notes'],'still 0-10 s')
+        self.assertTrue(plan['operator_ready_confirmed'])
+        self.assertEqual(self.events,['sleep']*5+['capture'])
 
     def test_cancel_never_captures(self):
         with tempfile.TemporaryDirectory() as tmp:
             code,plan,_,captures=self.invoke(Path(tmp)/'run',answers=['q'])
         self.assertEqual((code,captures),(1,0))
         self.assertEqual(plan['status'],'operator_stopped')
+        self.assertEqual(self.events,[])
 
     def test_failed_capture_retains_partial_summary(self):
         with tempfile.TemporaryDirectory() as tmp:
             folder=Path(tmp)/'run'
-            code,plan,_,captures=self.invoke(folder,answers=[''],status='failed')
+            code,plan,_,captures=self.invoke(folder,answers=['ready'],status='failed')
             self.assertTrue((folder/'capture/summary.json').exists())
         self.assertEqual((code,captures),(1,1))
         self.assertEqual(plan['status'],'failed')
 
     def test_wrong_mode_is_not_called_a_success(self):
         with tempfile.TemporaryDirectory() as tmp:
-            code,plan,_,captures=self.invoke(Path(tmp)/'run',answers=[''],mode='legacy')
+            code,plan,_,captures=self.invoke(Path(tmp)/'run',answers=['ready'],mode='legacy')
         self.assertEqual((code,captures),(1,1))
         self.assertEqual(plan['status'],'configuration_mismatch')
+
+    def test_empty_or_unrecognized_answers_never_start_capture(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            code,plan,prompts,captures=self.invoke(Path(tmp)/'run',answers=['','yes','q'])
+        self.assertEqual((code,prompts,captures),(1,3,0))
+        self.assertFalse(plan['operator_ready_confirmed'])
+        self.assertEqual(self.events,[])
+
+    def test_interrupt_during_countdown_never_captures(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            code,plan,_,captures=self.invoke(Path(tmp)/'run',answers=['ready'],interrupt_countdown=True)
+        self.assertEqual((code,captures),(1,0))
+        self.assertEqual(plan['status'],'operator_interrupted')
 
 
 if __name__=='__main__':unittest.main()
