@@ -22,7 +22,13 @@ Medium rejections were due to the configured minimum marker edge, not complete l
 
 On the same 17 settled medium samples, candidate corner refinement changed estimated-range standard deviation from 35.8 to 28.3 mm. The median model range also shifted substantially, so lower variation is not proof of accuracy. On synthetic 16-pixel markers, median known-corner RMS changed from 1.25 to 0.26 pixels; at 32 pixels it increased from 0.16 to 0.28 pixels. Detection counts stayed unchanged across 223 saved JPEGs. Those images remain private, and development data were reused during candidate selection.
 
-The next user-run test is medium A/B/A with a known lateral displacement, currently selected as 800 mm. No such capture has been supplied in this publication snapshot. Size/error/host-age screening is unchanged; the candidate is explicit opt-in and not eligible for aircraft control.
+The measured 800 mm A/B/A test is postponed. Next is an unmeasured medium motion/cover/recovery capture plus logged-only controller preview. No new physical capture was launched by the agent. Screening remains unchanged; the candidate is explicit opt-in and never control-eligible.
+
+## Logged-only preview — 2026-11-16
+
+The pure camera-coordinate correction preview is software-tested for origin acquisition, correction direction/vector limits, stale/rejected/gapped/backward timestamps and invalid coordinates. Five mocked runner checks verify readiness, cancellation, failure retention and selected mode. No transport or aircraft API is present in the preview module.
+
+Offline replay of the full historical close log produced 304 holds, three correction proposals and nine blocked samples; the medium log stayed blocked on all 306 samples and acquired no origin. Those logs used the original detector and include startup. This is a behavior check on existing quality decisions, not a new candidate capture or physical controller test. The original raw positions and proposals remain local; aggregate counts and source hashes are in [relative_preview.json](evidence/relative_preview.json).
 
 ## Reproducibility limits
 

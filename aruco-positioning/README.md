@@ -25,6 +25,8 @@ Coordinates are OpenCV camera coordinates in metres: **X image-right, Y image-do
 | `webcam_bench/corner_probe.py` | Experimental scale-aware corner refinement, explicit opt-in |
 | `tools/distance_test.py` | User-run stationary close/medium/far captures |
 | `tools/medium_displacement_test.py` | User-run medium A/B/A displacement and return captures |
+| `tools/medium_motion_test.py` | Current user-run, unmeasured medium movement/loss check |
+| `webcam_bench/relative_preview.py`, `tools/preview_relative_controller.py` | Pure, logged-only correction policy and offline replay plot; no transport or aircraft API |
 | `tools/review_latest_pose.py`, `compare_distance_test.py` | Offline original-image verification and capture comparison |
 | `tools/validate_corner_probe.py` | Offline synthetic and saved-image detector comparisons |
 
@@ -49,7 +51,25 @@ Keep the drone off, phone fixed and raised, rear main camera at 1×, USB tetheri
 
 Run one experiment at a time. Both prompt before each 30-second stationary recording and create a fresh output folder. The displacement runner explicitly selects `--corner-mode scale-aware-v2`; other USB commands default to `legacy`.
 
-For the pending medium test: A is the existing medium location, B is a known sideways offset, then return to A. The user selected **800 mm**; enter `800` rather than accepting the runner's older `240` suggestion. Ten widths of the measured 80 mm black square can be used as a physical placement guide. Record placement uncertainty; an eyeballed distance cannot validate scale. This checks relative movement and return repeatability, not medium's absolute camera distance.
+The measured A/B/A test is postponed. The next check needs no ruler: remain near the usual medium location, hold still, move slowly sideways and nearer/farther, return, then cover/uncover the marker. The runner prints an approximate 60-second protocol; the preview shows elapsed receipt time. Keep the phone fixed and drone off.
+
+```bash
+/usr/bin/python3 -B tools/medium_motion_test.py
+```
+
+Send the printed test folder for review. XYZ may remain rejected at medium; the raw estimates remain available. Actual stationary/cover intervals must be confirmed before assigning jitter or recovery timings. This check cannot establish metric movement scale.
+
+After a capture, the offline controller preview can be generated without opening any stream:
+
+```bash
+/usr/bin/python3 -B tools/preview_relative_controller.py \
+  --session data/YOUR_TEST_FOLDER/capture \
+  --output data/relative-preview-NEW
+```
+
+The plot separates unscreened raw relative motion from quality-gated proposals. The controller anchors only to the first eligible position, applies a 3 cm deadband and a 0.1 model-m/s vector cap, and emits zero for rejected/old/gapped samples. These are illustrative preview parameters, not flight limits. No eligible position means no origin and no correction proposals. Receipt timing does not establish sensor freshness; this offline tool is not a flight watchdog.
+
+For an optional later measured test, A is medium, B is a known sideways offset, then return to A. The user selected **800 mm**; enter `800` instead of accepting the older `240` suggestion. Ten measured marker widths can guide placement, with uncertainty recorded. An eyeballed offset cannot validate scale.
 
 For a plan without any camera, display, route query or capture subprocess:
 

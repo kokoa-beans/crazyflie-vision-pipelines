@@ -1,0 +1,26 @@
+{
+  "scope": "OFFLINE quality-gated policy replay of full existing legacy-detector captures, including startup. Not a new camera/controller/flight test.",
+  "controller": "initial eligible camera position as origin; gain .4/s, vector cap .1 model-m/s, deadband .03 model-m; host limits 200ms/.25s; all send/control flags false",
+  "runs": {
+    "close": {
+      "frames": 316,
+      "status_counts": {
+        "blocked": 9,
+        "hold": 304,
+        "propose_return": 3
+      },
+      "source_frame_log": "data/iphone-distance-20261113-011746-088483/close/frames.jsonl",
+      "source_sha256": "9c989a26a4df9ef067700437fd0a402731765ae09e27123561f0847e11c68e6d",
+      "origin_acquired": true
+    },
+    "medium": {
+      "frames": 306,
+      "status_counts": {
+        "blocked": 306
+      },
+      "source_frame_log": "data/iphone-distance-20261113-011746-088483/medium/frames.jsonl",
+      "source_sha256": "7fb92fa9385aedf16591b499a5086e7df36299f4f5d5b148e392f01489d1522f",
+      "origin_acquired": false
+    }
+  }
+}

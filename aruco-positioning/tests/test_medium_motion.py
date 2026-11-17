@@ -1,0 +1,63 @@
+import contextlib
+import io
+import json
+from pathlib import Path
+import sys
+import tempfile
+from types import SimpleNamespace
+import unittest
+from unittest.mock import patch
+
+sys.path.insert(0,str(Path(__file__).resolve().parents[1]/'tools'))
+import medium_motion_test as runner
+
+
+class MediumMotionTests(unittest.TestCase):
+    def invoke(self,folder,answers=(),plan_only=False,status='completed',mode='scale-aware-v2'):
+        def fake_capture(command,**kwargs):
+            target=Path(command[command.index('--output')+1]);target.mkdir()
+            (target/'summary.json').write_text(json.dumps(dict(status=status,marker_corner_mode=mode)))
+            return SimpleNamespace(returncode=0 if status=='completed' else 1)
+        argv=['medium_motion_test.py','--output',str(folder)]+(['--plan-only'] if plan_only else [])
+        with patch.object(runner.sys,'argv',argv),patch('builtins.input',side_effect=answers) as prompt, \
+                patch.object(runner.subprocess,'run',side_effect=fake_capture) as capture,contextlib.redirect_stdout(io.StringIO()):
+            code=runner.main()
+        return code,json.loads((folder/'test_plan.json').read_text()),prompt.call_count,capture.call_count
+
+    def test_plan_only_opens_nothing_and_preserves_diagnostic_settings(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            code,plan,prompts,captures=self.invoke(Path(tmp)/'run',plan_only=True)
+        self.assertEqual((code,prompts,captures),(0,0,0))
+        cmd=plan['command']
+        for key,value in [('--seconds','60'),('--corner-mode','scale-aware-v2'),('--pose-min-edge-px','30')]:
+            self.assertEqual(cmd[cmd.index(key)+1],value)
+        self.assertIsNone(plan['reference_displacement_m'])
+
+    def test_complete_capture_keeps_operator_notes(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            code,plan,_,captures=self.invoke(Path(tmp)/'run',answers=['','still 0-10 s'])
+        self.assertEqual((code,captures),(0,1))
+        self.assertEqual(plan['operator_notes'],'still 0-10 s')
+
+    def test_cancel_never_captures(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            code,plan,_,captures=self.invoke(Path(tmp)/'run',answers=['q'])
+        self.assertEqual((code,captures),(1,0))
+        self.assertEqual(plan['status'],'operator_stopped')
+
+    def test_failed_capture_retains_partial_summary(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            folder=Path(tmp)/'run'
+            code,plan,_,captures=self.invoke(folder,answers=[''],status='failed')
+            self.assertTrue((folder/'capture/summary.json').exists())
+        self.assertEqual((code,captures),(1,1))
+        self.assertEqual(plan['status'],'failed')
+
+    def test_wrong_mode_is_not_called_a_success(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            code,plan,_,captures=self.invoke(Path(tmp)/'run',answers=[''],mode='legacy')
+        self.assertEqual((code,captures),(1,1))
+        self.assertEqual(plan['status'],'configuration_mismatch')
+
+
+if __name__=='__main__':unittest.main()

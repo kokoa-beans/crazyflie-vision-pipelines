@@ -1,8 +1,8 @@
 {
   "aruco": {
     "python": "system Python 3.12",
-    "discovered": 91,
-    "passed": 90,
+    "discovered": 103,
+    "passed": 102,
     "skipped": 1,
     "skip": "local socket-shutdown denied by sandbox",
     "command": "/usr/bin/python3 -B -m unittest discover -s tests -q"
@@ -35,5 +35,15 @@
     "data_checks": "counts and denominators valid; relative Markdown links resolve",
     "source_data": "docs/evidence/*.json numerical aggregates; no private capture images",
     "code_or_camera_tests_rerun": false
+  },
+  "relative_preview": {
+    "new_unit_tests": 7,
+    "new_mocked_runner_tests": 5,
+    "plan_only": "passed without opening camera/GUI/subprocess",
+    "offline_replay_runs": [
+      "close full 316 frames",
+      "medium full 306 frames"
+    ],
+    "new_physical_validation": false
   }
 }

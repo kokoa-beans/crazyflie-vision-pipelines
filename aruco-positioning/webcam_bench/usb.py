@@ -329,7 +329,7 @@ def stream_usb(args):
                     if observation and observation["corners_px"]:
                         points = np.asarray(observation["corners_px"], dtype=np.int32).reshape(-1, 1, 2)
                         cv2.polylines(canvas, [points], True, (0, 255, 0), 2)
-                    cv2.putText(canvas, f"{mode} | host age {host_age:.0f} ms | sensor age unknown | Q stops",
+                    cv2.putText(canvas, f"t={elapsed:.1f}s | {mode} | host age {host_age:.0f} ms | sensor age unknown | Q stops",
                                 (12, 30), cv2.FONT_HERSHEY_SIMPLEX, .65, (0, 255, 0), 2)
                     if estimator:
                         from .pose import draw_pose_overlay, render_pose_view
