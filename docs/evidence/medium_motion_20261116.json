@@ -1,0 +1,487 @@
+{
+  "schema_version": "medium-motion-review.v1",
+  "experiment": "iphone-medium-motion-20261116-221443-631262",
+  "scope": "Physical user-run medium clips; full-clip processed-frame denominators, including startup.",
+  "source_sha256": {
+    "test_plan.json": "2f5f74d9ddd209e5d2308b454bac57a8142909c7b2261628e108d48e92b39966",
+    "still/summary.json": "28acf66c7b4217213e6e5941bcaad476944284393275df7426325f18174f9351",
+    "still/frames.jsonl": "ca8c639a76fd6e2454b114ee3f0604fda50eb452edd6bb33e4dab3eb47ae5ba8",
+    "still/host_rejections.jsonl": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "translation/summary.json": "c4b94d96d7607afca2629735304ef840129c1723d2ddaa852f273c17e7bff0c4",
+    "translation/frames.jsonl": "4f8a008be771b3d37ec3270726be5f443f7ff7e33f4694941c47333108b12af0",
+    "translation/host_rejections.jsonl": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "tilt_rotation/summary.json": "713f06b94e439c7640961037e2b229c2ee39985fbc1150829423f46063d794bf",
+    "tilt_rotation/frames.jsonl": "0ef88b0ba5057964259a8a94551e819f86318b5bf8b92bbb34d4ef81f0d91136",
+    "tilt_rotation/host_rejections.jsonl": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "return_still/summary.json": "b138088773b3d47521a904698c362aef77b64545cf211dfe746921ade4c22630",
+    "return_still/frames.jsonl": "58a633e4d56573cde83b501f506cca7a4bb8a8b89937ee6945e62236c80b81d7",
+    "return_still/host_rejections.jsonl": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "cover_recovery/summary.json": "758b439b65ed8cd568310f292cb92703291e560ed6baf992555eb561975e2ecf",
+    "cover_recovery/frames.jsonl": "b9fc71518f9325e8ea379e03a56430ec9366bb301e75d3277874d235afdad8f4",
+    "cover_recovery/host_rejections.jsonl": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  "operator_followup": {
+    "cover_duration_s_approx": 7,
+    "cover_confirmation": "Operator confirmed roughly seven seconds in chat.",
+    "return": "Operator said they stayed stationary where medium was designated. Exact marker-center/facing replication not confirmed."
+  },
+  "screening_changed": false,
+  "coordinate_or_metric_accuracy_validated": false,
+  "flight_ready": false,
+  "trials": [
+    {
+      "label": "still",
+      "frames": 217,
+      "detected": 214,
+      "raw_XYZ_frames": 214,
+      "raw_xyz_frames": 214,
+      "xyz_accepted": 0,
+      "orientation_accepted": 0,
+      "quality_reasons": {
+        "marker_too_small": 214,
+        "missing_marker": 3
+      },
+      "shortest_edge_px": {
+        "0": 17.51676272841144,
+        "50": 18.35902798275562,
+        "95": 18.59568136172747,
+        "100": 18.811171583390163
+      },
+      "loss_intervals": [
+        {
+          "start_s": 1.1792313719925005,
+          "recovered_s": 1.3162314019864425,
+          "observed_duration_s": 0.137000029993942,
+          "missing_processed_frames": 2,
+          "censored": false
+        },
+        {
+          "start_s": 2.316112355008954,
+          "recovered_s": 2.415668231988093,
+          "observed_duration_s": 0.0995558769791387,
+          "missing_processed_frames": 1,
+          "censored": false
+        }
+      ],
+      "capture_fps": 30.03591885946877,
+      "processed_fps": 11.731359312683045,
+      "host_queue_p95_ms": 31.547061610035595,
+      "host_residence_p95_ms": 109.86632540007119,
+      "host_residence_max_ms": 153.4495209925808,
+      "receiver_error": null,
+      "status": "completed",
+      "host_rejections": 0,
+      "original_samples_verified": 18,
+      "quality_replay_mismatches": 0,
+      "frame_accounting_conserved": true,
+      "preview_counts": {
+        "blocked": 217
+      },
+      "preview_origin_acquired": false,
+      "stationary_confirmed": true,
+      "ready_confirmed": true,
+      "seconds_from_ready_to_capture_initialization": 5.445268,
+      "stationary_settled": {
+        "detected_frames": 98,
+        "xyz_population_std_mm": [
+          9.005838262219338,
+          1.9481877433931514,
+          29.665795922841884
+        ],
+        "range_population_std_mm": 30.94578988929192,
+        "interpretation": "Raw estimate spread with operator holding still; possible hand motion included, not absolute accuracy."
+      }
+    },
+    {
+      "label": "translation",
+      "frames": 227,
+      "detected": 140,
+      "raw_XYZ_frames": 140,
+      "raw_xyz_frames": 140,
+      "xyz_accepted": 0,
+      "orientation_accepted": 0,
+      "quality_reasons": {
+        "marker_too_small": 140,
+        "missing_marker": 87
+      },
+      "shortest_edge_px": {
+        "0": 14.885831611763612,
+        "50": 17.8202991491707,
+        "95": 22.775752088019996,
+        "100": 23.18081228031902
+      },
+      "loss_intervals": [
+        {
+          "start_s": 5.064651446999051,
+          "recovered_s": 7.797429199999897,
+          "observed_duration_s": 2.732777753000846,
+          "missing_processed_frames": 35,
+          "censored": false
+        },
+        {
+          "start_s": 9.530352842004504,
+          "recovered_s": 10.665525859978516,
+          "observed_duration_s": 1.1351730179740116,
+          "missing_processed_frames": 13,
+          "censored": false
+        },
+        {
+          "start_s": 7.899481614003889,
+          "recovered_s": 8.899396975990385,
+          "observed_duration_s": 0.9999153619864956,
+          "missing_processed_frames": 12,
+          "censored": false
+        },
+        {
+          "start_s": 3.060495457990328,
+          "recovered_s": 3.4268939119938295,
+          "observed_duration_s": 0.3663984540035017,
+          "missing_processed_frames": 5,
+          "censored": false
+        },
+        {
+          "start_s": 18.09877722497913,
+          "recovered_s": 18.432613009004854,
+          "observed_duration_s": 0.3338357840257231,
+          "missing_processed_frames": 4,
+          "censored": false
+        },
+        {
+          "start_s": 2.194860711984802,
+          "recovered_s": 2.4636606209969614,
+          "observed_duration_s": 0.26879990901215933,
+          "missing_processed_frames": 4,
+          "censored": false
+        },
+        {
+          "start_s": 4.165036834980128,
+          "recovered_s": 4.397087730991188,
+          "observed_duration_s": 0.2320508960110601,
+          "missing_processed_frames": 3,
+          "censored": false
+        },
+        {
+          "start_s": 0.5616643319954164,
+          "recovered_s": 0.7619199740001932,
+          "observed_duration_s": 0.20025564200477675,
+          "missing_processed_frames": 3,
+          "censored": false
+        },
+        {
+          "start_s": 15.899150395998731,
+          "recovered_s": 15.999653445993317,
+          "observed_duration_s": 0.10050304999458604,
+          "missing_processed_frames": 1,
+          "censored": false
+        },
+        {
+          "start_s": 16.866031171986833,
+          "recovered_s": 16.96630796798854,
+          "observed_duration_s": 0.10027679600170814,
+          "missing_processed_frames": 1,
+          "censored": false
+        },
+        {
+          "start_s": 15.399230679991888,
+          "recovered_s": 15.499089225981152,
+          "observed_duration_s": 0.0998585459892638,
+          "missing_processed_frames": 1,
+          "censored": false
+        },
+        {
+          "start_s": 10.832684694993077,
+          "recovered_s": 10.93225039599929,
+          "observed_duration_s": 0.0995657010062132,
+          "missing_processed_frames": 1,
+          "censored": false
+        },
+        {
+          "start_s": 0.8285169989976566,
+          "recovered_s": 0.896488472004421,
+          "observed_duration_s": 0.06797147300676443,
+          "missing_processed_frames": 1,
+          "censored": false
+        },
+        {
+          "start_s": 1.0605829419801012,
+          "recovered_s": 1.126778170990292,
+          "observed_duration_s": 0.06619522901019081,
+          "missing_processed_frames": 1,
+          "censored": false
+        },
+        {
+          "start_s": 2.762331515987171,
+          "recovered_s": 2.827554794988828,
+          "observed_duration_s": 0.06522327900165692,
+          "missing_processed_frames": 1,
+          "censored": false
+        },
+        {
+          "start_s": 1.6956537999794818,
+          "recovered_s": 1.7564863309962675,
+          "observed_duration_s": 0.06083253101678565,
+          "missing_processed_frames": 1,
+          "censored": false
+        }
+      ],
+      "capture_fps": 30.003799234317533,
+      "processed_fps": 12.216769608151202,
+      "host_queue_p95_ms": 30.844888315186836,
+      "host_residence_p95_ms": 107.29291898605878,
+      "host_residence_max_ms": 122.82018901896663,
+      "receiver_error": null,
+      "status": "completed",
+      "host_rejections": 0,
+      "original_samples_verified": 18,
+      "quality_replay_mismatches": 0,
+      "frame_accounting_conserved": true,
+      "preview_counts": {
+        "blocked": 227
+      },
+      "preview_origin_acquired": false,
+      "stationary_confirmed": null,
+      "ready_confirmed": true,
+      "seconds_from_ready_to_capture_initialization": 5.502916
+    },
+    {
+      "label": "tilt_rotation",
+      "frames": 220,
+      "detected": 197,
+      "raw_XYZ_frames": 197,
+      "raw_xyz_frames": 197,
+      "xyz_accepted": 0,
+      "orientation_accepted": 0,
+      "quality_reasons": {
+        "marker_too_small": 197,
+        "missing_marker": 23
+      },
+      "shortest_edge_px": {
+        "0": 10.733635217704666,
+        "50": 18.36988752269812,
+        "95": 18.875839279589005,
+        "100": 19.10245819371103
+      },
+      "loss_intervals": [
+        {
+          "start_s": 17.185705897019943,
+          "recovered_s": 17.68461110201315,
+          "observed_duration_s": 0.498905204993207,
+          "missing_processed_frames": 6,
+          "censored": false
+        },
+        {
+          "start_s": 12.086585098004434,
+          "recovered_s": 12.419585010007722,
+          "observed_duration_s": 0.33299991200328805,
+          "missing_processed_frames": 4,
+          "censored": false
+        },
+        {
+          "start_s": 0.11752700700890273,
+          "recovered_s": 0.34900547700817697,
+          "observed_duration_s": 0.23147846999927424,
+          "missing_processed_frames": 3,
+          "censored": false
+        },
+        {
+          "start_s": 9.519375485018827,
+          "recovered_s": 9.686423202016158,
+          "observed_duration_s": 0.167047716997331,
+          "missing_processed_frames": 2,
+          "censored": false
+        },
+        {
+          "start_s": 1.0476669310010038,
+          "recovered_s": 1.1807032090146095,
+          "observed_duration_s": 0.13303627801360562,
+          "missing_processed_frames": 2,
+          "censored": false
+        },
+        {
+          "start_s": 11.717701832996681,
+          "recovered_s": 11.819274417008273,
+          "observed_duration_s": 0.10157258401159197,
+          "missing_processed_frames": 1,
+          "censored": false
+        },
+        {
+          "start_s": 0.8819097249943297,
+          "recovered_s": 0.9496168810001109,
+          "observed_duration_s": 0.06770715600578114,
+          "missing_processed_frames": 1,
+          "censored": false
+        },
+        {
+          "start_s": 16.85344234399963,
+          "recovered_s": 16.92046847101301,
+          "observed_duration_s": 0.06702612701337785,
+          "missing_processed_frames": 1,
+          "censored": false
+        },
+        {
+          "start_s": 17.02001326001482,
+          "recovered_s": 17.08689797000261,
+          "observed_duration_s": 0.06688470998778939,
+          "missing_processed_frames": 1,
+          "censored": false
+        },
+        {
+          "start_s": 0.749570418993244,
+          "recovered_s": 0.8160056750057265,
+          "observed_duration_s": 0.06643525601248257,
+          "missing_processed_frames": 1,
+          "censored": false
+        },
+        {
+          "start_s": 14.755537226010347,
+          "recovered_s": 14.818188103003195,
+          "observed_duration_s": 0.06265087699284777,
+          "missing_processed_frames": 1,
+          "censored": false
+        }
+      ],
+      "capture_fps": 30.023156308589293,
+      "processed_fps": 11.868313677324759,
+      "host_queue_p95_ms": 31.53212700126459,
+      "host_residence_p95_ms": 109.96825969341442,
+      "host_residence_max_ms": 124.73549900460057,
+      "receiver_error": null,
+      "status": "completed",
+      "host_rejections": 0,
+      "original_samples_verified": 18,
+      "quality_replay_mismatches": 0,
+      "frame_accounting_conserved": true,
+      "preview_counts": {
+        "blocked": 220
+      },
+      "preview_origin_acquired": false,
+      "stationary_confirmed": null,
+      "ready_confirmed": true,
+      "seconds_from_ready_to_capture_initialization": 5.520376
+    },
+    {
+      "label": "return_still",
+      "frames": 221,
+      "detected": 216,
+      "raw_XYZ_frames": 216,
+      "raw_xyz_frames": 216,
+      "xyz_accepted": 0,
+      "orientation_accepted": 0,
+      "quality_reasons": {
+        "marker_too_small": 216,
+        "missing_marker": 5
+      },
+      "shortest_edge_px": {
+        "0": 16.470433112063745,
+        "50": 18.989331283422743,
+        "95": 19.248160971444687,
+        "100": 19.39973749834016
+      },
+      "loss_intervals": [
+        {
+          "start_s": 0.2158698619750794,
+          "recovered_s": 0.4486885219812393,
+          "observed_duration_s": 0.23281866000615992,
+          "missing_processed_frames": 3,
+          "censored": false
+        },
+        {
+          "start_s": 1.0129795749962796,
+          "recovered_s": 1.1494000439997762,
+          "observed_duration_s": 0.1364204690034967,
+          "missing_processed_frames": 2,
+          "censored": false
+        }
+      ],
+      "capture_fps": 30.038888053295956,
+      "processed_fps": 11.92889903078152,
+      "host_queue_p95_ms": 32.24795198184438,
+      "host_residence_p95_ms": 112.83914899104275,
+      "host_residence_max_ms": 136.6354959900491,
+      "receiver_error": null,
+      "status": "completed",
+      "host_rejections": 0,
+      "original_samples_verified": 18,
+      "quality_replay_mismatches": 0,
+      "frame_accounting_conserved": true,
+      "preview_counts": {
+        "blocked": 221
+      },
+      "preview_origin_acquired": false,
+      "stationary_confirmed": true,
+      "ready_confirmed": true,
+      "seconds_from_ready_to_capture_initialization": 5.577836,
+      "stationary_settled": {
+        "detected_frames": 98,
+        "xyz_population_std_mm": [
+          8.880827550155711,
+          2.5371855836333688,
+          28.315805865080435
+        ],
+        "range_population_std_mm": 29.655765806049462,
+        "interpretation": "Raw estimate spread with operator holding still; possible hand motion included, not absolute accuracy."
+      }
+    },
+    {
+      "label": "cover_recovery",
+      "frames": 229,
+      "detected": 143,
+      "raw_XYZ_frames": 143,
+      "raw_xyz_frames": 143,
+      "xyz_accepted": 0,
+      "orientation_accepted": 0,
+      "quality_reasons": {
+        "marker_too_small": 143,
+        "missing_marker": 86
+      },
+      "shortest_edge_px": {
+        "0": 16.07316777859708,
+        "50": 18.096887142793936,
+        "95": 18.354043176519564,
+        "100": 18.440266995691342
+      },
+      "loss_intervals": [
+        {
+          "start_s": 6.4145265049883164,
+          "recovered_s": 13.282281822990626,
+          "observed_duration_s": 6.86775531800231,
+          "missing_processed_frames": 85,
+          "censored": false
+        },
+        {
+          "start_s": 1.5826734129805118,
+          "recovered_s": 1.6483217399800196,
+          "observed_duration_s": 0.06564832699950784,
+          "missing_processed_frames": 1,
+          "censored": false
+        }
+      ],
+      "capture_fps": 30.03055489161282,
+      "processed_fps": 12.359110424179137,
+      "host_queue_p95_ms": 30.933562596328557,
+      "host_residence_p95_ms": 111.4072629949078,
+      "host_residence_max_ms": 117.60390500421636,
+      "receiver_error": null,
+      "status": "completed",
+      "host_rejections": 0,
+      "original_samples_verified": 18,
+      "quality_replay_mismatches": 0,
+      "frame_accounting_conserved": true,
+      "preview_counts": {
+        "blocked": 229
+      },
+      "preview_origin_acquired": false,
+      "stationary_confirmed": null,
+      "ready_confirmed": true,
+      "seconds_from_ready_to_capture_initialization": 5.461901
+    }
+  ],
+  "between_still_clips_raw_median_separation_m": 0.21504094354877432,
+  "limits": [
+    "Physical displacement and exact repeated marker-center/orientation were not measured; median separation is not a measured return error.",
+    "Seven-second detection gap overlaps operator-confirmed cover; exact exposure/uncover/recovery latency is unknown.",
+    "Every clip restarts stream and quality history. Do not treat inter-clip time as continuous tracking.",
+    "All raw XYZ were screened out; raw continuity does not establish position accuracy or aircraft readiness.",
+    "Private images, raw frame logs, coordinates and derived contact sheets remain local."
+  ]
+}

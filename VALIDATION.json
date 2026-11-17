@@ -26,7 +26,7 @@
   },
   "readme_visuals": {
     "numerical_source_files_hash_verified": 4,
-    "figures": 3,
+    "figures": 4,
     "formats": [
       "PNG",
       "SVG"
@@ -69,5 +69,16 @@
     ],
     "camera_launched": false,
     "layout": "medium-motion.v2: five separate 20-second clips; independent receiver/quality state per clip; cover/recovery inside one clip"
+  },
+  "medium_motion_capture_review": {
+    "source_experiment": "iphone-medium-motion-20261116-221443-631262",
+    "source_files_hash_verified": 16,
+    "processed_frames": 1114,
+    "original_jpegs_hash_and_dimensions_verified": 90,
+    "quality_replay_mismatches": 0,
+    "receiver_accounting": "conserved in all five clips",
+    "controller_replay": "all 1114 blocked, no origins",
+    "source_footage_published": false,
+    "code_tests": "analysis run against actual captures; Python parsing, count invariants and documentation links checked; camera/control source unchanged"
   }
 }

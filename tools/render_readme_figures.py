@@ -88,7 +88,21 @@ def main():
     ax.grid(axis='x',alpha=.18);style(ax)
     fig.text(.08,.075,'Left: one staged inference per cold boot, with instrumented timing; not camera-loop FPS.\nRight: stage instrumentation and host cadence have different scopes; bars are not additive.\nThe camera logger recorded proposals only. Neither panel measures person-detection accuracy.',fontsize=10)
     save(fig,'aideck_measurements')
-    print('Rendered 3 evidence figures as PNG and SVG.')
+    data=load('medium_motion_20261116.json');rows=data['trials'];x=np.arange(len(rows))
+    fig,ax=plt.subplots(figsize=(10,5.5));fig.subplots_adjust(top=.77,bottom=.25,left=.09,right=.98)
+    fig.text(.09,.93,'Medium tracking: physical movement checks',fontsize=18,weight='bold')
+    fig.text(.09,.86,'2026-11-16 local time • candidate v2 • full clips including startup',fontsize=11)
+    for offset,key,color,name in [(-.18,'detected',TEAL,'Detected / raw XYZ'),(.18,'xyz_accepted',ORANGE,'XYZ accepted')]:
+        values=[100*r[key]/r['frames'] for r in rows]
+        ax.bar(x+offset,values,width=.34,color=color,label=name,edgecolor='none')
+        for i,(r,value) in enumerate(zip(rows,values)):
+            ax.text(i+offset,value+2.5,f"{r[key]}/{r['frames']}\n{value:.1f}%",ha='center',fontsize=9)
+    ax.set_xticks(x,['Still','Movement','Tilt / rotation','Return still','Cover / recovery'])
+    ax.set_ylabel('Processed frames (%)');ax.set_ylim(0,120);ax.set_yticks([0,25,50,75,100]);ax.legend(frameon=False)
+    ax.grid(axis='y',alpha=.18);style(ax)
+    fig.text(.09,.075,'Every raw XYZ estimate was rejected: detected markers were below the unchanged 30 px screen.\nCover/recovery includes an intentional ~7 s cover. Detection fractions are not metric accuracy.',fontsize=10)
+    save(fig,'medium_motion_20261116')
+    print('Rendered 4 evidence figures as PNG and SVG.')
 
 
 if __name__=='__main__':

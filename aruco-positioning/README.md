@@ -28,6 +28,7 @@ Coordinates are OpenCV camera coordinates in metres: **X image-right, Y image-do
 | `tools/medium_motion_test.py` | Current user-run, unmeasured medium movement/loss check |
 | `webcam_bench/relative_preview.py`, `tools/preview_relative_controller.py` | Pure, logged-only correction policy and offline replay plot; no transport or aircraft API |
 | `tools/review_latest_pose.py`, `compare_distance_test.py` | Offline original-image verification and capture comparison |
+| `tools/review_medium_motion.py` | Five-clip motion review, hash/accounting/quality checks and privacy-filtered numerical export |
 | `tools/validate_corner_probe.py` | Offline synthetic and saved-image detector comparisons |
 
 ## Environment and offline checks
@@ -81,13 +82,35 @@ For a plan without any camera, display, route query or capture subprocess:
 
 ## Current findings and limitations
 
+### Latest medium movement test — 2026-11-16
+
+All five user-run clips completed with the candidate v2 detector, separate readiness and five-second countdowns. All 90 original JPEG samples passed hash/dimension checks; receiver accounting and logged quality replay matched. JPEG receipt stayed around 30 FPS; processing was 11.7–12.4 FPS. No receiver errors or host-age rejections occurred. These host timings do not establish exposure age.
+
+| Clip | Detected / raw XYZ | XYZ accepted |
+| --- | ---: | ---: |
+| Still | 214/217 (98.6%) | 0/217 |
+| Movement | 140/227 (61.7%) | 0/227 |
+| Tilt/rotation | 197/220 (89.5%) | 0/220 |
+| Return still | 216/221 (97.7%) | 0/221 |
+| Cover/recovery | 143/229 (62.4%) | 0/229 |
+
+![Latest physical medium movement checks](../docs/figures/medium_motion_20261116.png)
+
+Full-clip denominators include startup. All 910 raw XYZ estimates failed the unchanged 30 px size screen; the stationary marker's reported shortest edge was about 18–19 px. The other 204 frames had no detection. All 1,114 controller-preview samples stayed blocked and acquired no origin.
+
+The longest movement detection loss was 2.73 s. The 6.87 s cover-clip detection gap agrees with the operator's roughly seven-second cover; exact uncover/recovery latency remains unknown. After 10 s, raw range population standard deviations in the two operator-confirmed still clips were 30.9 and 29.7 mm, including possible hand motion. Their raw median positions differed by 0.215 m, but exact marker-center/facing replication was not verified, so this is not a measured return error or accuracy result.
+
+**Reliable medium positioning remains unresolved.** Next, improve marker pixel coverage at the same medium region—for example, bring the fixed phone closer while retaining the same lens/settings—and repeat movement/loss checks. The earlier 50–80 px target is a diagnostic starting point, not a validated flight threshold. Screening has not been relaxed. Private contact sheets, raw trajectories and previews stay local; [aggregate evidence and source hashes](../docs/evidence/medium_motion_20261116.json) are published.
+
+### Earlier stationary and synthetic comparisons
+
 After startup, the original stationary comparison had close XYZ acceptance **198/198**, medium detection **175/193** but XYZ acceptance **0/193**, and far detection **0/193**. Physical ranges were not measured; close/medium/far are fixed reference locations. The target is reliable operation through medium.
 
 ![Physical stationary ArUco availability at close, medium and far](../docs/figures/aruco_availability.png)
 
 [Numerical counts and window](../docs/evidence/aruco_distance.json). Missing detections remain in the denominator; this is availability, not metric accuracy.
 
-The corner candidate reduced synthetic small-marker corner error and variation on matched medium JPEG samples. It has tradeoffs and has not passed a new physical displacement test. Medium remains below the unchanged 30-pixel size screen. Raw `pose` values remain logged when `pose_quality` rejects display eligibility.
+The corner candidate reduced synthetic small-marker corner error and variation on matched medium JPEG samples. It has tradeoffs; the new physical movement capture above still failed medium XYZ screening, and no measured displacement accuracy test has passed. Medium remains below the unchanged 30-pixel size screen. Raw `pose` values remain logged when `pose_quality` rejects display eligibility.
 
 ![Original versus candidate corner error on synthetic markers of known geometry](../docs/figures/corner_refinement.png)
 

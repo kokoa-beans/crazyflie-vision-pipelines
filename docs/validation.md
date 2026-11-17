@@ -22,7 +22,9 @@ Medium rejections were due to the configured minimum marker edge, not complete l
 
 On the same 17 settled medium samples, candidate corner refinement changed estimated-range standard deviation from 35.8 to 28.3 mm. The median model range also shifted substantially, so lower variation is not proof of accuracy. On synthetic 16-pixel markers, median known-corner RMS changed from 1.25 to 0.26 pixels; at 32 pixels it increased from 0.16 to 0.28 pixels. Detection counts stayed unchanged across 223 saved JPEGs. Those images remain private, and development data were reused during candidate selection.
 
-The measured 800 mm A/B/A test is postponed. Next is an unmeasured medium motion/cover/recovery capture plus logged-only controller preview. No new physical capture was launched by the agent. Screening remains unchanged; the candidate is explicit opt-in and never control-eligible.
+The measured 800 mm A/B/A test is postponed. The user supplied an unmeasured five-clip medium motion/cover/recovery capture on 2026-11-16; all five clips completed. Of 1,114 processed frames, 910 had raw XYZ, all rejected as too small; 204 had no detection. Every logged-only controller sample remained blocked. Movement detection was 140/227 (61.7%), including a 2.73 s loss. All 90 saved JPEG samples, receiver accounting and quality replay were verified. Screening remains unchanged; the candidate is explicit opt-in and never control-eligible. No camera capture was launched by the agent.
+
+The operator confirmed roughly seven seconds of marker cover, agreeing with a 6.87 s no-detection interval. Exact uncover/recovery latency is unknown. Both still clips were confirmed stationary at the designated medium area; precise marker-center/orientation replacement was not confirmed, so their 0.215 m raw median separation is not a measured return error. The next milestone remains improved medium pixel coverage and movement/loss reliability. See [aggregate results](evidence/medium_motion_20261116.json).
 
 ## Logged-only preview — 2026-11-16
 

@@ -11,9 +11,9 @@ Neither pipeline has established autonomous physical flight. The ArUco pipeline 
 
 ## Measured progress
 
-![ArUco detection and XYZ acceptance at three fixed stationary reference positions](docs/figures/aruco_availability.png)
+![ArUco detection and XYZ acceptance during the latest medium movement checks](docs/figures/medium_motion_20261116.png)
 
-These are physical stationary captures, using all processed frames after the first 10 seconds. Medium often retains raw XYZ but fails the current size screen; far loses detection. The positions have no measured metre distances, and acceptance is not accuracy. [Numerical data](docs/evidence/aruco_distance.json) · [source hashes](docs/evidence/provenance.json).
+Latest physical medium checks: all five clips completed, but **0/1,114 processed frames** passed XYZ screening. Still detection was high; movement detection was 61.7%. The controller preview stayed blocked. The cover/recovery fraction includes an intentional roughly seven-second cover. These full-clip counts include startup and are not accuracy measurements. [Numerical data and source hashes](docs/evidence/medium_motion_20261116.json). Earlier stationary and synthetic comparisons remain in the pipeline README.
 
 ## Start here
 
