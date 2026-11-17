@@ -2,6 +2,8 @@
 
 A fixed iPhone 11 views one measured **80 mm black-square ArUco ID 1** marker. The laptop estimates marker-center XYZ and orientation. Camera/replay tools have no radio interface; a separate explicit opt-in bench sends diagnostic position packets with propellers removed. No arming or movement interface is implemented here.
 
+[Print the single 80 mm marker (A4 PDF)](assets/webcam_marker_v1/aruco_id1_80mm_print.pdf) at **100% / Actual size**, with Fit to page disabled. The black square is 80 mm; the full white square is 100 mm. Keep the white border and show only one ID 1 marker. Printer scaling still needs checking; the PDF alone does not verify the printed dimensions. Regenerate with `/usr/bin/python3 -B tools/render_print_marker.py` (Matplotlib, no camera/radio).
+
 ## Current priority: first close-range hover
 
 The user chose to defer medium improvements while progressing toward flight. [The issue remains open with evidence](../docs/issues/001-medium-tracking.md). Screening has not been lowered; medium flight is unsupported. Next is the [propellers-removed estimator bench](docs/estimator_bench.md): transform accepted XYZ into a checked world frame, log the onboard estimator, and check movement signs. Software/mocked checks do not establish physical readiness. Mounting, alignment, body offset, delay and integrated stop/watchdogs remain outstanding before takeoff.

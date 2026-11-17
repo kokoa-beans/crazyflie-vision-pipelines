@@ -90,5 +90,15 @@
     "control_ready": false,
     "flight_ready": false,
     "issue": "https://github.com/kokoa-beans/crazyflie-vision-pipelines/issues/1"
+  },
+  "print_marker": {
+    "artifact": "aruco-positioning/assets/webcam_marker_v1/aruco_id1_80mm_print.pdf",
+    "source": "aruco-positioning/assets/webcam_marker_v1/aruco_id1_80mm.svg",
+    "page": "A4, one page, 595.276 x 841.890 PDF points",
+    "specified_black_square_mm": 80,
+    "specified_white_square_mm": 100,
+    "verification": "Rendered with pdftoppm to 1800 px page height; visually reviewed; OpenCV DICT_4X4_50 detected exactly ID 1; raster black width/height 79.86 mm (pixel edge quantization).",
+    "physical_print_verified": false,
+    "camera_or_hardware_opened": false
   }
 }
