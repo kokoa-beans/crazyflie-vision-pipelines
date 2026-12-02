@@ -20,10 +20,12 @@ import time
 if __package__:
     from .flight_emergency_stop import SafetyGate, ShutdownRequested, shutdown_signals, supervisor_callbacks
     from .follow_runtime import ModelProposalLease
+    from .keyboard_hover_practice import HoverPractice
     from .monitor_aideck_follow import Receiver, connect_deck, replace_latest, results
 else:
     from flight_emergency_stop import SafetyGate, ShutdownRequested, shutdown_signals, supervisor_callbacks
     from follow_runtime import ModelProposalLease
+    from keyboard_hover_practice import HoverPractice
     from monitor_aideck_follow import Receiver, connect_deck, replace_latest, results
 
 
@@ -132,25 +134,32 @@ def simulated_tensor(key):
     return logits
 
 
-def draw(pg, screen, font, pilot, command, proposal, held, live):
+def draw(pg, screen, font, pilot, command, proposal, held, live, practice=None):
     screen.fill('#121922')
+    title = ('RADIO BENCH · ZERO THRUST' if live else
+             'KEYBOARD HOVER PRACTICE · OFFLINE' if practice is not None else 'KEYBOARD REHEARSAL · OFFLINE')
+    output = (f'Output yaw {command.yaw:+.0f} deg/s    simulated thrust {command.thrust}' if practice is not None else
+              f'Output yaw {command.yaw:+.0f} deg/s    radio thrust 0')
     lines = [
-        ('RADIO BENCH · ZERO THRUST' if live else 'KEYBOARD REHEARSAL · OFFLINE', '#91d9ff'),
+        (title, '#91d9ff'),
         ('Enter cuts motors' if live else 'Enter ends the rehearsal', '#ffc48d'),
         ('Hold Space for yaw assist. Q / E overrides yaw.', '#e4edf7'),
         ('W / S pitch, A / D roll, ↑ / ↓ simulated thrust', '#e4edf7'),
-        ('Step to either side of the AI Deck view.' if live else 'Press 1 / 2 to inject a turn. Press 0 for target loss.', '#e4edf7'),
+        ('Step to either side of the AI Deck view.' if live else '1 / 2 requests a turn. 0 clears the target.'
+         + (' R resets practice.' if practice is not None else ''), '#e4edf7'),
         (f'Pilot    roll {pilot.roll:+.0f}    pitch {pilot.pitch:+.0f}    yaw {pilot.yaw:+.0f}    thrust {pilot.thrust}', '#e4edf7'),
         (f'Model   {proposal["reason"]}    assist {"held" if held else "released"}', '#a5b8ca'),
-        (f'Output yaw {command.yaw:+.0f} deg/s    radio thrust 0', '#91d9ff'),
+        (output, '#91d9ff'),
     ]
     for index, (label, color) in enumerate(lines):
         screen.blit(font.render(label, True, color), (22, 18+index*36))
+    if practice is not None:
+        practice.draw(pg, screen, font)
     pg.display.flip()
 
 
-def run_loop(pg, gate, send, seconds, log, deck=None, link_lost=None):
-    screen = pg.display.set_mode((730, 320))
+def run_loop(pg, gate, send, seconds, log, deck=None, link_lost=None, practice=None):
+    screen = pg.display.set_mode((730, 590 if practice is not None else 320))
     pg.display.set_caption('Crazyflie yaw assist bench')
     pg.font.init()
     font = pg.font.Font(None, 27)
@@ -179,12 +188,15 @@ def run_loop(pg, gate, send, seconds, log, deck=None, link_lost=None):
                 result = gate.cut('window lost focus'); break
             if not focused:
                 empty = PilotInput()
-                draw(pg, screen, font, empty, empty, lease.sample(time.monotonic()), False, deck is not None)
+                draw(pg, screen, font, empty, empty, lease.sample(time.monotonic()), False, deck is not None, practice)
                 # Wait to enable the watchdog or send any commands until focused.
                 continue
             if not focused_once:
                 focused_once = True
                 gate.renew_control_lease()
+            if practice is not None and any(e.type == pg.KEYDOWN and e.key == pg.K_r for e in events):
+                practice = HoverPractice()
+                thrust = 0.
             keys = pg.key.get_pressed()
             thrust = max(0., min(60000., thrust+12000*dt*(keys[pg.K_UP]-keys[pg.K_DOWN])))
             pilot = PilotInput(10.*(keys[pg.K_d]-keys[pg.K_a]), 10.*(keys[pg.K_w]-keys[pg.K_s]),
@@ -213,11 +225,14 @@ def run_loop(pg, gate, send, seconds, log, deck=None, link_lost=None):
             send_bench_setpoint(gate, send, command)
             gate.renew_control_lease()
             count += 1
-            log.write(json.dumps(dict(host_checked_s=now, pilot=asdict(pilot), assist_held=held,
-                                      proposal=proposal, output=asdict(replace(command, thrust=0))),
-                                 allow_nan=False)+'\n')
+            row = dict(host_checked_s=now, pilot=asdict(pilot), assist_held=held,
+                       proposal=proposal, output=asdict(replace(command, thrust=0)))
+            if practice is not None:
+                practice.step(command, dt)
+                row['simulation'] = asdict(practice)
+            log.write(json.dumps(row, allow_nan=False)+'\n')
             log.flush()
-            draw(pg, screen, font, pilot, command, proposal, held, deck is not None)
+            draw(pg, screen, font, pilot, command, proposal, held, deck is not None, practice)
     finally:
         if not gate.latched:
             result = gate.cut('bench ended')
@@ -226,7 +241,9 @@ def run_loop(pg, gate, send, seconds, log, deck=None, link_lost=None):
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--bench-radio', action='store_true')
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument('--bench-radio', action='store_true')
+    mode.add_argument('--practice', action='store_true', help='offline keyboard hover and landing practice')
     parser.add_argument('--props-off', action='store_true')
     parser.add_argument('--save-inputs', action='store_true', help='save received AI Deck model inputs locally for framing review')
     parser.add_argument('--uri', default='radio://0/90/2M/E7E7E7E704')
@@ -251,7 +268,9 @@ def main(argv=None):
     import pygame as pg
     pg.display.init()
     live = args.bench_radio
-    report = dict(mode='radio_zero_thrust' if live else 'offline_synthetic', status='started',
+    practice = HoverPractice() if args.practice else None
+    session_mode = 'radio_zero_thrust' if live else 'offline_hover_practice' if practice is not None else 'offline_synthetic'
+    report = dict(mode=session_mode, status='started',
                   thrust_sent=0, arming_requests_sent=0, locked_before=None, locked_after=None)
     gate = None
     try:
@@ -278,7 +297,7 @@ def main(argv=None):
                 send = lambda *unused: None
             gate = SafetyGate(emergency, watchdog)
             with (args.output/'commands.jsonl').open('x') as log:
-                report.update(run_loop(pg, gate, send, args.seconds, log, deck, lost))
+                report.update(run_loop(pg, gate, send, args.seconds, log, deck, lost, practice))
             if live and not lost.is_set():
                 time.sleep(.12)  # Let cflib's initial supervisor state cache expire.
                 report['supervisor_after'] = cf.supervisor.read_state_list()
