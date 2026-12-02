@@ -1,0 +1,48 @@
+{
+  "run": "yaw-bench-20261201-233519",
+  "mode": "radio_zero_thrust",
+  "setpoints_logged": 1353,
+  "zero_thrust_setpoints": 1353,
+  "control_log_span_s": 44.969986500014784,
+  "median_host_loop_interval_ms": 33.216264491784386,
+  "model_frames_seen": 39,
+  "visible_model_frames": 15,
+  "model_inputs_saved": 44,
+  "command_frame_ids_with_saved_inputs": 39,
+  "assist_held_ticks": 1287,
+  "manual_yaw_ticks": 0,
+  "model_yaw_ticks": 83,
+  "model_yaw_tick_counts_by_rate_deg_s": {
+    "-10.0": 52,
+    "10.0": 31
+  },
+  "model_frames_by_yaw_rate_deg_s": {
+    "-10.0": 5,
+    "10.0": 3
+  },
+  "command_rows_matched_offline": 1353,
+  "stop_input": "bench ended",
+  "supervisor_locked_before": false,
+  "supervisor_locked_after": true,
+  "physical_rotation_tested": false,
+  "flight_tested": false,
+  "visual_review": {
+    "scope": "Representative saved model inputs paired by frame ID",
+    "examples": [
+      {
+        "frame_id": 25,
+        "person_image_side": "left",
+        "yaw_deg_s": 10
+      },
+      {
+        "frame_id": 39,
+        "person_image_side": "right",
+        "yaw_deg_s": -10
+      }
+    ]
+  },
+  "source_sha256": {
+    "summary.json": "c6e64d3f9861d579239d00d3826c920be282f01c87aed95d653053aba1ce1d37",
+    "commands.jsonl": "9911c14ea540b4e8fc157c02498934bf318f35a353ef986d9ad2960601897ed4"
+  }
+}

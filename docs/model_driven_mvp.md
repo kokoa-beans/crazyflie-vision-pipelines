@@ -21,7 +21,7 @@ The default 0.35 s proposal lease uses **host result receipt**, not exposure tim
 
 ## Yaw-only pilot assist bench
 
-**Bench result:** Enter changed the supervisor from unlocked to locked after 749 zero-thrust setpoints. A second run used live model predictions for yaw on 134 of 1,355 zero-thrust ticks. The yaw output was −10°/s on all 134 ticks. The supervisor locked when the timer expired. The next framing check uses `--save-inputs` to record what the model saw on each side. [Enter stop](evidence/yaw_bench_20261201.json) · [Live yaw](evidence/yaw_model_bench_20261201.json).
+**Bench result:** Enter changed the supervisor from unlocked to locked after 749 zero-thrust setpoints. The latest run verified both yaw signs with saved model inputs. Eight model predictions supplied yaw on 83 of 1,353 zero-thrust ticks. The supervisor locked when the timer ended. [Enter stop](evidence/yaw_bench_20261201.json) · [Both yaw directions](evidence/yaw_both_directions_20261201.json).
 
 This is the current MVP checkpoint. The laptop hosts the controls and sends setpoints over Crazyradio. The AI Deck still supplies person direction. The assist changes yaw while Space is held and a fresh turn prediction is available. The pilot supplies roll, pitch and thrust. Manual yaw takes priority. Enter latches the cut in the same process that sends setpoints. Losing window focus also latches a cut. The Crazyflie supervisor locks on receipt of a stop, which stops the motors and requires a reboot. [Bitcraze supervisor documentation](https://www.bitcraze.io/documentation/repository/crazyflie-firmware/master/functional-areas/supervisor/#emergency-stops)
 
@@ -38,7 +38,7 @@ Add `--bench-radio --props-off` once all four propellers are physically removed 
 
 For the framing check, power-cycle after a supervisor lock. Add `--save-inputs` and hold Space while a well-lit person stands off-center on one side for six seconds and then on the other side for six seconds. Keep the drone still and the person clear of the image edges. The optional 128×128 PNGs use the same frame IDs as the predictions and stay in the local `model_inputs` folder.
 
-The flight version still needs a pilot input path demonstrated in manual flight. A mapped gamepad connected to the laptop is the normal cfclient option. Digital keys are available in the rehearsal and the zero-thrust bench. [Bitcraze input guide](https://www.bitcraze.io/documentation/repository/crazyflie-clients-python/master/userguides/inputdevices/)
+The next step is to identify a pilot and a controller. A mapped gamepad connected to the laptop is the normal cfclient option. Check the four target values in cfclient while the aircraft is disconnected. The bench's keyboard controls are for rehearsal and zero-thrust testing. For a first flight, use an experienced adult pilot who can maintain a manual hover and take over from assist. The flight command path still needs that pilot input and a propeller-free check of the integrated controls. [Bitcraze input guide](https://www.bitcraze.io/documentation/repository/crazyflie-clients-python/master/userguides/inputdevices/)
 
 <a id="next-physical-checkpoint-combined-follower-and-aruco-bench"></a>
 
