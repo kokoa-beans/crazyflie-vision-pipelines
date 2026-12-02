@@ -37,6 +37,29 @@ Before powering up, remove all four propellers, plug in Crazyradio, and close ot
 
 For unlimited time at each move, add `--manual-stages`. In that mode, the script tells you where to put the drone and waits until you type `ready` before the settling countdown. Add `--rise-m` with the measured support gap in metres if you know it. Share the printed results folder and mention any movement during `HOLD STILL`. The script uses Crazyradio for telemetry and sends no motor commands.
 
+## Onboard yaw intent bench
+
+The pilot-assisted flight milestone has an onboard telemetry checkpoint. The GAP8 takes a live camera frame, runs `plain_follow` and chooses the signed yaw intent. It sends the result via CPX to the STM32 console. The laptop displays and logs those records via Crazyradio. The console path exercises transport to the flight controller without calling its commander. No ArUco camera or AI Deck Wi-Fi connection is needed.
+
+An adult operator can run this with all four propellers removed. Keep the drone still, close other Crazyradio clients, and keep an image of the regular PFV1 camera firmware for restoration. The command below targets only the AI Deck's GAP8. Use the actual URI if the radio configuration differs. After the flash succeeds, power-cycle the drone before running the capture. If the flash reports a timeout or stalls, inspect the console after a restart before retrying.
+
+```bash
+cd /home/black-book/Projects/crazyflie-vision-pipelines/aideck-person-following
+py=/home/black-book/.pyenv/versions/3.10.20/bin
+uri=radio://0/90/2M/E7E7E7E704
+"$py/cfloader" flash data/aideck-onboard-yaw-bench-20261202/target.board.devices.flash.img \
+  deck-bcAI:gap8-fw -w "$uri"
+```
+
+```bash
+"$py/python3" -B tools/capture_aideck_console.py --mode yaw --props-off \
+  --uri "$uri" --timeout 60 --log "data/onboard-yaw-$(date +%Y%m%d-%H%M%S)/console.log"
+```
+
+When recording starts, spend several seconds in each position with your body clearly in view. Walk left, center, right, then completely out of view. Repeat. The JSON beside the console log records frame IDs, receive times, inference times and counts for both signs, center and target absent. Look for advancing IDs, both signs, center and absent with zero yaw, and no long gaps. Host receive times measure delivery cadence. They give no direct measurement of scene age. The archived PFV1 image at `data/builds/continuous-camera-20261201/target.board.devices.flash.img` is a locally built fallback for returning to Wi-Fi camera telemetry using the same GAP8-only flash command.
+
+The remaining flight work is to validate direction and timing on the aircraft and then connect a pilot-controlled yaw override to the STM32 input path. That step needs a manual flight setup with verified takeover and stop. This checkpoint leaves the flight controller and its flight settings untouched. [Bitcraze CPX routing](https://www.bitcraze.io/documentation/repository/crazyflie-firmware/master/functional-areas/cpx/)
+
 ## Yaw-only pilot assist bench
 
 For an adult pilot to check the laptop keyboard and emergency stop on the radio link, use `--manual-only --bench-radio --props-off`. Keep all four propellers removed and close other radio clients. This mode opens the keyboard window without either camera stream. Use WASD for tilt, Q/E for yaw, and Enter for the supervisor cut. Up and Down display simulated thrust. Every radio command carries zero thrust. The result folder records the keyboard inputs and whether the supervisor locked.

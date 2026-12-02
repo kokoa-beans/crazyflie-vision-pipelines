@@ -28,17 +28,24 @@ void pf_set_stage(const char *value) { stage = value; }
 void pf_set_layer(unsigned value) { layer = value; stage = "layer"; }
 void pf_abort(unsigned code) __attribute__((noreturn));
 
+#ifndef PF_CAMERA_YAW_BENCH
 static uint32_t checksum(const uint8_t *data, unsigned size) {
   uint32_t hash = 2166136261u;
   for (unsigned i = 0; i < size; ++i) hash = (hash ^ data[i]) * 16777619u;
   return hash;
 }
+#endif
 
 #ifndef __PLATFORM_GVSOC__
 #include "bsp/camera/himax.h"
 #include "cpx.h"
+#ifdef PF_CAMERA_YAW_BENCH
+#include "yaw_intent.h"
+#else
 #include "wifi.h"
+#endif
 static struct pi_device camera, led;
+#ifndef PF_CAMERA_YAW_BENCH
 static CPXPacket_t tx, wifi_rx;
 static SemaphoreHandle_t tx_lock;
 static volatile unsigned client_connected;
@@ -67,6 +74,7 @@ static void send_record(unsigned kind, const void *data, unsigned bytes,
   }
   xSemaphoreGive(tx_lock);
 }
+#endif
 
 static void heartbeat(void *arg) {
   (void)arg;
@@ -81,18 +89,23 @@ static void reporter(void *arg) {
   (void)arg;
   unsigned sequence = 0;
   for (;;) {
+#ifndef PF_CAMERA_YAW_BENCH
     xSemaphoreTake(tx_lock, portMAX_DELAY);
+#endif
     cpxPrintToConsole(LOG_TO_CRTP,
         "PF_CAM seq=%u frame=%u stage=%s layer=%d error=%u\n",
         sequence++, frame_id, stage, layer, error_code);
     cpxPrintToConsole(LOG_TO_CRTP, "PF_FLASH size=%08lx magic=%08lx rc=%d\n",
                      (unsigned long)flash_app_size, (unsigned long)flash_magic,
                      flash_partition_rc);
+#ifndef PF_CAMERA_YAW_BENCH
     xSemaphoreGive(tx_lock);
+#endif
     vTaskDelay(2000 / portTICK_PERIOD_MS);
   }
 }
 
+#ifndef PF_CAMERA_YAW_BENCH
 static void wifi_receiver(void *arg) {
   (void)arg;
   for (;;) {
@@ -117,6 +130,7 @@ static void start_ap(void) {
   cpxSendPacketBlocking(&tx);
   xSemaphoreGive(tx_lock);
 }
+#endif
 
 static void open_camera(void) {
   struct pi_himax_conf conf;
@@ -156,11 +170,13 @@ static void application(void *arg) {
   if (xTaskCreate(heartbeat, "pf_led", configMINIMAL_STACK_SIZE * 2,
                   NULL, tskIDLE_PRIORITY + 1, NULL) != pdPASS) pf_abort(41);
   cpxInit();
+#ifndef PF_CAMERA_YAW_BENCH
   tx_lock = xSemaphoreCreateMutex();
   if (!tx_lock) pf_abort(42);
   cpxEnableFunction(CPX_F_WIFI_CTRL);
   if (xTaskCreate(wifi_receiver, "pf_wifi", configMINIMAL_STACK_SIZE * 2,
                   NULL, tskIDLE_PRIORITY + 1, NULL) != pdPASS) pf_abort(43);
+#endif
   if (xTaskCreate(reporter, "pf_status", configMINIMAL_STACK_SIZE * 4,
                   NULL, tskIDLE_PRIORITY + 1, NULL) != pdPASS) pf_abort(44);
 #endif
@@ -192,44 +208,66 @@ static void application(void *arg) {
   }
   pmsis_exit(0);
 #else
+#ifndef PF_CAMERA_YAW_BENCH
   stage = "wifi_ap_setup";
   start_ap();
   stage = "waiting_for_wifi_client";
+#endif
   for (frame_id = 0; pf_camera_has_next(frame_id);) {
+#ifndef PF_CAMERA_YAW_BENCH
     if (!client_connected) {
       vTaskDelay(100 / portTICK_PERIOD_MS);
       continue;
     }
+#endif
     ++frame_id;
+#ifndef PF_CAMERA_YAW_BENCH
     int send_images = pf_camera_send_images(frame_id);
+#endif
     layer = -1;
     stage = "camera_capture";
-    uint32_t start = pi_time_get_us();
+    uint32_t start;
+#ifndef PF_CAMERA_YAW_BENCH
+    start = pi_time_get_us();
+#endif
     pi_task_t done;
     pi_camera_capture_async(&camera, workspace, PF_RAW_BYTES, pi_task_block(&done));
     pi_camera_control(&camera, PI_CAMERA_CMD_START, 0);
     pi_task_wait_on(&done);
     pi_camera_control(&camera, PI_CAMERA_CMD_STOP, 0);
+#ifndef PF_CAMERA_YAW_BENCH
     uint32_t capture = pi_time_get_us() - start;
     if (send_images) {
       stage = "send_raw";
       send_record(1, workspace, PF_RAW_BYTES, capture, 0, 0);
     }
-    stage = "preprocess";
     start = pi_time_get_us();
+#endif
+    stage = "preprocess";
     pf_preprocess(workspace);
+#ifndef PF_CAMERA_YAW_BENCH
     uint32_t preprocess = pi_time_get_us() - start;
     if (send_images) {
       stage = "send_input";
       send_record(2, workspace, PF_INPUT_BYTES, capture, preprocess, 0);
     }
+#endif
     stage = "inference";
     start = pi_time_get_us();
     network_run(workspace, WORKSPACE_BYTES, workspace, 0, 1);
     uint32_t inference = pi_time_get_us() - start;
+#ifdef PF_CAMERA_YAW_BENCH
+    PfYawIntent intent = pf_yaw_intent((const int32_t *)workspace);
+    stage = "report_yaw";
+    cpxPrintToConsole(LOG_TO_CRTP,
+        "PF_YAW frame=%u bin=%u visible=%u yaw=%d inference_us=%lu\n",
+        frame_id, intent.x_bin, (unsigned)intent.visible, intent.yaw_deg_s,
+        (unsigned long)inference);
+#else
     stage = "send_result";
     send_record(3, workspace, 56, capture, preprocess, inference);
     stage = "waiting_for_wifi_client";
+#endif
     vTaskDelay(100 / portTICK_PERIOD_MS);
   }
   stage = "frame_limit_reached";

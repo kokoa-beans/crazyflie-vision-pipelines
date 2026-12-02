@@ -1,5 +1,9 @@
 # Validation snapshot — 2026-11-13
 
+## Onboard yaw intent bench
+
+The yaw diagnostic and regular PFV1 camera image compiled with the pinned GAP8 SDK and existing `plain_follow` weights. The diagnostic ELF includes the `PF_YAW` STM32-console report. The regular camera ELF retains the Wi-Fi stream entry point. A native C test matched the Python yaw policy for 20 synthetic tensors, covering all nine horizontal bins, both visibility states, ties and negative visibility. A separate parser test covered valid and inconsistent reports. On a clean copy, 47 of 48 host tests passed and the optional ONNX Runtime test skipped. Physical flashing and console capture remain pending. [Build and software evidence](evidence/onboard_yaw_bench_20261202.json).
+
 ## Stationary height bench
 
 The guided revision combines a 60-second static hold and two 20-second comparison holds. Mock telemetry exercised both automatic countdowns and manual preparation pauses. It verified the drift and return measurements, optional reference handling, and cleanup without motor commands.

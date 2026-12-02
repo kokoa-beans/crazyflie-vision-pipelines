@@ -52,15 +52,25 @@ def main() -> None:
                         help="324x244 raw grayscale fixture for camera-mode GVSOC")
     parser.add_argument("--camera-max-frames", type=int, default=120,
                         help="board camera limit; 0 continues until ID exhaustion (default: 120)")
-    parser.add_argument("--camera-image-every", type=int, default=1,
-                        help="send raw/input at IDs 1,1+N,...; 0 tensors only (default: 1)")
+    parser.add_argument("--camera-image-every", type=int,
+                        help="send raw/input at IDs 1,1+N,...; 0 tensors only (default: 1 for PFV1)")
+    parser.add_argument("--camera-yaw-bench", action="store_true",
+                        help="report onboard yaw intent over the STM32 console without Wi-Fi or motor commands")
     parser.add_argument("--run-gvsoc", action="store_true",
                         help="run the built image and save its console transcript")
     args = parser.parse_args()
+    if args.camera_yaw_bench and (args.mode != "camera" or args.platform != "board"):
+        parser.error("--camera-yaw-bench requires --mode camera --platform board")
+    if args.camera_image_every is None:
+        args.camera_image_every = 0 if args.camera_yaw_bench else 1
+    if args.camera_yaw_bench and args.camera_image_every != 0:
+        parser.error("--camera-yaw-bench does not send images")
     try:
         layout = camera_layout(args.camera_max_frames, args.camera_image_every)
     except ValueError as error:
         parser.error(str(error))
+    if args.camera_yaw_bench:
+        layout["protocol"] = "CPX_CONSOLE"
     if args.mode != "camera" and (args.camera_max_frames != 120 or args.camera_image_every != 1):
         parser.error("camera runtime settings require --mode camera")
     if args.platform == "gvsoc" and (args.camera_max_frames != 120 or args.camera_image_every != 1):
@@ -215,7 +225,10 @@ def main() -> None:
                 raise RuntimeError("unexpected generated LTO build flags")
             original = original.replace(" -flto", "")
         if args.mode == "camera":
-            for name in ("preprocess.h", "resize_coeffs.h", "wifi.h", "camera_runtime.h"):
+            camera_headers = ["preprocess.h", "resize_coeffs.h", "wifi.h", "camera_runtime.h"]
+            if args.camera_yaw_bench:
+                camera_headers.append("yaw_intent.h")
+            for name in camera_headers:
                 shutil.copyfile(ROOT / "hardware/plain_follow_aideck" / name,
                                 working / "src" / name)
             if fixture is not None:
@@ -229,6 +242,8 @@ def main() -> None:
         camera_flags = (f"APP_CFLAGS += -DPF_CAMERA_MAX_FRAMES={args.camera_max_frames}u "
                         f"-DPF_CAMERA_IMAGE_EVERY={args.camera_image_every}u\n"
                         if args.mode == "camera" else "")
+        if args.camera_yaw_bench:
+            camera_flags += "APP_CFLAGS += -DPF_CAMERA_YAW_BENCH\n"
         makefile.write_text(original.replace(marker,
             f"io = {io_mode}\n"
             "PMSIS_OS = freertos\n"
@@ -276,7 +291,7 @@ def main() -> None:
                 (output / ("adapted." + name)).write_bytes(data)
                 runtime_sources[name] = digest(data)
         if args.mode == "camera":
-            for name in ("preprocess.h", "resize_coeffs.h", "wifi.h", "camera_runtime.h"):
+            for name in camera_headers:
                 data = (working / "src" / name).read_bytes()
                 (output / name).write_bytes(data)
                 runtime_sources[name] = digest(data)
@@ -285,6 +300,7 @@ def main() -> None:
             "platform": args.platform,
             "mode": {"golden": "golden_input_cpx_diagnostic", "alive": "cpx_alive",
                      "memory": "memory_cpx_diagnostic", "camera": "stationary_camera"}[args.mode],
+            "camera_yaw_bench": args.camera_yaw_bench,
             "camera_fixture_sha256": digest(fixture) if fixture is not None else None,
             "camera_layout": layout if args.mode == "camera" else None,
             "cpx_queue_size": queue_size,

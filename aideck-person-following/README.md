@@ -26,6 +26,7 @@ The `xbin9_size_bucket4` head contains nine horizontal-bin logits, one visibilit
 | `tools/capture_aideck_follow.py` | Receive frames/tensors, verify preprocessing and log proposals; no flight API |
 | `tools/follow_policy.py` | Pure output decoder and proposal policy |
 | `tools/follow_runtime.py`, `tools/monitor_aideck_follow.py` | Expiring, capped GAP8 proposals; user-run receive-only bench, plan-only by default |
+| `hardware/plain_follow_aideck/yaw_intent.h`, `tools/capture_aideck_console.py --mode yaw` | Onboard yaw decisions and propellers-off verification over the STM32 console |
 | `tools/gvsoc_follow_runner.py`, `tools/run_crazysim_follow.py` | Optional camera → GVSOC → Crazyflie SITL bridge |
 | `tools/flight_emergency_stop.py` | Separate stop/watchdog bench harness; not integrated flight protection |
 | `tools/yaw_assist_bench.py` | Laptop keyboard hover practice and propeller-free AI Deck yaw and Enter-stop test |

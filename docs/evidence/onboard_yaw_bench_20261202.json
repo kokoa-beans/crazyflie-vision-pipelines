@@ -1,0 +1,18 @@
+{
+  "validation": "offline build and synthetic software checks",
+  "yaw_diagnostic": {
+    "image_bytes": 340896,
+    "sha256": "0a3670f422dc4a9c3821bc72091451c27a65938f5fe5eab2b867e939b4774e81",
+    "transport": "GAP8 to STM32 CPX console",
+    "build_args": ["--mode", "camera", "--camera-yaw-bench", "--camera-max-frames", "0"]
+  },
+  "regular_pfv1_regression_build": {
+    "image_bytes": 340896,
+    "sha256": "30cf7ed14e43983b335a30bfaf895b8227ff439578f9109fea296a10f2dc30a4",
+    "build_args": ["--mode", "camera"]
+  },
+  "compiled_c_yaw_policy_parity_vectors": 20,
+  "clean_host_tests": {"total": 48, "passed": 47, "skipped": 1},
+  "flight_actuation_implemented": false,
+  "hardware_tested": false
+}

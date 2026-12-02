@@ -14,7 +14,9 @@ from pathlib import Path
 from unittest.mock import patch
 
 from tools.build_aideck_plain_follow import camera_layout
+from tools.capture_aideck_console import parse_yaw_line
 from tools.capture_aideck_follow import HEADER, MAGIC, Receiver, fnv1a32
+from tools.follow_policy import command_for_detection, decode
 from tools.follow_runtime import ModelProposalLease
 from tools.monitor_aideck_follow import main, monitor, replace_latest, results
 
@@ -293,6 +295,41 @@ class StreamTests(unittest.TestCase):
 
 
 class FirmwareConfigTests(unittest.TestCase):
+    def test_compiled_yaw_intent_matches_existing_policy(self):
+        include = Path(__file__).resolve().parents[1]/'hardware/plain_follow_aideck'
+        with tempfile.TemporaryDirectory() as temp:
+            temp = Path(temp)
+            source = temp/'yaw_test.c'
+            library = temp/'yaw_test.so'
+            source.write_text('#include "yaw_intent.h"\n'
+                              'int yaw(const int32_t *t) { return pf_yaw_intent(t).yaw_deg_s; }\n'
+                              'int bin(const int32_t *t) { return pf_yaw_intent(t).x_bin; }\n')
+            subprocess.run(['cc', '-shared', '-fPIC', '-Wall', '-Wextra', '-Werror',
+                            '-I', str(include), str(source), '-o', str(library)], check=True)
+            compiled = ctypes.CDLL(str(library))
+            tensor_type = ctypes.c_int32 * 14
+            compiled.yaw.argtypes = compiled.bin.argtypes = [tensor_type]
+            tied = tensor(x=4)
+            tied[0] = tied[4]
+            negative_visibility = tensor(x=8)
+            negative_visibility[9] = -1
+            cases = [tensor(x=x, visible=visible) for x in range(9) for visible in (True, False)]
+            for values in [*cases, tied, negative_visibility]:
+                detection = decode(values)
+                expected_yaw = command_for_detection(detection)['yaw_deg_s']
+                self.assertEqual(compiled.yaw(tensor_type(*values)), max(-10, min(10, expected_yaw)))
+                self.assertEqual(compiled.bin(tensor_type(*values)), detection['x_bin'])
+
+    def test_yaw_console_requires_consistent_onboard_decision(self):
+        line = 'CPX: PF_YAW frame=18 bin=7 visible=1 yaw=-10 inference_us=610000'
+        self.assertEqual(parse_yaw_line(line), {'frame': 18, 'x_bin': 7, 'visible': True,
+                                              'yaw_deg_s': -10, 'inference_us': 610000})
+        self.assertIsNotNone(parse_yaw_line(line.replace('visible=1 yaw=-10', 'visible=0 yaw=0')))
+        self.assertIsNone(parse_yaw_line(line.replace('yaw=-10', 'yaw=10')))
+        self.assertIsNone(parse_yaw_line(line.replace('visible=1', 'visible=0')))
+        self.assertIsNone(parse_yaw_line(line.replace('frame=18', 'frame=0')))
+        self.assertIsNone(parse_yaw_line(line[:40]))
+
     def test_compiled_camera_loop_preserves_default_and_allows_beyond_120(self):
         include = Path(__file__).resolve().parents[1]/'hardware/plain_follow_aideck'
         with tempfile.TemporaryDirectory() as temp:
