@@ -1,5 +1,10 @@
 # Validation snapshot — 2026-11-13
 
+## Markerless iPhone pose bench
+
+The offline phone bench reconstructs a square motor-hub layout from four hand-labeled image points using the existing provisional intrinsics. It reports unusable images, ambiguous solutions, XYZ, and rotation relative to the first usable pose. Synthetic projections recovered all eight yaw steps with negligible numerical residual. A synthetic saved-JPEG session exercised the JSON output, missing-feature accounting, and stationary summary with mocked user input. All 148 existing positioning tests passed in a clean source copy with the bench changes. The working tree's pre-existing camera-relative alignment edits caused four integration-test errors in the local copy. No real phone capture or interactive labeling session was exercised. [Bench procedure](../aruco-positioning/README.md#markerless-iphone-pose-bench)
+
+
 ## Onboard yaw intent bench
 
 The yaw diagnostic and regular PFV1 camera image compiled with the pinned GAP8 SDK and existing `plain_follow` weights. The diagnostic ELF includes the `PF_YAW` STM32-console report. The regular camera ELF retains the Wi-Fi stream entry point. A native C test matched the Python yaw policy for 20 synthetic tensors, covering all nine horizontal bins, both visibility states, ties and negative visibility. A separate parser test covered valid and inconsistent reports. On a clean copy, 47 of 48 host tests passed and the optional ONNX Runtime test skipped. Physical flashing and console capture remain pending. [Build and software evidence](evidence/onboard_yaw_bench_20261202.json).

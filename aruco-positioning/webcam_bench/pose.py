@@ -199,21 +199,29 @@ def calibrate_camera(args):
     return code
 
 
+def load_preview_calibration(calibration_path):
+    raw = Path(calibration_path).read_bytes()
+    profile = json.loads(raw)
+    if profile.get("schema_version") != "camera-calibration.v1" or not profile.get("usable_for_preview"):
+        raise ValueError("need a calibration that passed screening for provisional preview")
+    matrix = np.asarray(profile["camera_matrix"], np.float64)
+    distortion = np.asarray(profile["distortion_coefficients"], np.float64)
+    size = tuple(profile["image_size"])
+    if (matrix.shape != (3, 3) or distortion.shape not in [(4,), (5,), (8,), (12,), (14,)]
+            or not np.isfinite(matrix).all() or not np.isfinite(distortion).all()
+            or len(size) != 2 or any(not isinstance(v, int) or v <= 0 for v in size)
+            or matrix[0, 0] <= 0 or matrix[1, 1] <= 0
+            or not np.allclose(matrix[2], [0, 0, 1])):
+        raise ValueError("invalid calibration matrix, distortion, or dimensions")
+    return matrix, distortion, size, {
+        "calibration_sha256": hashlib.sha256(raw).hexdigest(),
+        "camera_settings_label": profile.get("camera_settings_label"),
+    }
+
+
 class PoseEstimator:
     def __init__(self, calibration_path, marker_mm, min_edge_px=30, max_error_px=2):
-        raw = Path(calibration_path).read_bytes()
-        profile = json.loads(raw)
-        if profile.get("schema_version") != "camera-calibration.v1" or not profile.get("usable_for_preview"):
-            raise ValueError("need a calibration that passed screening for provisional preview")
-        self.matrix = np.asarray(profile["camera_matrix"], np.float64)
-        self.distortion = np.asarray(profile["distortion_coefficients"], np.float64)
-        self.size = tuple(profile["image_size"])
-        if (self.matrix.shape != (3, 3) or self.distortion.shape not in [(4,), (5,), (8,), (12,), (14,)]
-                or not np.isfinite(self.matrix).all() or not np.isfinite(self.distortion).all()
-                or len(self.size) != 2 or any(not isinstance(v, int) or v <= 0 for v in self.size)
-                or self.matrix[0, 0] <= 0 or self.matrix[1, 1] <= 0
-                or not np.allclose(self.matrix[2], [0, 0, 1])):
-            raise ValueError("invalid calibration matrix, distortion, or dimensions")
+        self.matrix, self.distortion, self.size, calibration_metadata = load_preview_calibration(calibration_path)
         if any(not math.isfinite(v) or v <= 0 for v in (marker_mm, min_edge_px, max_error_px)):
             raise ValueError("marker size and pose screening thresholds must be finite and positive")
         self.marker_m = marker_mm/1000
@@ -221,8 +229,7 @@ class PoseEstimator:
         # Required IPPE_SQUARE order, matching ArUco's logical TL, TR, BR, BL.
         self.objects = np.asarray([[-h, h, 0], [h, h, 0], [h, -h, 0], [-h, -h, 0]], np.float64)
         self.min_edge_px, self.max_error_px = min_edge_px, max_error_px
-        self.metadata = {"calibration_sha256": hashlib.sha256(raw).hexdigest(),
-                         "camera_settings_label": profile.get("camera_settings_label"),
+        self.metadata = {**calibration_metadata,
                          "marker_black_side_m": self.marker_m, "image_size": list(self.size),
                          "frame": "OpenCV camera: X right, Y down, Z forward; marker center; metres",
                          "metric_accuracy_validated": False, "valid_for_control": False,

@@ -4,6 +4,32 @@ A fixed iPhone 11 views one measured **80 mm black-square ArUco ID 1** marker. T
 
 [Print the single 80 mm marker (A4 PDF)](assets/webcam_marker_v1/aruco_id1_80mm_print.pdf) at **100% / Actual size**, with Fit to page disabled. Cut along the dotted 100 mm outer outline, retaining the white border around the 80 mm black square. Show only one ID 1 marker. Printer scaling still needs checking; the PDF alone does not verify the printed dimensions. Regenerate with `/usr/bin/python3 -B tools/render_print_marker.py` (Matplotlib, no camera/radio).
 
+## Markerless iPhone pose bench
+
+This first pass tests whether the phone can see enough detail to estimate the powered-off drone's pose. It uses the four motor hubs as manual image landmarks. The pose solver assumes a flat square and uses the measured distance between opposite motor shafts for scale. Keep the battery disconnected and all four propellers removed. No paper tag or radio connection is needed.
+
+Fix the phone at a raised, oblique angle. Use the same rear lens, 1× zoom, and 1920×1080 DroidCam settings as the provisional calibration. Make sure you can see all four hubs and recognize which side is the nose. Keep the drone parked on a marked spot at its initial heading for the first 15 seconds once recording starts. Then rotate the drone in place by about 90° at a time, pausing about six seconds at each heading before returning to the starting heading. Start close for the first run.
+
+```bash
+cd /home/black-book/Projects/crazyflie-vision-pipelines/aruco-positioning
+session="data/iphone-drone-pose-$(date +%Y%m%d-%H%M%S)"
+/usr/bin/python3 -B -m webcam_bench usb-stream \
+  --width 1920 --height 1080 --seconds 50 --save-frame-every 1 --output "$session"
+```
+
+Measure an opposite motor-shaft diagonal in millimetres and replace `MEASURED_MM` below. Check both diagonals if possible. If they differ appreciably, the square model is only an approximation. Use a fresh calibration if the capture uses different optics or stream settings.
+
+```bash
+cal=/home/black-book/Projects/crazyflie-room-navigation/data/iphone-calibration-fit-20261111-015359-refined/calibration.json
+/usr/bin/python3 -B tools/iphone_drone_pose_bench.py \
+  --session "$session" --calibration "$cal" --hub-diagonal-mm MEASURED_MM \
+  --output "$session/drone_pose.json"
+```
+
+Click each hub in order **front left → front right → rear right → rear left** using the drone's perspective. Press Enter to accept, U to undo, or S to count a frame as unavailable when a hub or the nose direction is unclear. Q saves a partial review. To score the original stationary hold separately, repeat with `--stationary --end-s 12` and a new output filename. Use that option only if the drone and camera stayed still at one heading throughout the selected window.
+
+The JSON reports reviewed-sample coverage, bad fits, planar ambiguity, camera-relative XYZ, and heading relative to the first usable orientation. Stationary spread includes manual click variation. Pose candidates and reprojection error describe reconstruction with the supplied labels and calibration. They do not measure automatic detection, room-frame accuracy, or stream-to-control latency.
+
 ## Current priority: first close-range hover
 
 The hover is now a prerequisite for the [AI-Deck-driven following MVP](../docs/model_driven_mvp.md). ArUco observes only the drone marker and provides supporting position feedback. The trained onboard model remains responsible for following intent; no second person marker is required.
