@@ -21,7 +21,7 @@ The default 0.35 s proposal lease uses **host result receipt**, not exposure tim
 
 ## Yaw-only pilot assist bench
 
-**Bench result:** Enter changed the supervisor from unlocked to locked after 749 zero-thrust setpoints. The model received 21 predictions and marked the target absent on all of them. The next bench run should place a person slightly off-center while Space is held to exercise live model yaw. [Run evidence](evidence/yaw_bench_20261201.json).
+**Bench result:** Enter changed the supervisor from unlocked to locked after 749 zero-thrust setpoints. A second run used live model predictions for yaw on 134 of 1,355 zero-thrust ticks. The yaw output was −10°/s on all 134 ticks. The supervisor locked when the timer expired. The next framing check uses `--save-inputs` to record what the model saw on each side. [Enter stop](evidence/yaw_bench_20261201.json) · [Live yaw](evidence/yaw_model_bench_20261201.json).
 
 This is the current MVP checkpoint. The laptop hosts the controls and sends setpoints over Crazyradio. The AI Deck still supplies person direction. The assist changes yaw while Space is held and a fresh turn prediction is available. The pilot supplies roll, pitch and thrust. Manual yaw takes priority. Enter latches the cut in the same process that sends setpoints. Losing window focus also latches a cut. The Crazyflie supervisor locks on receipt of a stop, which stops the motors and requires a reboot. [Bitcraze supervisor documentation](https://www.bitcraze.io/documentation/repository/crazyflie-firmware/master/functional-areas/supervisor/#emergency-stops)
 
@@ -35,6 +35,8 @@ Run the bench from `aideck-person-following` with the existing host Python:
 The default rehearses the controls using synthetic predictions and a simulated transport. Hold Space and tap `1` or `2` for model yaw. Press `0` for target loss. Use Q or E to override yaw, WASD for pitch and roll, and Up or Down to adjust simulated thrust. Press Enter to end the run. This exercise displays setpoints and does not simulate aircraft dynamics.
 
 Add `--bench-radio --props-off` once all four propellers are physically removed and the Crazyflie is idle and level. The bench accepts the normal auto-armed state on brushed Crazyflie firmware. Close cfclient and other AI Deck clients. The prompts cover when to power up and join the AI Deck Wi-Fi. Radio mode receives live deck predictions and sends zero thrust on every tick. Keep the bench window focused and Enter within reach. Press Enter and check `summary.json` for `stop_reason` equal to `keyboard Enter` and `locked_after` equal to `true`. Share the output folder for review. If you are the person in view, have someone at the laptop hold Space and exercise the stop, or position the laptop where you can reach it while in view.
+
+For the framing check, power-cycle after a supervisor lock. Add `--save-inputs` and hold Space while a well-lit person stands off-center on one side for six seconds and then on the other side for six seconds. Keep the drone still and the person clear of the image edges. The optional 128×128 PNGs use the same frame IDs as the predictions and stay in the local `model_inputs` folder.
 
 The flight version still needs a pilot input path demonstrated in manual flight. A mapped gamepad connected to the laptop is the normal cfclient option. Digital keys are available in the rehearsal and the zero-thrust bench. [Bitcraze input guide](https://www.bitcraze.io/documentation/repository/crazyflie-clients-python/master/userguides/inputdevices/)
 

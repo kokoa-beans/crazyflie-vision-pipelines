@@ -69,15 +69,19 @@ def check_bench_start(supervisor, report):
 
 
 class LiveDeck:
-    def __init__(self, host, interface, folder, seconds):
+    def __init__(self, host, interface, folder, seconds, *, save_inputs=False):
         self.host, self.interface, self.folder, self.seconds = host, interface, folder, seconds
+        self.input_folder = folder/'model_inputs' if save_inputs else None
         self.latest = queue.Queue(maxsize=1)
         self.stopping = threading.Event()
         self.error = None
 
     def __enter__(self):
+        if self.input_folder is not None:
+            self.input_folder.mkdir()
         self.sock = connect_deck(self.host, self.interface, self.folder)
-        self.reader = Receiver(self.sock, time.monotonic()+self.seconds+30)
+        self.reader = Receiver(self.sock, time.monotonic()+self.seconds+30,
+                               self.save_model_input if self.input_folder is not None else None)
         thread = threading.Thread(target=self.read, name='yaw-bench-deck', daemon=True)
         try:
             thread.start()
@@ -86,6 +90,14 @@ class LiveDeck:
             raise
         self.thread = thread
         return self
+
+    def save_model_input(self, record):
+        if record['kind'] != 2:
+            return
+        from PIL import Image
+        path = self.input_folder/f'{record["frame_id"]:010d}.input.png'
+        with path.open('xb') as file:
+            Image.frombytes('L', (128, 128), record['data']).save(file, format='PNG')
 
     def read(self):
         try:
@@ -216,6 +228,7 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--bench-radio', action='store_true')
     parser.add_argument('--props-off', action='store_true')
+    parser.add_argument('--save-inputs', action='store_true', help='save received AI Deck model inputs locally for framing review')
     parser.add_argument('--uri', default='radio://0/90/2M/E7E7E7E704')
     parser.add_argument('--host', default='192.168.4.1')
     parser.add_argument('--interface', default='wlp0s20f3')
@@ -250,7 +263,8 @@ def main(argv=None):
                 from cflib.crazyflie import Crazyflie
                 from cflib.crazyflie.syncCrazyflie import SyncCrazyflie
                 cflib.crtp.init_drivers()
-                deck = stack.enter_context(LiveDeck(args.host, args.interface, args.output, args.seconds))
+                deck = stack.enter_context(LiveDeck(args.host, args.interface, args.output, args.seconds,
+                                                   save_inputs=args.save_inputs))
                 cf = stack.enter_context(SyncCrazyflie(args.uri, cf=Crazyflie(rw_cache=str(args.output/'cf_cache')))).cf
                 cf.connection_lost.add_callback(lambda *unused: lost.set())
                 cf.disconnected.add_callback(lambda *unused: lost.set())

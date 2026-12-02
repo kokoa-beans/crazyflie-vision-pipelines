@@ -1,0 +1,37 @@
+{
+  "run": "yaw-bench-20261201-213116",
+  "mode": "radio_zero_thrust",
+  "setpoints_logged": 1355,
+  "zero_thrust_setpoints": 1355,
+  "control_log_span_s": 44.96914898097748,
+  "median_host_loop_interval_ms": 33.132405995274894,
+  "model_frames_seen": 37,
+  "visible_model_frames": 17,
+  "visible_horizontal_bins": {
+    "5": 15,
+    "4": 1,
+    "7": 1
+  },
+  "assist_held_ticks": 1149,
+  "manual_yaw_ticks": 0,
+  "model_yaw_ticks": 134,
+  "model_results_driving_yaw": 13,
+  "model_yaw_rate_counts_deg_s": {
+    "-10.0": 134
+  },
+  "stop_input": "bench ended",
+  "supervisor_locked_before": false,
+  "supervisor_locked_after": true,
+  "both_model_yaw_directions_observed": false,
+  "body_rotation_measured": false,
+  "flight_tested": false,
+  "limitations": [
+    "The operator was unsure whether both sides of the AI Deck view were covered while Space was held.",
+    "No model input images were saved in this run. One yaw sign does not establish a model or wiring fault.",
+    "Supervisor locked on timer shutdown in this run. An earlier separate run verified Enter."
+  ],
+  "source_sha256": {
+    "commands.jsonl": "d8fc125ec081cc8b62a132dfeb73caeacb435dbad1fbd638fbe36bd80b56ece0",
+    "summary.json": "1a24fdf470b11bcf3792a993dc88ab8a76c80a66d19ef87a19917833426f87e5"
+  }
+}
