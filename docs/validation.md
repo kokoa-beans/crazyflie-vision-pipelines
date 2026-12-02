@@ -1,5 +1,9 @@
 # Validation snapshot — 2026-11-13
 
+## Stationary height bench
+
+The read-only radio bench records the onboard height estimate and barometer on two level supports and back at the starting support. An offline mocked run verified the three sampling windows, measured rise and return offset, and that the logging path issues no commander or supervisor calls. Hardware measurements are pending.
+
 ## Laptop yaw-assist rehearsal
 
 The offline tests verify that a fresh turn changes only yaw, manual yaw overrides it, and expiry restores the pilot's input. The bench forces zero thrust, and Enter cuts before the next command. A headless pygame event reached the same cut path. Radio reception, supervisor lock readback and flight still need user-run verification. [Yaw bench procedure](model_driven_mvp.md#yaw-only-pilot-assist-bench).

@@ -29,6 +29,7 @@ The `xbin9_size_bucket4` head contains nine horizontal-bin logits, one visibilit
 | `tools/gvsoc_follow_runner.py`, `tools/run_crazysim_follow.py` | Optional camera → GVSOC → Crazyflie SITL bridge |
 | `tools/flight_emergency_stop.py` | Separate stop/watchdog bench harness; not integrated flight protection |
 | `tools/yaw_assist_bench.py` | Laptop keyboard hover practice and propeller-free AI Deck yaw and Enter-stop test |
+| `tools/hover_height_bench.py` | Read-only propeller-free measurement of height estimate and barometer stability |
 
 For the pilot-assisted MVP, start with the [yaw-only bench](../docs/model_driven_mvp.md#yaw-only-pilot-assist-bench). It uses one command path for pilot input, model yaw and Enter stop.
 

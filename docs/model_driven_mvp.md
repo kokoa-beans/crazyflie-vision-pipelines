@@ -19,6 +19,20 @@ For this MVP the laptop may decode/relay GAP8 outputs and provide position assis
 
 The default 0.35 s proposal lease uses **host result receipt**, not exposure time. It is checked on the monitor's 20 Hz sampling loop; it is not a hard real-time motor cutoff. At the historical 0.81 results/s, proposals can expire between every inference. Unknown source buffering is unresolved. All outputs remain `proposed_only:true`, `valid_for_control:false`, `sensor_age_known:false`. The monitor does not send stop packets or any motor commands.
 
+## Stationary height check
+
+Use the read-only height bench to see how the onboard altitude estimate behaves on your hardware. It compares the barometer and the estimator during three still holds at a low surface, a higher surface, and the original surface. The result reports the measured rise, the return offset, and the spread during each hold. This measures the height signal with the motors off. Holding a fixed spot in flight also needs a horizontal position or velocity measurement.
+
+With the drone powered off, remove all four propellers. Prepare two stable, level surfaces and measure their vertical distance. In `aideck-person-following`, run the command below, replacing `0.30` with the actual distance in metres. Follow the prompts and move the drone by hand between the two surfaces. Close any other radio client first.
+
+```bash
+/home/black-book/.pyenv/versions/3.10.20/bin/python3 -B tools/hover_height_bench.py \
+  --bench-radio --props-off --rise-m 0.30 \
+  --output "data/hover-height-$(date +%Y%m%d-%H%M%S)"
+```
+
+The script reads telemetry from the existing Crazyradio link. It sends no flight setpoints and requires no camera connection. Share the printed results folder so we can check whether altitude hold has a usable height signal before any supervised flight.
+
 ## Yaw-only pilot assist bench
 
 **Bench result:** Enter changed the supervisor from unlocked to locked after 749 zero-thrust setpoints. The latest run verified both yaw signs with saved model inputs. Eight model predictions supplied yaw on 83 of 1,353 zero-thrust ticks. The supervisor locked when the timer ended. [Enter stop](evidence/yaw_bench_20261201.json) · [Both yaw directions](evidence/yaw_both_directions_20261201.json).
