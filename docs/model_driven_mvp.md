@@ -21,6 +21,8 @@ The default 0.35 s proposal lease uses **host result receipt**, not exposure tim
 
 ## Yaw-only pilot assist bench
 
+**Bench result:** Enter changed the supervisor from unlocked to locked after 749 zero-thrust setpoints. The model received 21 predictions and marked the target absent on all of them. The next bench run should place a person slightly off-center while Space is held to exercise live model yaw. [Run evidence](evidence/yaw_bench_20261201.json).
+
 This is the current MVP checkpoint. The laptop hosts the controls and sends setpoints over Crazyradio. The AI Deck still supplies person direction. The assist changes yaw while Space is held and a fresh turn prediction is available. The pilot supplies roll, pitch and thrust. Manual yaw takes priority. Enter latches the cut in the same process that sends setpoints. Losing window focus also latches a cut. The Crazyflie supervisor locks on receipt of a stop, which stops the motors and requires a reboot. [Bitcraze supervisor documentation](https://www.bitcraze.io/documentation/repository/crazyflie-firmware/master/functional-areas/supervisor/#emergency-stops)
 
 Run the bench from `aideck-person-following` with the existing host Python:

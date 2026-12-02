@@ -1,0 +1,30 @@
+{
+  "run": "yaw-bench-20261201-212632",
+  "mode": "radio_zero_thrust",
+  "setpoints_logged": 749,
+  "zero_thrust_setpoints": 749,
+  "control_log_span_s": 24.83593231398845,
+  "median_host_loop_interval_ms": 33.11830898746848,
+  "max_host_loop_interval_ms": 47.77369200019166,
+  "model_frames_seen": 21,
+  "visible_model_frames": 0,
+  "assist_held_ticks": 86,
+  "fresh_model_ticks_while_held": 33,
+  "distinct_fresh_model_frames_while_held": 3,
+  "manual_yaw_ticks": 22,
+  "model_yaw_ticks": 0,
+  "stop_input": "keyboard Enter",
+  "stop_send_calls": 3,
+  "supervisor_locked_before": false,
+  "supervisor_locked_after": true,
+  "nonzero_thrust_or_motor_stop_measured": false,
+  "flight_tested": false,
+  "limitations": [
+    "The supervisor lock is a radio readback. Motors were not tested under load.",
+    "No positive detection or model yaw output was recorded. The log does not include camera images."
+  ],
+  "source_sha256": {
+    "commands.jsonl": "2af5c0a0a73dabd5c1a327e18fcb7ce630f5782da7f40a21b72079ca84634062",
+    "summary.json": "70be561de7c134f64bed110687a4d3dc169a7420a1dff602f9ed3f0c6ac88adc"
+  }
+}
