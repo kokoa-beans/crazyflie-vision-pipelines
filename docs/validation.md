@@ -2,6 +2,8 @@
 
 ## Stationary height bench
 
+The guided revision combines a 60-second static hold and two 20-second comparison holds. Mock telemetry exercised both automatic countdowns and manual preparation pauses. It verified the drift and return measurements, optional reference handling, and cleanup without motor commands. The longer physical protocol is ready for a user-run capture.
+
 The read-only radio bench records the onboard height estimate and barometer on two level supports and back at the starting support. An offline mocked run verified the three sampling windows, reported rise and return offset, and that the logging path issues no commander or supervisor calls.
 
 The physical run collected 390 samples, including 241 during the three holds. The estimate and barometer rose by about 2.13 m and 2.12 m between hold medians. The actual support gap is unknown, so rise accuracy could not be evaluated. The operator confirmed the drone returned to its original spot. At that spot, the estimate was 1.45 m above its starting hold median and the barometer was 1.43 m above its own starting median. The estimate's peak-to-peak spread within each hold was 0.25–0.37 m. This run shows poor height repeatability with propulsion off. The bench now accepts an unknown reference and records no rise error in that case. [Aggregate review](evidence/hover_height_20261202.json).

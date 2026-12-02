@@ -21,9 +21,9 @@ The default 0.35 s proposal lease uses **host result receipt**, not exposure tim
 
 ## Stationary height check
 
-Use the read-only height bench to see how the onboard altitude estimate behaves on your hardware. It compares the barometer and the estimator during three still holds at a low surface, a higher surface, and the original surface. The result reports the measured rise, the return offset, and the spread during each hold. This measures the height signal with the motors off. Holding a fixed spot in flight also needs a horizontal position or velocity measurement.
+The read-only height bench combines a one-minute stationary drift check, a height change, and a return to the exact starting spot. The report compares the first and last 10 seconds of the stationary hold, then reports the rise, return offset, and spread during each hold. The drone stays on supports with the motors off.
 
-With the drone powered off, remove all four propellers. Prepare two stable, level surfaces and close other radio clients. Run the command from `aideck-person-following`, then follow the prompts to move the drone by hand between the two surfaces. Add `--rise-m` with the measured vertical distance in metres if you know it. An unknown distance still lets us check reading stability and repeatability on a return to exactly the same surface and spot.
+Before powering up, remove all four propellers, plug in Crazyradio, and close other radio clients. Set up two stable, level supports away from fans or vents and mark the exact spot on the lower support. Run the command from `aideck-person-following`. Take as long as you need to prepare at the first `ready` prompt.
 
 ```bash
 /home/black-book/.pyenv/versions/3.10.20/bin/python3 -B tools/hover_height_bench.py \
@@ -31,7 +31,11 @@ With the drone powered off, remove all four propellers. Prepare two stable, leve
   --output "data/hover-height-$(date +%Y%m%d-%H%M%S)"
 ```
 
-The script reads telemetry from the existing Crazyradio link. It sends no flight setpoints and requires no camera connection. Share the printed results folder so we can check whether altitude hold has a usable height signal before any supervised flight.
+1. **LOW:** Leave the drone where it is. It settles for 15 seconds, then records for 60 seconds without handling.
+2. **HIGH:** Move it by hand only when `MOVE NOW` appears. You have 20 seconds to set it down and take your hands off. It settles for 10 seconds, then records for 20 seconds.
+3. **RETURN:** At the next `MOVE NOW`, repeat that timing to return the drone to the exact marked spot.
+
+For unlimited time at each move, add `--manual-stages`. In that mode, the script tells you where to put the drone and waits until you type `ready` before the settling countdown. Add `--rise-m` with the measured support gap in metres if you know it. Share the printed results folder and mention any movement during `HOLD STILL`. The script uses Crazyradio for telemetry and sends no motor commands.
 
 ## Yaw-only pilot assist bench
 
