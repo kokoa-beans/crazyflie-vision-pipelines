@@ -25,6 +25,16 @@ CPX_VENDOR = ROOT / "hardware/plain_follow_aideck/vendor/cpx"
 CPX_COMMIT = "70b84590baa0a5fa7b98ea98842ed407de4dabd6"
 
 
+def camera_layout(max_frames, image_every):
+    for value in (max_frames, image_every):
+        if type(value) is not int or not 0 <= value <= 0xfffffffe:
+            raise ValueError("camera settings must be integers in 0..4294967294")
+    return {"width": 324, "height": 244, "input": [128, 128],
+            "protocol": "PFV1", "max_frames_per_boot": max_frames,
+            "continuous": max_frames == 0, "image_every": image_every,
+            "frame_id_wrap": "stop before reuse", "sensor_age_known": False}
+
+
 def digest(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
 
@@ -40,9 +50,21 @@ def main() -> None:
                         help="fixed-input network, CPX/LED heartbeat, or memory/file checks")
     parser.add_argument("--camera-fixture", type=Path,
                         help="324x244 raw grayscale fixture for camera-mode GVSOC")
+    parser.add_argument("--camera-max-frames", type=int, default=120,
+                        help="board camera limit; 0 continues until ID exhaustion (default: 120)")
+    parser.add_argument("--camera-image-every", type=int, default=1,
+                        help="send raw/input at IDs 1,1+N,...; 0 tensors only (default: 1)")
     parser.add_argument("--run-gvsoc", action="store_true",
                         help="run the built image and save its console transcript")
     args = parser.parse_args()
+    try:
+        layout = camera_layout(args.camera_max_frames, args.camera_image_every)
+    except ValueError as error:
+        parser.error(str(error))
+    if args.mode != "camera" and (args.camera_max_frames != 120 or args.camera_image_every != 1):
+        parser.error("camera runtime settings require --mode camera")
+    if args.platform == "gvsoc" and (args.camera_max_frames != 120 or args.camera_image_every != 1):
+        parser.error("camera runtime settings apply to the physical board loop, not GVSOC fixtures")
     if args.run_gvsoc and args.platform != "gvsoc":
         parser.error("--run-gvsoc requires --platform gvsoc")
     if args.mode == "alive" and args.platform != "board":
@@ -193,7 +215,7 @@ def main() -> None:
                 raise RuntimeError("unexpected generated LTO build flags")
             original = original.replace(" -flto", "")
         if args.mode == "camera":
-            for name in ("preprocess.h", "resize_coeffs.h", "wifi.h"):
+            for name in ("preprocess.h", "resize_coeffs.h", "wifi.h", "camera_runtime.h"):
                 shutil.copyfile(ROOT / "hardware/plain_follow_aideck" / name,
                                 working / "src" / name)
             if fixture is not None:
@@ -204,6 +226,9 @@ def main() -> None:
         if original.count(marker) != 1:
             raise RuntimeError("unexpected generated Makefile; cannot add CPX")
         queue_size = 2 if args.mode == "camera" else 5
+        camera_flags = (f"APP_CFLAGS += -DPF_CAMERA_MAX_FRAMES={args.camera_max_frames}u "
+                        f"-DPF_CAMERA_IMAGE_EVERY={args.camera_image_every}u\n"
+                        if args.mode == "camera" else "")
         makefile.write_text(original.replace(marker,
             f"io = {io_mode}\n"
             "PMSIS_OS = freertos\n"
@@ -213,7 +238,7 @@ def main() -> None:
             "-I/gap_sdk/gap8/rtos/pulp/archi_pulp/include "
             "-DconfigUSE_TIMERS=1 "
             f"-DINCLUDE_xTimerPendFunctionCall=1 -DTXQ_SIZE={queue_size} -DRXQ_SIZE={queue_size}\n\n"
-            + marker))
+            + camera_flags + marker))
         if raw is not None:
             (working / "hex/inputs.hex").write_bytes(raw)
         # SDK `all` includes `flash_fs` on platform=board. Build/image only.
@@ -251,7 +276,7 @@ def main() -> None:
                 (output / ("adapted." + name)).write_bytes(data)
                 runtime_sources[name] = digest(data)
         if args.mode == "camera":
-            for name in ("preprocess.h", "resize_coeffs.h", "wifi.h"):
+            for name in ("preprocess.h", "resize_coeffs.h", "wifi.h", "camera_runtime.h"):
                 data = (working / "src" / name).read_bytes()
                 (output / name).write_bytes(data)
                 runtime_sources[name] = digest(data)
@@ -261,8 +286,7 @@ def main() -> None:
             "mode": {"golden": "golden_input_cpx_diagnostic", "alive": "cpx_alive",
                      "memory": "memory_cpx_diagnostic", "camera": "stationary_camera"}[args.mode],
             "camera_fixture_sha256": digest(fixture) if fixture is not None else None,
-            "camera_layout": {"width": 324, "height": 244, "input": [128, 128],
-                              "protocol": "PFV1", "max_frames_per_boot": 120} if args.mode == "camera" else None,
+            "camera_layout": layout if args.mode == "camera" else None,
             "cpx_queue_size": queue_size,
             "files": file_manifest,
             "runtime_source_sha256": runtime_sources,

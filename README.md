@@ -1,15 +1,15 @@
 # Crazyflie vision pipelines
 
-Two separate experiments for a Crazyflie 2.1, organized from the existing working projects.
+Two vision pipelines for a Crazyflie 2.1, organized from the existing working projects. The current MVP combines them: **the trained AI-Deck model initiates following; external ArUco supplies drone position**. The person does not need a marker. See the [MVP checkpoint and user-run commands](docs/model_driven_mvp.md).
 
 | Pipeline | Runs on | Current result |
 | --- | --- | --- |
-| [AI-Deck person following](aideck-person-following/README.md) | GAP8 inference; laptop logging and simulator control | Generated network validated in GVSOC and on GAP8. Physical camera tests logged proposed commands only. Currently deferred. |
+| [AI-Deck person following](aideck-person-following/README.md) | GAP8 inference; laptop decoding/relay | Reactivated for model-driven following. Continuous camera firmware built; expiring proposal monitor software-tested. New image not flashed. |
 | [ArUco positioning](aruco-positioning/README.md) | Fixed iPhone camera → USB → laptop | Close-range estimator integration is prepared. Medium reliability is logged and deferred; no physical hover yet. |
 
 Neither pipeline has established autonomous physical flight. ArUco camera tools and replay previews send no aircraft commands; a separate bench can explicitly opt into diagnostic position feedback with propellers removed. The AI-Deck simulator bridge sends commands to SITL; its physical camera logger records proposals only.
 
-Current priority: a small close-range ArUco hover demo. Medium reliability is an [open deferred issue](docs/issues/001-medium-tracking.md). The [external-position estimator bench](aruco-positioning/docs/estimator_bench.md) is implemented for diagnostic integration, but has not been physically run and is not a flight controller.
+Current priority: close-range model-driven following, with a stable hover as its prerequisite. Medium reliability is an [open deferred issue](docs/issues/001-medium-tracking.md). The [external-position estimator bench](aruco-positioning/docs/estimator_bench.md) stopped during alignment in two user-run attempts; its latest fix awaits physical retest. No external positions were sent in those attempts. The bench is not a flight controller.
 
 ## Measured progress
 

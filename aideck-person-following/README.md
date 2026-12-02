@@ -1,6 +1,6 @@
 # AI-Deck person-following pipeline
 
-The deployed `plain_follow` model predicts person visibility, horizontal position and apparent size. GAP8 runs the quantized network; the laptop decodes its output into proposed follow commands. This experiment is currently deferred while external ArUco positioning is developed.
+The `plain_follow` model predicts person visibility, horizontal position and apparent size. GAP8 runs the quantized network; the laptop decodes its output into proposed follow commands. This is now the active source of following intent for the [combined MVP](../docs/model_driven_mvp.md). External ArUco supplies drone position; it does not track the person or choose the following target.
 
 ## Data flow
 
@@ -25,6 +25,7 @@ The `xbin9_size_bucket4` head contains nine horizontal-bin logits, one visibilit
 | `hardware/plain_follow_aideck/` | Separate GAP8 diagnostic and stationary camera entry points |
 | `tools/capture_aideck_follow.py` | Receive frames/tensors, verify preprocessing and log proposals; no flight API |
 | `tools/follow_policy.py` | Pure output decoder and proposal policy |
+| `tools/follow_runtime.py`, `tools/monitor_aideck_follow.py` | Expiring, capped GAP8 proposals; user-run receive-only bench, plan-only by default |
 | `tools/gvsoc_follow_runner.py`, `tools/run_crazysim_follow.py` | Optional camera → GVSOC → Crazyflie SITL bridge |
 | `tools/flight_emergency_stop.py` | Separate stop/watchdog bench harness; not integrated flight protection |
 
@@ -34,6 +35,17 @@ The `xbin9_size_bucket4` head contains nine horizontal-bin logits, one visibilit
 - Fixed-input hardware inference matched across three cold boots; two additional staged inputs also matched. These are numerical parity checks.
 - Stationary live-camera captures verified preprocessing and on-chip outputs. A 25-frame physical retry logged proposals at about **0.81 results/s**. No physical follow/motor commands were sent by that logger.
 - Detection robustness, multi-boot streaming reliability and physical following remain unvalidated. Simulator motion does not establish hardware flight readiness.
+- 2026-12-01: compiled a continuous camera variant with raw/input images at IDs 1,11,21,... and tensors at every inference. Generated weights/application unchanged; golden GVSOC output still exact. New image is local and **not flashed**. Seventeen new offline tests cover actual compiled loop configuration, model-derived actions, expiry, silent/fragmented input, ID restart rejection, sample preservation and default no-I/O behavior. Receipt expiry does not establish sensor freshness.
+
+## Current user-run checkpoint
+
+The existing installed image can first be checked with the receive-only monitor; it accepts the old full-image stream as well as the new sampled/tensors-only variants. From this directory:
+
+```bash
+/usr/bin/python3 -B tools/monitor_aideck_follow.py --plan-only
+```
+
+The [MVP guide](../docs/model_driven_mvp.md) supplies the physical command and motor-disabled setup. This monitor has no radio or flight API. The diagnostic intent expires after 0.35 seconds of host receipt age, at the next sample; it may expire between every prediction at the historical 0.81 Hz cadence. That intentional behavior is **not** a validated flight setting. Do not extend the lease to conceal slow or interrupted inference.
 
 ![Recorded GAP8 fixed-input cold-boot inference and stationary-camera timing](../docs/figures/aideck_measurements.png)
 

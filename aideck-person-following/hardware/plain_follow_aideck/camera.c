@@ -7,6 +7,7 @@
 #include "pmsis.h"
 #include "bsp/bsp.h"
 #include "preprocess.h"
+#include "camera_runtime.h"
 #include <stdint.h>
 #include <stdio.h>
 #include <string.h>
@@ -194,12 +195,13 @@ static void application(void *arg) {
   stage = "wifi_ap_setup";
   start_ap();
   stage = "waiting_for_wifi_client";
-  for (frame_id = 0; frame_id < 120;) {
+  for (frame_id = 0; pf_camera_has_next(frame_id);) {
     if (!client_connected) {
       vTaskDelay(100 / portTICK_PERIOD_MS);
       continue;
     }
     ++frame_id;
+    int send_images = pf_camera_send_images(frame_id);
     layer = -1;
     stage = "camera_capture";
     uint32_t start = pi_time_get_us();
@@ -209,14 +211,18 @@ static void application(void *arg) {
     pi_task_wait_on(&done);
     pi_camera_control(&camera, PI_CAMERA_CMD_STOP, 0);
     uint32_t capture = pi_time_get_us() - start;
-    stage = "send_raw";
-    send_record(1, workspace, PF_RAW_BYTES, capture, 0, 0);
+    if (send_images) {
+      stage = "send_raw";
+      send_record(1, workspace, PF_RAW_BYTES, capture, 0, 0);
+    }
     stage = "preprocess";
     start = pi_time_get_us();
     pf_preprocess(workspace);
     uint32_t preprocess = pi_time_get_us() - start;
-    stage = "send_input";
-    send_record(2, workspace, PF_INPUT_BYTES, capture, preprocess, 0);
+    if (send_images) {
+      stage = "send_input";
+      send_record(2, workspace, PF_INPUT_BYTES, capture, preprocess, 0);
+    }
     stage = "inference";
     start = pi_time_get_us();
     network_run(workspace, WORKSPACE_BYTES, workspace, 0, 1);

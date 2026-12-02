@@ -1,0 +1,128 @@
+{
+  "date": "2026-12-01",
+  "checkpoint": "model_driven_following_runtime_preparation",
+  "architecture": {
+    "learned_inference": "existing quantized GAP8 plain_follow",
+    "intent_source": "GAP8 outputs decoded by existing deterministic host policy",
+    "position_source": "fixed external iPhone tracking only drone ArUco",
+    "person_marker_required": false
+  },
+  "hardware_operations_performed": false,
+  "flashed": false,
+  "flight_ready": false,
+  "integrated_flight_command_owner_implemented": false,
+  "source_sha256": {
+    "aideck-person-following/hardware/plain_follow_aideck/camera.c": "1c978235307dedeea7840efc1e890658c1e0a04a4ff8c3d48beefdaf720878cb",
+    "aideck-person-following/hardware/plain_follow_aideck/camera_runtime.h": "bce30650cae7554ec1afa03ea0d207b327a84174db6f93d308f1484174b32fb2",
+    "aideck-person-following/tools/build_aideck_plain_follow.py": "671a79f0bee4f20ec829018087211575bdb9fbd7b42f6daec1f1a4440d999132",
+    "aideck-person-following/tools/capture_aideck_follow.py": "9099c86f7fe71d9e4d5d2da08cd6845a407acee73653bca1148bfdef875912b2",
+    "aideck-person-following/tools/follow_policy.py": "80ea65e967b60da8a7ecd7c9f5604971755d8edb476393496a75fbdf03c281ed",
+    "aideck-person-following/tools/follow_runtime.py": "896e1cc00d7b7890c31d51dd0c07dc9fb8a719b0958addd75b78da929045fc2c",
+    "aideck-person-following/tools/monitor_aideck_follow.py": "3b6b9a22f91da52686a9cd2a58bb659152101543697bf41f1c45ab554ee25079",
+    "aideck-person-following/tests/test_follow_runtime.py": "4a887a4682f37f0d602d16e480099b930d890aaf0566db0c2edbf7abebe847ac",
+    "aideck-person-following/application/validation/manifest.json": "8e4b3503e9c63489f9bac8dea4283482068ec9cf99e42ad71e02133694a2517d"
+  },
+  "board_build": {
+    "sdk_image": "bitcraze/aideck@sha256:038197df9cb86ccf8e6649e93dd0cf23781830e136288523983768918851633e",
+    "camera_layout": {
+      "width": 324,
+      "height": 244,
+      "input": [
+        128,
+        128
+      ],
+      "protocol": "PFV1",
+      "max_frames_per_boot": 0,
+      "continuous": true,
+      "image_every": 10,
+      "frame_id_wrap": "stop before reuse",
+      "sensor_age_known": false
+    },
+    "filesystem_flash_offset": 262144,
+    "flash_image_sha256": "9f91d3a2e1bfb09ec75a8e07dffde40d859fb18944281ea3ea043f7c7eb70cd8",
+    "flash_image_bytes": 340896,
+    "entrypoint_sha256": "1c978235307dedeea7840efc1e890658c1e0a04a4ff8c3d48beefdaf720878cb",
+    "runtime_source_sha256": {
+      "network.c": "5b16dea569105c1ceef4255f2a5fb36d0d367e294f7c23baada9602545176c0b",
+      "mem.c": "a1b69986c26c7298a898159d5aed42f954706d2cf1d3766f0a6b27a623f31058",
+      "dory_dma.c": "1301cb5c63bc5dd0c7b8ce407c5ee5af3fb23afde9eb9fa3c19487d6c39fb666",
+      "preprocess.h": "2fe327344e04b6f3f8aa4bfb94d356cfdb1841a1a10eb3e4fa4883fc86dd51fe",
+      "resize_coeffs.h": "0d951ce9b0e01b77f1f57f83d02aadc445aacf2db00d4958ef502c26bac87b5d",
+      "wifi.h": "2fd1ffa1091baf57466f8cf3e868114f9f34423dfcaefb20741a291da7783677",
+      "camera_runtime.h": "bce30650cae7554ec1afa03ea0d207b327a84174db6f93d308f1484174b32fb2"
+    }
+  },
+  "local_board_build": "aideck-person-following/data/builds/continuous-camera-20261201",
+  "gvsoc_golden": {
+    "exact_reference_match": true,
+    "input_fnv1a32": "a922d281",
+    "output_count": 14,
+    "output": [
+      4632,
+      13262,
+      4633,
+      -2422,
+      -3479,
+      -5390,
+      2962,
+      -1854,
+      -11170,
+      5303,
+      -7980,
+      3540,
+      4466,
+      -43
+    ],
+    "build_log_sha256": "edeb1e11c6c2fbd5ec807fafb36750630d4b0a36087754fdb26387bfebcb393a",
+    "flash_image_sha256": "3877c962b3c8b218eaf414b347b92c1fd053ca5baf087530ff1e906635f10c76",
+    "scope": "fixed golden input simulation; no physical camera or flight"
+  },
+  "checks": {
+    "handoff_integrity": "passed",
+    "preprocessing_fixtures": 13,
+    "preprocessing_result": "byte-exact C/Pillow on synthetic inputs",
+    "new_runtime_tests": 17,
+    "host_suite": {
+      "discovered": 36,
+      "passed": 35,
+      "skipped": 1,
+      "skip": "optional ONNX Runtime-dependent export test"
+    },
+    "aruco_suite": {
+      "discovered": 147,
+      "passed": 146,
+      "skipped": 1,
+      "skip": "existing sandbox-restricted local socket shutdown"
+    },
+    "new_runtime_test_scope": [
+      "native-compiled default and continuous camera loop conditions",
+      "model-derived action decoding and caps",
+      "expiry without new inference and no renewal by sampling",
+      "old receipt times cannot be refreshed by dequeue",
+      "duplicate/restarted result IDs fail closed",
+      "invalid tensor/clock rejection",
+      "sampled and tensors-only records",
+      "fragmented CPX and silent input using fake sockets",
+      "default CLI opens no hardware/GUI/prompts/output",
+      "transport failure and sample preservation on restart"
+    ]
+  },
+  "diagnostic_policy": {
+    "receipt_ttl_s": 0.35,
+    "sample_target_hz": 20,
+    "forward_backward_cap_m_s": 0.06,
+    "yaw_cap_deg_s": 10,
+    "proposed_only": true,
+    "valid_for_control": false,
+    "sensor_age_known": false
+  },
+  "limits": [
+    "New board image compiled but not flashed; physical cadence and stability unmeasured.",
+    "PFV1 lacks exposure timestamps and persistent boot identity; host TTL is not sensor freshness or a flight watchdog.",
+    "Historical follower achieved about 0.81 results/s, so 0.35 s proposals can expire between predictions.",
+    "ArUco fusion remains pending corrected alignment retest; prior physical attempts sent zero external positions.",
+    "No integrated flight command owner, takeoff, landing or motor stop was added; existing separate emergency bench is not automatically integrated.",
+    "Marker visibility during yaw, marker/body offset, physical position scale and source delay remain to validate."
+  ],
+  "next_user_checkpoint": "60 s propulsion-disabled receive-only follower capture with currently installed camera image, then review; GAP8-only installation of new image remains a separate user-run step."
+}

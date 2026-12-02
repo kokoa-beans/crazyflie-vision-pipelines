@@ -1,5 +1,11 @@
 # Validation snapshot — 2026-11-13
 
+## Model-driven MVP preparation — 2026-12-01
+
+The user reactivated the onboard follower: GAP8 `plain_follow` supplies following intent; ArUco supplies only drone position. No person marker is required. Continuous/sampled camera firmware is compiled locally but not flashed. The new receive-only monitor is plan-only by default and has no aircraft/radio interface. Its pure model proposal lease expires on host receipt age, not exposure age, and never marks output control-eligible.
+
+Seventeen new offline tests passed, including native-compiled camera loop limits (default 120 vs continuous beyond 120), action decoding/caps, silent/fragmented CPX expiry, duplicate/restarted IDs, sampled preprocessing checks, sample preservation on restart and no-I/O default. The full host suite ran 36 tests, 35 passed and the optional ONNX Runtime-dependent test skipped. The unchanged ArUco suite ran 147 tests, 146 passed and one existing sandbox socket-shutdown test skipped. The portable preprocessing check passed all 13 fixtures; the checkpoint integrity check passed. The pinned board SDK build succeeded; golden GVSOC reproduced the reference input hash and all 14 outputs exactly. [Aggregate evidence](evidence/model_runtime_20261201.json) records hashes and limits. No physical operation or new flight result is implied.
+
 ## First-hover integration preparation — 2026-11-17
 
 Medium reliability is logged as [GitHub issue #1](https://github.com/kokoa-beans/crazyflie-vision-pipelines/issues/1) and deferred, without changing the data or quality screen. First-hover integration targets a small close-range region.

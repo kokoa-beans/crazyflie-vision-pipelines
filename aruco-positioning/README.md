@@ -6,6 +6,8 @@ A fixed iPhone 11 views one measured **80 mm black-square ArUco ID 1** marker. T
 
 ## Current priority: first close-range hover
 
+The hover is now a prerequisite for the [AI-Deck-driven following MVP](../docs/model_driven_mvp.md). ArUco observes only the drone marker and provides supporting position feedback. The trained onboard model remains responsible for following intent; no second person marker is required.
+
 The user chose to defer medium improvements while progressing toward flight. [The issue remains open with evidence](../docs/issues/001-medium-tracking.md). Screening has not been lowered; medium flight is unsupported. Next is the [combined propulsion-disabled estimator bench](docs/estimator_bench.md): establish a diagnostic room frame within the same session, send accepted XYZ and log the onboard estimate. Software/mocked checks do not establish physical readiness. Body offset, delay, flight-quality alignment and integrated stop/watchdogs remain outstanding before takeoff.
 
 The marker is operator-reported mounted upright facing the phone. The user chose to combine mounting/sign checks with estimator integration rather than repeat a separate camera-only test. Run the following yourself from this directory, using the saved local URI (change it if your aircraft URI changed):

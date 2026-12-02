@@ -11,8 +11,12 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from PIL import Image
-from crazysim_frame import stage_grayscale_frame
-from follow_policy import decode, command_for_detection
+if __package__:
+    from .crazysim_frame import stage_grayscale_frame
+    from .follow_policy import decode, command_for_detection
+else:
+    from crazysim_frame import stage_grayscale_frame
+    from follow_policy import decode, command_for_detection
 
 HEADER = struct.Struct("<8I")
 MAGIC = 0x31564650
@@ -73,6 +77,7 @@ class Receiver:
         if len(data) != size or fnv1a32(data) != expected:
             raise ValueError("record payload size/hash mismatch")
         result = {"frame_id": frame, "kind": kind, "fnv1a32": f"{expected:08x}",
+                "host_record_received_s": time.monotonic(),
                 "capture_us": capture, "preprocess_us": preprocess,
                 "inference_us": inference, "data": bytes(data)}
         if self.on_record is not None:

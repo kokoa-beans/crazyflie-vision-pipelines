@@ -1,0 +1,261 @@
+import contextlib
+import ctypes
+import io
+import json
+import queue
+import socket
+import struct
+import subprocess
+import tempfile
+import threading
+import time
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+from tools.build_aideck_plain_follow import camera_layout
+from tools.capture_aideck_follow import HEADER, MAGIC, Receiver, fnv1a32
+from tools.follow_runtime import ModelProposalLease
+from tools.monitor_aideck_follow import main, monitor, replace_latest, results
+
+
+def tensor(x=4, visible=True, size=0):
+    values = [0] * 14
+    values[x] = 10
+    values[9] = int(visible)
+    values[10 + size] = 10
+    return values
+
+
+def record(frame, kind=3, data=None):
+    data = struct.pack('<14i', *tensor()) if data is None else data
+    return dict(frame_id=frame, kind=kind, data=data, host_record_received_s=10.,
+                capture_us=1000, preprocess_us=2000, inference_us=600000)
+
+
+class ProposalTests(unittest.TestCase):
+    def test_no_invented_motion_before_model_and_no_control_eligibility(self):
+        lease = ModelProposalLease()
+        state = lease.sample(10)
+        self.assertEqual(state['status'], 'awaiting_model')
+        self.assertEqual((state['forward_m_s'], state['yaw_deg_s']), (0, 0))
+        self.assertFalse(state['valid_for_control'])
+        self.assertFalse(state['sensor_age_known'])
+
+    def test_each_action_is_derived_from_existing_model_policy_and_capped(self):
+        cases = [(tensor(), .06, 0, 'approach'),
+                 (tensor(size=3), -.06, 0, 'back_away'),
+                 (tensor(x=0), 0, 10, 'turn'),
+                 (tensor(x=8), 0, -10, 'turn'),
+                 (tensor(size=2), 0, 0, 'distance_hold'),
+                 (tensor(visible=False), 0, 0, 'target_absent')]
+        for values, vx, yaw, reason in cases:
+            with self.subTest(reason=reason, yaw=yaw):
+                lease = ModelProposalLease()
+                self.assertTrue(lease.offer(1, values, 10, 10))
+                state = lease.sample(10.01)
+                self.assertEqual((state['forward_m_s'], state['yaw_deg_s'], state['reason']), (vx, yaw, reason))
+                self.assertFalse(state['valid_for_control'])
+
+    def test_expiry_without_any_new_frame_and_repeated_sampling_cannot_renew(self):
+        lease = ModelProposalLease(ttl_s=.25)
+        lease.offer(1, tensor(), 10, 10)
+        for now in (10.01, 10.1, 10.24):
+            self.assertEqual(lease.sample(now)['forward_m_s'], .06)
+        for now in (10.25, 10.26, 12.):
+            state = lease.sample(now)
+            self.assertEqual(state['status'], 'expired')
+            self.assertEqual((state['forward_m_s'], state['yaw_deg_s']), (0, 0))
+
+    def test_dequeue_time_cannot_refresh_old_receipt(self):
+        lease = ModelProposalLease()
+        self.assertFalse(lease.offer(1, tensor(), 10, 11))
+        self.assertEqual(lease.sample(11)['status'], 'expired')
+        self.assertTrue(lease.offer(2, tensor(), 11.1, 11.1))
+        self.assertEqual(lease.sample(11.1)['status'], 'model_proposal')
+
+    def test_duplicate_restart_and_stop_are_latched(self):
+        for bad in (1, 2):
+            lease = ModelProposalLease()
+            lease.offer(2, tensor(), 10, 10)
+            self.assertFalse(lease.offer(bad, tensor(), 10.1, 10.1))
+            self.assertFalse(lease.offer(3, tensor(), 10.2, 10.2))
+            self.assertEqual(lease.sample(10.2)['forward_m_s'], 0)
+        lease = ModelProposalLease()
+        lease.offer(1, tensor(), 10, 10)
+        lease.stop('operator')
+        self.assertFalse(lease.offer(2, tensor(), 10.1, 10.1))
+        self.assertEqual(lease.sample(10.1)['reason'], 'operator')
+
+    def test_invalid_times_and_tensors_fail_closed(self):
+        for bad in (float('nan'), float('inf'), 11., None, True):
+            lease = ModelProposalLease()
+            self.assertFalse(lease.offer(1, tensor(), bad, 10))
+            self.assertEqual(lease.sample(10)['status'], 'stopped')
+        for bad in ([0] * 13, [0] * 13 + [True], [0] * 13 + [2**31]):
+            lease = ModelProposalLease()
+            self.assertFalse(lease.offer(1, bad, 10, 10))
+        lease = ModelProposalLease()
+        lease.offer(1, tensor(), 10, 10)
+        self.assertEqual(lease.sample(9)['status'], 'stopped')
+        self.assertEqual(lease.sample(None)['status'], 'stopped')
+
+    def test_configuration_bounds(self):
+        for value in (0, -.1, float('nan'), float('inf'), .6, True):
+            with self.assertRaises(ValueError):
+                ModelProposalLease(ttl_s=value)
+
+
+class StreamTests(unittest.TestCase):
+    @staticmethod
+    def receiver(records):
+        class Fake:
+            def record(self):
+                return next(items)
+        items = iter(records)
+        return Fake()
+
+    def test_sampled_images_then_result_only_preserve_model_outputs(self):
+        raw = bytes(324 * 244)
+        staged = bytes(128 * 128)
+        it = results(self.receiver([record(1, 1, raw), record(1, 2, staged), record(1), record(2)]))
+        first, second = next(it), next(it)
+        self.assertTrue(first['preprocessing_exact'])
+        self.assertIsNone(second['preprocessing_exact'])
+        self.assertEqual(first['tensor'], tensor())
+
+    def test_mismatched_preprocessing_and_duplicate_tensor_rejected(self):
+        it = results(self.receiver([record(1, 1, bytes(324*244)),
+                                    record(1, 2, bytes([1])*(128*128)), record(1)]))
+        with self.assertRaisesRegex(ValueError, 'preprocessing'):
+            next(it)
+        it = results(self.receiver([record(2), record(1)]))
+        next(it)
+        with self.assertRaisesRegex(ValueError, 'restarted'):
+            next(it)
+
+    def test_sampled_pair_must_be_complete_and_match_frame(self):
+        for items in ([record(1, 1, bytes(324*244)), record(1)],
+                      [record(1, 1, bytes(324*244)), record(2, 2, bytes(128*128)), record(2)]):
+            with self.assertRaises(ValueError):
+                next(results(self.receiver(items)))
+
+    def test_latest_mailbox_discards_pending_intent(self):
+        mailbox = queue.Queue(maxsize=1)
+        self.assertEqual(replace_latest(mailbox, 1), 0)
+        self.assertEqual(replace_latest(mailbox, 2), 1)
+        self.assertEqual(mailbox.get_nowait(), 2)
+
+    def test_default_cli_never_opens_hardware_prompts_or_creates_output(self):
+        with tempfile.TemporaryDirectory() as temp:
+            output = Path(temp) / 'must-not-exist'
+            with patch('builtins.input', side_effect=AssertionError('prompt')), \
+                 patch('socket.create_connection', side_effect=AssertionError('network')), \
+                 patch('subprocess.check_output', side_effect=AssertionError('route')), \
+                 contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(main(['--output', str(output)]), 0)
+            self.assertFalse(output.exists())
+
+    def test_fragmented_wire_and_silent_stream_expire_without_extra_results(self):
+        data = struct.pack('<14i', *tensor())
+        header = HEADER.pack(MAGIC, 1, 3, len(data), fnv1a32(data), 1000, 2000, 600000)
+        def packet(payload):
+            return struct.pack('<HBB', len(payload)+2, 35, 5) + payload
+        class FakeSocket:
+            def __init__(self):
+                self.data = bytearray(packet(header)+packet(data))
+                self.closed = threading.Event()
+            def recv(self, count):
+                if self.closed.is_set():
+                    raise OSError('closed')
+                if self.data:
+                    count = min(count, 7)
+                    result = bytes(self.data[:count]); del self.data[:count]
+                    return result
+                self.closed.wait(.002)
+                raise socket.timeout()
+            def shutdown(self, how):
+                self.closed.set()
+            def close(self):
+                self.closed.set()
+        with tempfile.TemporaryDirectory() as temp, contextlib.redirect_stdout(io.StringIO()):
+            summary = monitor(FakeSocket(), temp, seconds=.22, ttl_s=.07)
+            rows = [json.loads(line) for line in (Path(temp)/'proposals.jsonl').read_text().splitlines()]
+        self.assertEqual(summary['status'], 'completed_pending_review')
+        self.assertEqual(summary['result_count'], 1)
+        self.assertGreater(summary['expired_rows'], 0)
+        self.assertTrue(any(row['forward_m_s'] == .06 for row in rows))
+        self.assertTrue(all(row['forward_m_s'] == 0 for row in rows if row['status'] == 'expired'))
+        self.assertEqual(summary['final_proposal']['status'], 'stopped')
+        self.assertEqual(summary['motor_commands_sent'], 0)
+
+    def test_transport_failure_discards_pending_proposal(self):
+        class ClosedSocket:
+            def recv(self, count): return b''
+            def shutdown(self, how): pass
+            def close(self): pass
+        with tempfile.TemporaryDirectory() as temp, contextlib.redirect_stdout(io.StringIO()):
+            summary = monitor(ClosedSocket(), temp, seconds=.2)
+        self.assertEqual(summary['status'], 'failed')
+        self.assertIn('EOFError', summary['error'])
+        self.assertEqual(summary['final_proposal']['forward_m_s'], 0)
+
+    def test_restart_cannot_overwrite_saved_image(self):
+        class FakeSocket:
+            def shutdown(self, how): pass
+            def close(self): pass
+        class FakeReceiver:
+            def __init__(self, sock, deadline, audit):
+                self.audit = audit
+                self.items = iter([record(1, 1, bytes(324*244)),
+                                   record(1, 2, bytes(128*128)), record(1),
+                                   record(1, 1, bytes([255])*(324*244))])
+            def record(self):
+                item = next(self.items)
+                item['host_record_received_s'] = time.monotonic()
+                self.audit(item)
+                return item
+        with tempfile.TemporaryDirectory() as temp, \
+             patch('tools.monitor_aideck_follow.Receiver', FakeReceiver), \
+             contextlib.redirect_stdout(io.StringIO()):
+            summary = monitor(FakeSocket(), temp, seconds=.2, save_images=True)
+            from PIL import Image
+            with Image.open(Path(temp)/'0000000001.raw.png') as image:
+                self.assertEqual(image.getpixel((0, 0)), 0)
+        self.assertEqual(summary['status'], 'failed')
+        self.assertIn('FileExistsError', summary['error'])
+
+
+class FirmwareConfigTests(unittest.TestCase):
+    def test_compiled_camera_loop_preserves_default_and_allows_beyond_120(self):
+        include = Path(__file__).resolve().parents[1]/'hardware/plain_follow_aideck'
+        with tempfile.TemporaryDirectory() as temp:
+            temp = Path(temp)
+            source = temp/'check.c'
+            source.write_text('#include "camera_runtime.h"\n'
+                              'int more(uint32_t n){return pf_camera_has_next(n);}\n'
+                              'int images(uint32_t n){return pf_camera_send_images(n);}\n')
+            for limit, every in ((120, 1), (0, 10), (0, 0)):
+                library = temp/f'{limit}-{every}.so'
+                subprocess.run(['cc', '-shared', '-fPIC', '-O2', '-I', str(include),
+                                f'-DPF_CAMERA_MAX_FRAMES={limit}u', f'-DPF_CAMERA_IMAGE_EVERY={every}u',
+                                str(source), '-o', str(library)], check=True)
+                compiled = ctypes.CDLL(str(library))
+                compiled.more.argtypes = compiled.images.argtypes = [ctypes.c_uint32]
+                self.assertTrue(compiled.more(119))
+                self.assertEqual(bool(compiled.more(120)), limit == 0)
+                self.assertEqual(bool(compiled.more(1000)), limit == 0)
+                self.assertFalse(compiled.more(0xffffffff))
+                for frame in (1, 2, 11, 121, 122):
+                    self.assertEqual(bool(compiled.images(frame)), every != 0 and (frame-1) % every == 0)
+
+    def test_build_metadata_distinguishes_diagnostic_and_continuous(self):
+        self.assertEqual(camera_layout(120, 1)['max_frames_per_boot'], 120)
+        self.assertTrue(camera_layout(0, 10)['continuous'])
+        for bad in (-1, 2**32-1, True):
+            with self.assertRaises(ValueError):
+                camera_layout(bad, 1)
+
+
+if __name__ == '__main__':
+    unittest.main()
