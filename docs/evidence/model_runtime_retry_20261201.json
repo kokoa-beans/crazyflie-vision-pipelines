@@ -1,0 +1,67 @@
+{
+  "run": "model-runtime-20261201-200251",
+  "captured_by_user": true,
+  "duration_s": 30.00064408700564,
+  "stream_review": "sustained for the recorded interval",
+  "wifi_power_save_at_start": "off",
+  "complete_predictions": 24,
+  "first_frame_id": 1,
+  "last_frame_id": 24,
+  "first_to_last_result_hz": 0.8101901913958923,
+  "whole_run_result_hz": 0.7999828247152622,
+  "result_interval_s": {
+    "median": 1.2343671839917079,
+    "max": 1.2499675180006307,
+    "interval_count": 23
+  },
+  "final_result_age_s": 0.4522624999808613,
+  "next_frame_raw_transfer_at_stop": {
+    "frame_id": 25,
+    "kind": 1,
+    "expected_bytes": 79056,
+    "received_bytes": 76800,
+    "complete": false
+  },
+  "mean_stage_ms": {
+    "capture_us": 73.503375,
+    "preprocess_us": 101.37583333333333,
+    "inference_us": 612.8545833333334
+  },
+  "matched_preprocessing_pairs": 24,
+  "record_checksums_verified": 72,
+  "proposal_replay_rows_matched": 595,
+  "proposal_row_counts": {
+    "awaiting_model": 23,
+    "model_proposal": 167,
+    "expired": 405
+  },
+  "nonzero_proposal_rows": 14,
+  "model_actions": {
+    "target_absent": 22,
+    "turn": 2
+  },
+  "model_visible_outputs": 2,
+  "motion_commands_sent": 0,
+  "visual_review": "The dim, backlit sequence includes multiple full-body views in the actual square model input. For example, frames 4 and 11 show the person and were labeled target absent. Some other views are close-cropped or near the image edge.",
+  "float_replay": {
+    "checkpoint_sha256": "c523048c2703c731573388a7d594d453f238437e2825e956bd92258c8704987b",
+    "inputs": "same 24 recorded staged grayscale input images, converted to float32 and divided by 255",
+    "visibility_rule": "logit > 0",
+    "visible_outputs": 4,
+    "sign_agreement": 20,
+    "float_only_visible": 3,
+    "board_only_visible": 1
+  },
+  "limits": [
+    "Single short retry with power saving off and different framing. This does not isolate the earlier stall cause or establish multi-boot reliability.",
+    "Visibility counts are model outputs rather than a labeled accuracy metric. Float replay compares the trained checkpoint with the deployed output on these inputs only.",
+    "Host timing does not establish camera exposure age. No estimator fusion or flight was exercised."
+  ],
+  "source_sha256": {
+    "summary.json": "112fb3aab5be39c8f40f163f951c8c0fa19b40c488bf05313b0e699974028a3a",
+    "results.jsonl": "05b96b9f475924aac779e00fa7bd969531672aa1f942bdbf08f742459f2b5fcb",
+    "records.jsonl": "2b001ce1c365b27a338eedc32060110dc24a6774247faa553d97d084f641651f",
+    "proposals.jsonl": "b311f89f1808d178551428a56aa0e416835208a5aab5d4a44730d10bd7a7cd6f",
+    "wifi_power_save.json": "99c1f1bbb3a3034f402ef877eebb52f02cc458a491ce5bba30811d7a0cba4c11"
+  }
+}

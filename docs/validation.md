@@ -1,5 +1,9 @@
 # Validation snapshot — 2026-11-13
 
+## Follower streaming retry and visibility review — 2026-12-01
+
+With Wi-Fi power saving recorded off at startup, the user received 24 complete predictions in 30 seconds. The median result interval was 1.23 s and the maximum was 1.25 s across 23 intervals. All 24 raw/input pairs, 72 record checksums and 595 replayed proposal rows matched. The deployed model produced 22 target-absent results and two turn proposals. The floating-point checkpoint marked four of the same 24 staged inputs visible. Both versions missed the person in several full-body views in the dim, backlit sequence. The next capture compares recognition under brighter front lighting. [Aggregate retry evidence](evidence/model_runtime_retry_20261201.json).
+
 ## Follower runtime physical review and host liveness fix — 2026-12-01
 
 Two user-run 60 s captures received seven and two complete predictions; results stopped after 8.74 s and 2.36 s. The trailing silent intervals were 51.26 s and 57.64 s. All nine raw/input pairs matched the reference preprocessing; all 27 record FNV checks passed. Both 1,191-row proposal logs replayed exactly, with all proposals zero and all nine visibility outputs negative. This verifies logged proposal expiry and data consistency, not physical following, recognition accuracy or current flight readiness. A person is visible but partly table-obscured in the newer second frame; the older last frame mainly shows the ceiling.

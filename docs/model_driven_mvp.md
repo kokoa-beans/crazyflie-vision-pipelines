@@ -23,25 +23,27 @@ The default 0.35 s proposal lease uses **host result receipt**, not exposure tim
 
 **Review update:** the two first 60 s captures received only 7/2 predictions, then went silent for 51.3/57.6 s. They failed sustained-stream review despite the old timer-completion labels. All nine predictions were target absent; framing/lighting and the very small sample prevent a detection-accuracy conclusion. The newer run stayed powered and Wi-Fi-connected per operator confirmation. The host's Wi-Fi power saving was ON at later inspection. This is a hypothesis for the stalls, not a proven cause. [Aggregate review](evidence/model_runtime_stalls_20261201.json).
 
+The subsequent 30 s retry started with power saving verified off. It received all 24 consecutive predictions through frame 24, with frame 25 in progress at the scheduled stop. Visibility was positive on two frames and led to two turn proposals. The other 22 outputs were target absent despite clear person presence in several model inputs. The original floating-point checkpoint marked four of the same 24 inputs visible. Recognition in brighter conditions is the next bench check, and repeat streaming reliability remains open. [Retry evidence](evidence/model_runtime_retry_20261201.json).
+
 The host now fails after `--no-result-timeout 5` seconds without a result and captures the receiver's partial-read/record state. It reads the Wi-Fi power-saving state into `wifi_power_save.json`; this is evidence only and never changes network settings. On terminal failure the summary retains a stopped final proposal. It does not operate a physical kill switch. Raw source files from both original captures were preserved.
 
 This first capture can use the currently installed historical model camera image; no reflash is required merely to try it. The phone-position stream need not be running for this isolated follower check. Keep iPhone USB tethering available for internet while laptop Wi-Fi is connected to the deck's existing AP. Do not run a second AI Deck TCP client or cfclient.
 
-For the next short retry, disable laptop Wi-Fi power saving after connecting to the deck AP. Administrator permission is required; the agent's normal write was denied and noninteractive sudo had no password. From a user terminal:
+Keep laptop Wi-Fi power saving off after connecting to the deck AP. If it has been restored, disable it from a user terminal:
 
 ```bash
 sudo iw dev wlp0s20f3 set power_save off
 iw dev wlp0s20f3 get power_save
 ```
 
-Readback must say `Power save: off`. A later reconnection may restore power saving; check again after reconnecting. If the capture runner's power/connect prompts require a reconnection, run these two commands in another terminal before typing `ready`. Leave propulsion disabled. Place the drone securely with its camera facing the person, clear of the table edge, avoiding bright overhead lights in the image. Begin far enough back to fit the body into view. Repeat the command below with `--seconds 30 --no-result-timeout 5` for the first retry. A result gap now ends the test early with `failed`, preserving diagnostics; increasing the timeout is not a stall fix.
+Check for `Power save: off` after reconnecting and before typing `ready`. Leave propulsion disabled. Set the camera up in daylight or a well-lit room, with light on the front of the person and a full-body view near the center. Leave the view empty for about five seconds, hold still in the center for about ten seconds, then take a small step toward or away from the camera, hold again, and leave the frame at the end. These holds make the visible and empty periods easier to identify in the saved frames.
 
 From the repository's `aideck-person-following/` directory:
 
 ```bash
 /usr/bin/python3 -B tools/monitor_aideck_follow.py \
   --receive-only --motor-safety mixed-two-two \
-  --seconds 60 --save-images \
+  --seconds 30 --save-images \
   --output "data/model-runtime-$(date +%Y%m%d-%H%M%S)"
 ```
 
