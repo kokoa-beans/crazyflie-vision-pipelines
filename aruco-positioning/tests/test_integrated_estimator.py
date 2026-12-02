@@ -12,6 +12,7 @@ from webcam_bench.bench_alignment import fit_diagnostic_frame, stable_center
 from webcam_bench.extpos_bridge import ExtposBridge
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]/'tools'))
 import integrated_estimator_bench as bench
+from follower_bench import gate_proposal
 
 
 POINTS = dict(origin=[1, 2, 3], up=[1, 1.8, 3], forward=[1, 2, 3.2], left=[.8, 2, 3])
@@ -63,7 +64,7 @@ class AlignmentTests(unittest.TestCase):
 
 class SessionTests(unittest.TestCase):
     def test_plan_only_and_default_open_no_hardware_or_subprocess(self):
-        for flags in ([], ['--plan-only', '--bench-radio']):
+        for flags in ([], ['--plan-only', '--bench-radio'], ['--plan-only', '--bench-radio', '--with-follower']):
             with tempfile.TemporaryDirectory() as tmp:
                 output = Path(tmp)/'run'
                 with patch.object(sys, 'argv', ['bench', '--output', str(output)]+flags), \
@@ -77,6 +78,9 @@ class SessionTests(unittest.TestCase):
                 self.assertEqual(report['positions_sent'], 0)
                 self.assertTrue(report['automatic_stages'])
                 self.assertEqual(report['start_delay_seconds'], 10)
+                if '--with-follower' in flags:
+                    self.assertEqual(report['planned_stages'][-1], 'combined_follower')
+                    self.assertEqual(report['motor_commands_sent'], 0)
 
     def test_live_missing_arrangement_or_uri_fails_before_hardware(self):
         with patch.object(sys, 'argv', ['bench', '--bench-radio']), contextlib.redirect_stderr(io.StringIO()):
@@ -148,6 +152,32 @@ class SessionTests(unittest.TestCase):
             bench.feed_phase(camera, ExtposBridge(config), sink, {}, Mock(side_effect=RuntimeError('link lost')),
                              'test', 1, io.StringIO())
         sink.assert_not_called(); camera.next.assert_not_called()
+
+    def test_combined_phase_suppresses_command_on_marker_rejection_and_both_timeouts(self):
+        config = fit_diagnostic_frame(**POINTS); config['alignment_confirmed'] = True
+        camera = Mock()
+        camera.next.side_effect = [frame(.02), frame(.1, 2, False), frame(.18, 3), None, frame(.42, 4)]
+        sink, events, commands = Mock(), io.StringIO(), io.StringIO()
+        follower = Mock()
+        model = dict(status='model_proposal', reason='approach', forward_m_s=.06, yaw_deg_s=0., motor_commands_sent=0)
+        samples = iter(zip([.03, .11, .19, .40, .43], ['model_proposal']*4+['expired']))
+        def sample(position):
+            now, status = next(samples)
+            return gate_proposal(dict(model, status=status), position, now)
+        follower.sample.side_effect = sample
+        ticks = [0, .025, .03, .105, .11, .185, .19, .395, .40, .425, .43, .55]
+        with patch.object(bench.time, 'monotonic', side_effect=ticks), patch.object(bench.time, 'sleep'), \
+                patch('select.select', return_value=([], [], [])), contextlib.redirect_stdout(io.StringIO()):
+            counts = bench.feed_phase(camera, ExtposBridge(config), sink, {}, Mock(), 'combined_follower',
+                                      .5, events, follower=follower, proposal_log=commands)
+        rows = [json.loads(line) for line in commands.getvalue().splitlines()]
+        self.assertEqual([r['forward_m_s'] for r in rows], [.06, 0., .06, 0., 0.])
+        self.assertEqual([r['position_status'] for r in rows],
+                         ['position_current', 'XYZ_rejected', 'position_current', 'position_expired', 'position_current'])
+        self.assertEqual(counts['positions_sent'], 3)
+        self.assertEqual(counts['both_current_rows'], 2)
+        self.assertEqual(counts['nonzero_proposal_rows'], 2)
+        self.assertTrue(all(r['motor_commands_sent'] == 0 for r in rows))
 
     def test_cover_test_prints_timed_show_cover_uncover_instructions(self):
         config = fit_diagnostic_frame(**POINTS); config['alignment_confirmed'] = True
@@ -293,13 +323,13 @@ class SessionTests(unittest.TestCase):
         modules = {'cflib': cflib, 'cflib.crtp': crtp, 'cflib.crazyflie': crazy,
                    'cflib.crazyflie.syncCrazyflie': sync, 'cflib.crazyflie.log': log}
         report = dict(parameter_writes=[], estimator_samples=0, phases=[], positions_sent=0, operator_notes={})
-        def feed(camera, bridge, send, *args, counts, guide=None):
+        def feed(camera, bridge, send, *args, counts, guide=None, follower=None, proposal_log=None):
             send(0, 0, 0); counts['positions_sent'] += 1
             if feed_interrupt:
                 raise KeyboardInterrupt
             return counts
         args = SimpleNamespace(motor_safety='mixed-two-two', configure_ekf=False, host='test', uri='radio://test', phase_seconds=30,
-                               manual_stages=not automatic, stage_delay=10, no_cue_window=False)
+                               manual_stages=not automatic, stage_delay=10, no_cue_window=False, with_follower=False)
         answers = ['disabled', confirm, 'notes at end'] if automatic else ['disabled', confirm, '', '', '']
         with patch.dict(sys.modules, modules), patch.object(bench, 'ready') as ready, \
                 patch.object(bench, 'StageGuide') as guides, \

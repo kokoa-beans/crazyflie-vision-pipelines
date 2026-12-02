@@ -4,6 +4,8 @@ The first flight target is a short close-range hover inside a camera-visible reg
 
 ## Current step: combined estimator integration
 
+Add `--with-follower` to the command below for the current [combined MVP bench](../../docs/model_driven_mvp.md#next-physical-checkpoint-combined-follower-and-aruco-bench). It keeps the alignment stages and runs one simultaneous model and position phase with visual cues. Model proposals go to the log while diagnostic external positions go to the estimator. The original three phases remain available when the flag is omitted.
+
 The user chose to proceed into the onboard estimator, incorporating mounting/movement checks into the same session rather than requiring another standalone camera test. `tools/integrated_estimator_bench.py` is software/mocked-tested; the user-run physical session is pending. The operator reports an upright marker facing the phone, two motors electrically disconnected, and the OTHER two propellers removed. This is not an all-propellers-removed configuration. The combined runner explicitly supports this **mixed-two-two** arrangement, with fresh operator confirmation that every motor retaining a propeller is disconnected. The older `external_position_bench.py --props-off` still means all four propellers removed.
 
 With drone power disconnected, check the declared arrangement, secure the upright paper and keep other copies of ID 1 out of view. Close cfclient and all flight/control clients. Keep the phone fixed at the existing rear-main 1x settings, USB tether on and DroidCam foreground. Use the close camera-visible area. This is a hand-carried estimator bench, not flight.

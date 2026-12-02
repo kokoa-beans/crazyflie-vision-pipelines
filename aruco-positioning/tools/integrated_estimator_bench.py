@@ -5,6 +5,7 @@ propulsion-disabled arrangement and interactive confirmations. Camera runs in
 system Python; this runner uses the existing cflib host Python environment.
 """
 import argparse
+from contextlib import ExitStack
 from datetime import datetime, timezone
 import hashlib
 import json
@@ -18,6 +19,7 @@ import time
 
 from distance_test import ROOT, CALIBRATION, CALIBRATION_HASH, command
 from external_position_bench import tail_new_rows
+from follower_bench import BenchFollower, PositionFeed
 from webcam_bench.bench_alignment import (fit_diagnostic_frame, stable_center, norm, subtract,
                                          diagnostic_axes, DirectionAlignmentError)
 from webcam_bench.bench_cues import StageGuide
@@ -303,7 +305,8 @@ PHASE_CUES = {
 }
 
 
-def feed_phase(camera, bridge, send, state, check_radio, label, seconds, events, counts=None, guide=None):
+def feed_phase(camera, bridge, send, state, check_radio, label, seconds, events,
+               counts=None, guide=None, follower=None, proposal_log=None):
     import select
     if counts is None:
         counts = dict(positions_sent=0, blocked=0, idle_polls=0)
@@ -311,6 +314,17 @@ def feed_phase(camera, bridge, send, state, check_radio, label, seconds, events,
     end, next_status = time.monotonic()+seconds, 0
     last_sent, last_target = None, None
     cue_shown = None
+    position = PositionFeed(bridge.max_host_age_ms/1000) if follower else None
+    cues = PHASE_CUES.get(label, [])
+    if follower:
+        counts.update(proposal_rows=0, both_current_rows=0, nonzero_proposal_rows=0,
+                      model_status_counts={}, position_status_counts={})
+        cues = [
+            (0, 'ENTER the AI Deck view. Stay centered with the drone still at START.'),
+            (seconds*.33, 'COVER only the ArUco marker. Keep the drone and phone still.'),
+            (seconds*.57, 'UNCOVER the marker and return to the AI Deck view.'),
+            (seconds*.80, 'STEP OUT of the AI Deck view. Leave the marker visible to the phone.'),
+        ]
     while time.monotonic() < end:
         check_radio()
         readable, _, _ = select.select([sys.stdin], [], [], 0)
@@ -319,7 +333,7 @@ def feed_phase(camera, bridge, send, state, check_radio, label, seconds, events,
         row = camera.next()
         now = time.monotonic()
         elapsed = seconds-(end-now)
-        due = [cue for cue in PHASE_CUES.get(label, []) if cue[0] <= elapsed]
+        due = [cue for cue in cues if cue[0] <= elapsed]
         if due and due[-1][0] != cue_shown:
             cue_shown = due[-1][0]
             print(f'\nACTION [{label} t={elapsed:.1f}s]: {due[-1][1]}', flush=True)
@@ -328,17 +342,19 @@ def feed_phase(camera, bridge, send, state, check_radio, label, seconds, events,
                           'COVER MARKER' if 'COVER' in due[-1][1] else
                           'MOVE UP AND BACK' if 'UP and BACK' in due[-1][1] else
                           'MOVE FORWARD AND BACK' if 'FORWARD and BACK' in due[-1][1] else
-                          'MOVE LEFT AND BACK' if 'LEFT and BACK' in due[-1][1] else 'HOLD STILL')
+                          'MOVE LEFT AND BACK' if 'LEFT and BACK' in due[-1][1] else
+                          'STEP OUT' if 'STEP OUT' in due[-1][1] else
+                          'ENTER VIEW' if 'ENTER' in due[-1][1] else 'HOLD STILL')
                 guide.show(action, due[-1][1], stage=label,
                            color='purple' if action == 'COVER MARKER' else 'green',
                            feed='DIAGNOSTIC FEED - accepted fresh positions only')
         if row is None:
             counts['idle_polls'] += 1
-            time.sleep(.02)
         else:
             result = bridge.update(row, now)
             # No stale sample is resent, extrapolated or held through a rejection.
-            if deliver_diagnostic(result, send):
+            sent = deliver_diagnostic(result, send)
+            if sent:
                 counts['positions_sent'] += 1
                 last_sent = now
                 last_target = result['world_marker_m']
@@ -347,14 +363,34 @@ def feed_phase(camera, bridge, send, state, check_radio, label, seconds, events,
             events.write(json.dumps(dict(phase=label, host_checked_s=now,
                                          capture_index=row.get('capture_index'), **result), allow_nan=False)+'\n')
             events.flush()
+            if position is not None:
+                position.observe(row, result, sent)
+        if follower:
+            proposal = follower.sample(position)
+            proposal_log.write(json.dumps(dict(phase=label, **proposal), allow_nan=False)+'\n')
+            proposal_log.flush()
+            counts['proposal_rows'] += 1
+            counts['both_current_rows'] += proposal['both_current']
+            counts['nonzero_proposal_rows'] += bool(proposal['forward_m_s'] or proposal['yaw_deg_s'])
+            for field, value in (('model_status_counts', proposal['status']),
+                                 ('position_status_counts', proposal['position_status'])):
+                counts[field][value] = counts[field].get(value, 0)+1
+            if proposal['status'] == 'stopped':
+                raise RuntimeError(f"AI Deck proposal stream stopped: {proposal['reason']}")
         if now >= next_status:
             sending = last_sent is not None and now-last_sent <= .25
             print(f"{label} t={seconds-(end-now):.1f}s: sent={counts['positions_sent']} blocked={counts['blocked']} "
                   f"feed={'recent packet' if sending else 'NO CURRENT FEED'} "
                   f"aruco={last_target if sending else None} estimate={state.get('latest')}", flush=True)
             next_status = now+1
+            status = f"t={elapsed:.0f}s - {'RECENT PACKET' if sending else 'NO CURRENT FEED'} - sent {counts['positions_sent']}"
+            if follower:
+                status += f" - model {proposal['status']} - overlap {counts['both_current_rows']}"
+                print(f"Model {proposal['status']}: {proposal['reason']}. Both current rows: {counts['both_current_rows']}.", flush=True)
             if guide:
-                guide.show(**dict(guide.current, feed=f"t={elapsed:.0f}s - {'RECENT PACKET' if sending else 'NO CURRENT FEED'} - sent {counts['positions_sent']}"))
+                guide.show(**dict(guide.current, feed=status))
+        if row is None:
+            time.sleep(.02)
     return counts
 
 
@@ -381,6 +417,8 @@ def run_hardware_session(args, output, report, guide):
     print('Fixed phone, rear main 1x, USB tether on, DroidCam foreground; upright 80 mm ID 1 facing phone.')
     print('Choose room FORWARD as the drone nose direction. Keep drone level at a close START position.')
     print('You may now power the propulsion-disabled drone at START. Connect Crazyradio; keep cfclient closed.')
+    if args.with_follower:
+        print('Connect laptop Wi-Fi to the AI Deck AP with power saving off. Keep the phone on USB and close any other AI Deck stream client.')
     print('Nothing moves the drone automatically: all movement is by your hand.')
     print('For alignment, wait for MOVE NOW after each countdown, then STOP and HOLD until ACCEPTED.')
     print('For estimator tests, follow the terminal ACTION cues, not the camera preview clock.')
@@ -486,16 +524,19 @@ def run_hardware_session(args, output, report, guide):
                     (output/'diagnostic_transform.json').write_text(json.dumps(profile, indent=2)+'\n')
                     bridge = ExtposBridge(profile)
                     with (output/'events.jsonl').open('x') as events:
-                        for label, instruction in [
+                        phases = [
                             ('stationary', 'Return to START, level at original heading. Hold still.'),
                             ('hand_movement', 'Move slowly UP/back, FORWARD/back, LEFT/back near START. Keep level and heading fixed.'),
                             ('cover_recovery', 'Hold at START. Show marker first 5 seconds, cover around seconds 5-12, then uncover and hold still.'),
-                        ]:
+                        ]
+                        if args.with_follower:
+                            phases = [('combined_follower', 'Set the level drone down securely at START. Follow cues for entering view, covering only the marker, uncovering, and stepping out.')]
+                        for label, instruction in phases:
                             print('\n'+instruction+' Feed is OFF while waiting.', flush=True)
                             report['current_stage'] = 'test_'+label
                             ready('Estimator test '+label, guide, 'Return to START during countdown. '+instruction)
                             check_radio()
-                            if label == 'stationary':
+                            if label in ('stationary', 'combined_follower'):
                                 print('Keep holding START: preparing the estimator before the timed test.', flush=True)
                                 reset_estimator(cf, args.configure_ekf, report['parameter_writes'])
                                 check_radio()
@@ -504,8 +545,17 @@ def run_hardware_session(args, output, report, guide):
                                           positions_sent=0, blocked=0, idle_polls=0)
                             report['phases'].append(result)
                             try:
-                                feed_phase(camera, bridge, cf.extpos.send_extpos, state, check_radio,
-                                           label, args.phase_seconds, events, counts=result, guide=guide)
+                                with ExitStack() as stack:
+                                    follower = proposal_log = None
+                                    if args.with_follower:
+                                        follower = stack.enter_context(BenchFollower(
+                                            output/'follower', args.follower_host, args.follower_interface, args.phase_seconds))
+                                        proposal_log = stack.enter_context((output/'combined_proposals.jsonl').open('x'))
+                                    feed_phase(camera, bridge, cf.extpos.send_extpos, state, check_radio,
+                                               label, args.phase_seconds, events, counts=result, guide=guide,
+                                               follower=follower, proposal_log=proposal_log)
+                                    if follower and not result['both_current_rows']:
+                                        raise RuntimeError('No overlap between current model proposals and current position feed.')
                                 result['status'] = 'completed'
                             finally:
                                 result['host_finished_s'] = time.monotonic()
@@ -537,6 +587,9 @@ def main():
     parser.add_argument('--plan-only', action='store_true')
     parser.add_argument('--motor-safety', choices=['props-removed', 'mixed-two-two'])
     parser.add_argument('--configure-ekf', action='store_true')
+    parser.add_argument('--with-follower', action='store_true', help='single combined feed and logged AI Deck proposal phase')
+    parser.add_argument('--follower-host', default='192.168.4.1')
+    parser.add_argument('--follower-interface', default='wlp0s20f3')
     parser.add_argument('--phase-seconds', type=float, default=30)
     parser.add_argument('--stage-delay', type=int, default=10, help='seconds before each stage, default 10')
     parser.add_argument('--manual-stages', action='store_true', help='restore ready prompts before every stage')
@@ -554,14 +607,15 @@ def main():
     if hashlib.sha256(CALIBRATION.read_bytes()).hexdigest() != CALIBRATION_HASH:
         parser.error('Reviewed calibration hash differs.')
     output = safe_new_directory(args.output or ROOT/'data'/('iphone-estimator-integration-'+datetime.now().strftime('%Y%m%d-%H%M%S-%f')))
+    test_stages = ['combined_follower'] if args.with_follower else ['stationary', 'hand_movement', 'cover_recovery']
     report = dict(schema_version='integrated-estimator-bench.v1', status='planned',
                   created_utc=datetime.now(timezone.utc).isoformat(), uri=args.uri,
                   mode='live_user_run' if live else 'plan_only', motor_safety=args.motor_safety,
                   configure_ekf=args.configure_ekf, parameter_writes=[], phases=[], positions_sent=0,
                   estimator_samples=0, operator_notes={}, phase_seconds=args.phase_seconds,
                   planned_stages=['radio_log_only', 'camera_start', 'align_origin', 'align_up',
-                                  'align_forward', 'align_left', 'confirm_alignment',
-                                  'stationary', 'hand_movement', 'cover_recovery'],
+                                  'align_forward', 'align_left', 'confirm_alignment', *test_stages],
+                  with_follower=args.with_follower, motor_commands_sent=0,
                   start_delay_seconds=args.stage_delay, automatic_stages=not args.manual_stages,
                   visual_cue_window=not args.no_cue_window,
                   calibration_sha256=CALIBRATION_HASH, valid_for_control=False, flight_ready=False,

@@ -212,6 +212,29 @@ def monitor(sock, output, *, seconds, ttl_s=.35, save_images=False, no_result_ti
     return summary
 
 
+def connect_deck(host, interface, output):
+    """Open the deck's direct Wi-Fi TCP stream for a user-run receive bench."""
+    route = json.loads(subprocess.check_output(['ip', '-j', '-4', 'route', 'get', host],
+                                                 text=True, timeout=3))[0]
+    if route.get('dev') != interface or route.get('gateway') or not route.get('prefsrc'):
+        raise RuntimeError('AI Deck must be directly reachable on selected Wi-Fi interface')
+    (output / 'route.json').write_text(json.dumps(route, indent=2) + '\n')
+    try:
+        info = subprocess.run(['iw', 'dev', interface, 'get', 'power_save'],
+                              text=True, capture_output=True, timeout=3)
+        wifi_state = dict(returncode=info.returncode, stdout=info.stdout.strip(), stderr=info.stderr.strip())
+    except (OSError, subprocess.TimeoutExpired) as error:
+        wifi_state = dict(error=f'{type(error).__name__}: {error}')
+    (output / 'wifi_power_save.json').write_text(json.dumps(wifi_state, indent=2) + '\n')
+    sock = socket.create_connection((host, 5000), timeout=8, source_address=(route['prefsrc'], 0))
+    try:
+        sock.settimeout(.1)
+    except BaseException:
+        sock.close()
+        raise
+    return sock
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     mode = parser.add_mutually_exclusive_group()
@@ -255,27 +278,9 @@ def main(argv=None):
     if input('Type ready once connected (this will receive camera data): ').strip() != 'ready':
         return 1
     args.output.mkdir(parents=True)
-    sock = None
     try:
-        route = json.loads(subprocess.check_output(
-            ['ip', '-j', '-4', 'route', 'get', args.host], text=True))[0]
-        if route.get('dev') != args.interface or route.get('gateway') or not route.get('prefsrc'):
-            raise RuntimeError('AI Deck must be directly reachable on selected Wi-Fi interface')
-        (args.output / 'route.json').write_text(json.dumps(route, indent=2) + '\n')
-        # Read-only host evidence; failure to query is recorded as unknown.
-        try:
-            wifi = subprocess.run(['iw', 'dev', args.interface, 'get', 'power_save'],
-                                  text=True, capture_output=True, timeout=3)
-            wifi_state = dict(returncode=wifi.returncode, stdout=wifi.stdout.strip(), stderr=wifi.stderr.strip())
-        except (OSError, subprocess.TimeoutExpired) as error:
-            wifi_state = dict(error=f'{type(error).__name__}: {error}')
-        (args.output / 'wifi_power_save.json').write_text(json.dumps(wifi_state, indent=2) + '\n')
-        sock = socket.create_connection((args.host, 5000), timeout=8,
-                                        source_address=(route['prefsrc'], 0))
-        sock.settimeout(.1)
+        sock = connect_deck(args.host, args.interface, args.output)
     except Exception as error:
-        if sock is not None:
-            sock.close()
         (args.output / 'summary.json').write_text(json.dumps(dict(
             status='failed', proposed_only=True, motor_commands_sent=0,
             error=f'{type(error).__name__}: {error}'), indent=2) + '\n')

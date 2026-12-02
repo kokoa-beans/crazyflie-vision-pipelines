@@ -19,7 +19,22 @@ For this MVP the laptop may decode/relay GAP8 outputs and provide position assis
 
 The default 0.35 s proposal lease uses **host result receipt**, not exposure time. It is checked on the monitor's 20 Hz sampling loop; it is not a hard real-time motor cutoff. At the historical 0.81 results/s, proposals can expire between every inference. Unknown source buffering is unresolved. All outputs remain `proposed_only:true`, `valid_for_control:false`, `sensor_age_known:false`. The monitor does not send stop packets or any motor commands.
 
-## Next physical checkpoint: existing follower, propulsion disabled
+## Next physical checkpoint: combined follower and ArUco bench
+
+Start with this combined run to exercise both inputs together. With power off, verify propulsion is disabled. Fix the iPhone on USB tethering with DroidCam open and the 80 mm marker on the drone facing it. Plug in Crazyradio. Start the runner and follow the power-up prompt. Connect the laptop’s Wi-Fi to **WiFi streaming example** with power saving off and close other camera stream clients. Use the arrangement matching the actual setup. `mixed-two-two` means unplugging two motors and removing the other two propellers. Use `props-removed` if all four props are removed.
+
+```bash
+cd /home/black-book/Projects/crazyflie-vision-pipelines/aruco-positioning
+/home/black-book/.pyenv/versions/3.10.20/bin/python3 -B tools/integrated_estimator_bench.py \
+  --bench-radio --with-follower --uri radio://0/90/2M/E7E7E7E704 \
+  --motor-safety mixed-two-two --configure-ekf
+```
+
+Follow the [alignment cues](../aruco-positioning/docs/estimator_bench.md). After the alignment confirmation, this mode runs a single 30-second test in place of the three ArUco-only phases. Set the drone down securely at START. Enter the AI Deck camera’s view, cover and uncover only the drone marker on cue, then step fully out of the AI Deck view. A helper can cover the marker while you stay in view. If you are alone, prioritize the cover and recovery cues and report when you were out of view.
+
+The runner sends accepted position updates to the onboard estimator. It logs movement proposals to `combined_proposals.jsonl`, alongside the estimator and raw model logs. A proposal can be nonzero only while its model result is current and a current position sample has been sent. Rejected position rows clear that gate immediately. Both inputs still use host receipt time. No motor commands are sent. Share the printed session folder so we can check estimator response, overlap, dropout suppression and recovery. A passed bench gives us evidence for the hover step. The bounded flight command path and integrated emergency stop still need verification before takeoff.
+
+## Earlier follower-only checkpoint
 
 **Review update:** the two first 60 s captures received only 7/2 predictions, then went silent for 51.3/57.6 s. They failed sustained-stream review despite the old timer-completion labels. All nine predictions were target absent; framing/lighting and the very small sample prevent a detection-accuracy conclusion. The newer run stayed powered and Wi-Fi-connected per operator confirmation. The host's Wi-Fi power saving was ON at later inspection. This is a hypothesis for the stalls, not a proven cause. [Aggregate review](evidence/model_runtime_stalls_20261201.json).
 

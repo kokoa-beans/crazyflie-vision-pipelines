@@ -1,5 +1,9 @@
 # Validation snapshot — 2026-11-13
 
+## Combined model and ArUco bench preparation — 2026-12-01
+
+The optional `--with-follower` bench runs the model stream and estimator feed together after alignment. The model lease and position bridge retain their existing host-age limits. A mocked combined phase verified that camera rejection, camera silence and model expiry each suppress logged motion. A synthetic PFV1 packet passed through the live reader code with a fake socket, then through the proposal and position gates. Plan-only mode opened no hardware. The ArUco suite ran 148 tests with one existing sandbox skip. The follower suite ran 39 tests with one optional export test skipped. The user-run physical combination, estimator response and flight remain to be measured. [Combined bench procedure](model_driven_mvp.md#next-physical-checkpoint-combined-follower-and-aruco-bench).
+
 ## Follower visibility follow-up — 2026-12-01
 
 The second 30 s retry with power saving off delivered 23 consecutive predictions at 0.79 Hz. The maximum result gap was 1.81 s across 22 intervals. The model output 12 target-absent results, six turns, three back-away proposals and two distance holds. Between frames 15 and 16 the centered person moved closer, the size bucket changed from 2 to 3, and the policy changed from hold to back away. The person was visible in several farther inputs marked absent. No approach or empty-scene interval was observed. The floating-point checkpoint marked 11 of the same 23 inputs visible and agreed on 21 visibility decisions. All 24 image pairs, 71 record checksums and 595 logged proposal rows were verified offline. [Aggregate evidence](evidence/model_runtime_visibility_20261201.json).
