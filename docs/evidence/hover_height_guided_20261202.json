@@ -1,0 +1,80 @@
+{
+  "run": "hover-height-20261202-001037",
+  "samples": 1751,
+  "hold_samples": 1000,
+  "median_host_interval_ms": 99.91990649723448,
+  "max_host_interval_ms": 200.52643900271505,
+  "reference_known": false,
+  "motor_commands_sent": 0,
+  "flight_tested": false,
+  "measurements": {
+    "stateEstimate.z": {
+      "holds": {
+        "low": {
+          "samples": 600,
+          "peak_to_peak_m": 0.3856658935546875,
+          "drift_window_s": 10,
+          "first_window_samples": 101,
+          "last_window_samples": 101,
+          "late_minus_early_m": -0.009185791015625,
+          "p95_minus_p05_m": 0.20948181152346024,
+          "median_relative_to_low_m": 0.0
+        },
+        "high": {
+          "samples": 200,
+          "peak_to_peak_m": 0.3234405517578125,
+          "p95_minus_p05_m": 0.2495162963867017,
+          "median_relative_to_low_m": 1.2671737670898438
+        },
+        "return": {
+          "samples": 200,
+          "peak_to_peak_m": 0.2779388427734375,
+          "p95_minus_p05_m": 0.19767150878905682,
+          "median_relative_to_low_m": 0.13105010986328125
+        }
+      },
+      "measured_rise_m": 1.2671737670898438,
+      "rise_error_m": null,
+      "return_offset_m": 0.13105010986328125
+    },
+    "baro.asl": {
+      "holds": {
+        "low": {
+          "samples": 600,
+          "peak_to_peak_m": 0.49212646484375,
+          "drift_window_s": 10,
+          "first_window_samples": 101,
+          "last_window_samples": 101,
+          "late_minus_early_m": 0.0,
+          "p95_minus_p05_m": 0.2679290771484375,
+          "median_relative_to_low_m": 0.0
+        },
+        "high": {
+          "samples": 200,
+          "peak_to_peak_m": 0.4429168701171875,
+          "p95_minus_p05_m": 0.31686553955077557,
+          "median_relative_to_low_m": 1.2576446533203125
+        },
+        "return": {
+          "samples": 200,
+          "peak_to_peak_m": 0.3718109130859375,
+          "p95_minus_p05_m": 0.2616470336913892,
+          "median_relative_to_low_m": 0.1367034912109375
+        }
+      },
+      "measured_rise_m": 1.2576446533203125,
+      "rise_error_m": null,
+      "return_offset_m": 0.1367034912109375
+    }
+  },
+  "interpretation_limits": [
+    "Hold labels follow the script cues. No new report of any handling during the holds was supplied.",
+    "The return offset assumes the drone was placed back on the marked low spot.",
+    "The actual support gap was not measured, so no rise error or scale accuracy is reported.",
+    "No powered hover or under-thrust altitude control was exercised."
+  ],
+  "source_sha256": {
+    "summary.json": "1dca311d6d621ac6e3482d4fe8e0ad8935b9c2b97f1e7ce19b6c00d3c27f32e9",
+    "height.jsonl": "c15e917d1f5345c2e3fad7f1a986087a0b55339c6fbf20241803611d3d04c900"
+  }
+}

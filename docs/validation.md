@@ -2,7 +2,9 @@
 
 ## Stationary height bench
 
-The guided revision combines a 60-second static hold and two 20-second comparison holds. Mock telemetry exercised both automatic countdowns and manual preparation pauses. It verified the drift and return measurements, optional reference handling, and cleanup without motor commands. The longer physical protocol is ready for a user-run capture.
+The guided revision combines a 60-second static hold and two 20-second comparison holds. Mock telemetry exercised both automatic countdowns and manual preparation pauses. It verified the drift and return measurements, optional reference handling, and cleanup without motor commands.
+
+The guided physical run collected 1,751 samples, including 1,000 in the hold windows. In the 60-second LOW window, the onboard height estimate changed by −0.9 cm between the first and last 10-second medians. It still varied by 38.6 cm from minimum to maximum, and its 5th to 95th percentile span was 20.9 cm. The RETURN median was 13.1 cm above the LOW median, compared with a 1.45 m offset in the earlier run. The true rise between the supports remains unknown. These readings show low net drift during this hold and appreciable short-term variation with propulsion off. [Guided run evidence](evidence/hover_height_guided_20261202.json).
 
 The read-only radio bench records the onboard height estimate and barometer on two level supports and back at the starting support. An offline mocked run verified the three sampling windows, reported rise and return offset, and that the logging path issues no commander or supervisor calls.
 
