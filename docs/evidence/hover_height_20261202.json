@@ -1,0 +1,65 @@
+{
+  "run": "hover-height-20261202-000209",
+  "sample_count": 390,
+  "hold_sample_count": 241,
+  "host_interval_median_s": 0.09990495900274254,
+  "host_interval_max_s": 0.20049205899704248,
+  "reference_logged_m": 0.3,
+  "reference_known": false,
+  "reference_note": "Operator later clarified that the actual height difference was unknown. The logged reference is an example value, and no rise accuracy is computed.",
+  "operator_reported_still_holds": true,
+  "relative_estimator_baro_median_difference_m": 0.0014801025390625,
+  "measurements": {
+    "stateEstimate.z": {
+      "holds": {
+        "low": {
+          "samples": 81,
+          "peak_to_peak_m": 0.37176513671875,
+          "median_relative_to_low_m": 0.0
+        },
+        "high": {
+          "samples": 80,
+          "peak_to_peak_m": 0.2486419677734375,
+          "median_relative_to_low_m": 2.1302719116210938
+        },
+        "return": {
+          "samples": 80,
+          "peak_to_peak_m": 0.3107757568359375,
+          "median_relative_to_low_m": 1.4541473388671875
+        }
+      },
+      "measured_rise_m": 2.1302719116210938,
+      "rise_error_m": null,
+      "return_offset_m": 1.4541473388671875
+    },
+    "baro.asl": {
+      "holds": {
+        "low": {
+          "samples": 81,
+          "peak_to_peak_m": 0.524932861328125,
+          "median_relative_to_low_m": 0.0
+        },
+        "high": {
+          "samples": 80,
+          "peak_to_peak_m": 0.344482421875,
+          "median_relative_to_low_m": 2.1215972900390625
+        },
+        "return": {
+          "samples": 80,
+          "peak_to_peak_m": 0.4210357666015625,
+          "median_relative_to_low_m": 1.4326171875
+        }
+      },
+      "measured_rise_m": 2.1215972900390625,
+      "rise_error_m": null,
+      "return_offset_m": 1.4326171875
+    }
+  },
+  "return_comparison_depends_on_same_support": true,
+  "motor_commands_sent": 0,
+  "flight_tested": false,
+  "source_sha256": {
+    "summary.json": "bc4160caafa21e39ad593181528a35afcd729db3495994f970d3111a32eabf43",
+    "height.jsonl": "ae2599d9349af738abc80405409cb230416ab8045248bc4215f4ca0df0060e51"
+  }
+}

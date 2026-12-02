@@ -23,11 +23,11 @@ The default 0.35 s proposal lease uses **host result receipt**, not exposure tim
 
 Use the read-only height bench to see how the onboard altitude estimate behaves on your hardware. It compares the barometer and the estimator during three still holds at a low surface, a higher surface, and the original surface. The result reports the measured rise, the return offset, and the spread during each hold. This measures the height signal with the motors off. Holding a fixed spot in flight also needs a horizontal position or velocity measurement.
 
-With the drone powered off, remove all four propellers. Prepare two stable, level surfaces and measure their vertical distance. In `aideck-person-following`, run the command below, replacing `0.30` with the actual distance in metres. Follow the prompts and move the drone by hand between the two surfaces. Close any other radio client first.
+With the drone powered off, remove all four propellers. Prepare two stable, level surfaces and close other radio clients. Run the command from `aideck-person-following`, then follow the prompts to move the drone by hand between the two surfaces. Add `--rise-m` with the measured vertical distance in metres if you know it. An unknown distance still lets us check reading stability and repeatability on a return to exactly the same surface and spot.
 
 ```bash
 /home/black-book/.pyenv/versions/3.10.20/bin/python3 -B tools/hover_height_bench.py \
-  --bench-radio --props-off --rise-m 0.30 \
+  --bench-radio --props-off \
   --output "data/hover-height-$(date +%Y%m%d-%H%M%S)"
 ```
 

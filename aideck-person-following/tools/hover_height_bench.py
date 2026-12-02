@@ -32,7 +32,7 @@ def summarize(samples, expected_rise_m):
         low, high, back = (phases[name]['median_m'] for name, *_ in PHASES)
         measured_rise_m = high-low
         result[channel] = dict(holds=phases, measured_rise_m=measured_rise_m,
-                               rise_error_m=measured_rise_m-expected_rise_m,
+                               rise_error_m=None if expected_rise_m is None else measured_rise_m-expected_rise_m,
                                return_offset_m=back-low)
     return result
 
@@ -99,18 +99,20 @@ def main(argv=None):
     parser.add_argument('--bench-radio', action='store_true')
     parser.add_argument('--props-off', action='store_true')
     parser.add_argument('--uri', default='radio://0/90/2M/E7E7E7E704')
-    parser.add_argument('--rise-m', type=float, help='measured height difference between two stable supports')
+    parser.add_argument('--rise-m', type=float, help='measured height difference between two stable supports, if known')
     parser.add_argument('--output', type=Path)
     args = parser.parse_args(argv)
     if not args.bench_radio:
         print('Height estimate check with the propellers removed. Prepare two stable, level surfaces.')
         print('The radio bench reads the onboard estimate and barometer at low, high, and low again.')
-        print('Measure the difference in surface height and pass it with --rise-m.')
+        print('Pass the measured difference with --rise-m if you know it.')
         return 0
     if not args.props_off or not args.uri.startswith('radio://') or not sys.stdin.isatty():
         parser.error('radio bench requires --props-off, a radio URI and an interactive terminal')
-    if args.output is None or args.rise_m is None or not math.isfinite(args.rise_m) or args.rise_m <= 0:
-        parser.error('radio bench requires a new --output folder and a finite positive --rise-m')
+    if args.output is None:
+        parser.error('radio bench requires a new --output folder')
+    if args.rise_m is not None and (not math.isfinite(args.rise_m) or args.rise_m <= 0):
+        parser.error('--rise-m must be finite and positive when supplied')
     if args.output.exists():
         parser.error('choose a new output folder')
     print('With power disconnected, remove all four propellers and close other Crazyflie clients.')
@@ -120,7 +122,7 @@ def main(argv=None):
         return 1
     args.output.mkdir(parents=True)
     report = dict(status='started', reference_rise_m=args.rise_m, read_only=True,
-                  motor_commands_sent=0, flight_tested=False)
+                  reference_rise_known=args.rise_m is not None, motor_commands_sent=0, flight_tested=False)
     try:
         import cflib.crtp
         from cflib.crazyflie import Crazyflie
