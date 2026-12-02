@@ -1,0 +1,134 @@
+{
+  "date": "2026-12-01",
+  "type": "offline_review_of_two_user_run_physical_captures",
+  "runs": [
+    {
+      "run": "model-runtime-20261201-194240",
+      "original_status_preserved": "completed_pending_review",
+      "review_health": "failed_sustained_stream",
+      "operator_confirmed_powered_and_wifi_connected_throughout": null,
+      "duration_s": 60.001038470014464,
+      "complete_predictions": 7,
+      "first_frame_id": 1,
+      "last_frame_id": 7,
+      "all_received_frames_below_120": true,
+      "active_first_to_last_result_span_s": 7.509521953994408,
+      "active_span_result_hz": 0.7989856127670717,
+      "whole_run_result_hz": 0.11666464745436451,
+      "last_result_elapsed_s": 8.743689841998275,
+      "trailing_no_result_s": 51.25734862801619,
+      "maximum_observed_no_result_gap_s": 51.25734862801619,
+      "visible_predictions": 0,
+      "action_counts": {
+        "target_absent": 7
+      },
+      "mean_stage_ms": {
+        "capture_us": 73.44257142857144,
+        "preprocess_us": 101.55228571428572,
+        "inference_us": 612.526
+      },
+      "verified_raw_input_pairs": 7,
+      "verified_record_fnv_checks": 21,
+      "proposal_replay_rows_matched": 1191,
+      "proposal_status_counts": {
+        "awaiting_model": 25,
+        "model_proposal": 48,
+        "expired": 1118
+      },
+      "nonzero_proposal_rows": 0,
+      "motor_commands_sent": 0,
+      "valid_for_control": false,
+      "sensor_age_known": false,
+      "old_monitor_liveness_bug": "elapsed duration with any received results was marked complete despite terminal model silence",
+      "root_cause_known": false,
+      "incomplete_transport_state_available": false,
+      "source_sha256": {
+        "summary.json": "ace2d204274f1261a13d238430f7197f10e1bfed86700d436ec85a6f8f69c2b2",
+        "results.jsonl": "9f7d46615003b236f432aa0116cf0948b18e18ac759ea80b24ebbfbd170ce348",
+        "records.jsonl": "ee7c9377f3824c4b761a9ac64b1ad204207097d06fa882a497d0f33897ab9ef9",
+        "proposals.jsonl": "49464ba0b2b4e13a9c8acc565a32ec9352dd0b4040973622cfb00b97ff2658d8"
+      }
+    },
+    {
+      "run": "model-runtime-20261201-195028",
+      "original_status_preserved": "completed_pending_review",
+      "review_health": "failed_sustained_stream",
+      "operator_confirmed_powered_and_wifi_connected_throughout": true,
+      "duration_s": 60.00062999900547,
+      "complete_predictions": 2,
+      "first_frame_id": 1,
+      "last_frame_id": 2,
+      "all_received_frames_below_120": true,
+      "active_first_to_last_result_span_s": 1.2249169390124734,
+      "active_span_result_hz": 0.8163818852943603,
+      "whole_run_result_hz": 0.0333329833375608,
+      "last_result_elapsed_s": 2.3578302500245627,
+      "trailing_no_result_s": 57.642799748980906,
+      "maximum_observed_no_result_gap_s": 57.642799748980906,
+      "visible_predictions": 0,
+      "action_counts": {
+        "target_absent": 2
+      },
+      "mean_stage_ms": {
+        "capture_us": 73.556,
+        "preprocess_us": 102.033,
+        "inference_us": 612.37
+      },
+      "verified_raw_input_pairs": 2,
+      "verified_record_fnv_checks": 6,
+      "proposal_replay_rows_matched": 1191,
+      "proposal_status_counts": {
+        "awaiting_model": 23,
+        "model_proposal": 14,
+        "expired": 1154
+      },
+      "nonzero_proposal_rows": 0,
+      "motor_commands_sent": 0,
+      "valid_for_control": false,
+      "sensor_age_known": false,
+      "old_monitor_liveness_bug": "elapsed duration with any received results was marked complete despite terminal model silence",
+      "root_cause_known": false,
+      "incomplete_transport_state_available": false,
+      "source_sha256": {
+        "summary.json": "b1bfaaeb9039bc744e2a9e6527792965355ce4083092c454bfbbcef8295e614e",
+        "results.jsonl": "10bad081544fcbf7e991ae38a134c3b20af0171dea5477a2c261ae54df336ede",
+        "records.jsonl": "ac6b2500c14d24d689191aa1bb068f9edb113b23daf8ba93c0f27ba0e354faa4",
+        "proposals.jsonl": "0935787634595c4359fa1aa3bccaf7bd51ec29ac58fbc96131d785dd99ad55c5"
+      }
+    }
+  ],
+  "host_wifi_observation": {
+    "interface": "laptop Wi-Fi",
+    "observed_after_captures": "power_save on",
+    "state_during_captures": "not recorded; unknown",
+    "attempted_temporary_change": "normal iw denied administrator privilege; noninteractive sudo required password",
+    "changed": false,
+    "hypothesis": "possible contributor; not established root cause"
+  },
+  "visual_review_limits": "Person visible in newer frame 2 but lower body obstructed; two predictions do not establish detection accuracy. Earlier last frame points at ceiling.",
+  "actions": [
+    "Add no-result timeout and partial transport diagnostics to monitor; do not change model weights or visibility threshold.",
+    "User disables Wi-Fi power saving, verifies off after AP connection and repeats stationary motor-disabled capture with clearer framing."
+  ],
+  "physical_streams_started_by_agent": false,
+  "flight_ready": false,
+  "host_fix": {
+    "no_result_timeout_s": 5,
+    "proposal_ttl_s_unchanged": 0.35,
+    "partial_transport_progress_logged": true,
+    "wifi_power_save_read_only_log": true,
+    "host_tests": {
+      "discovered": 39,
+      "passed": 38,
+      "skipped": 1,
+      "skip": "existing optional ONNX Runtime-dependent export test"
+    },
+    "runtime_tests": 20,
+    "new_regressions": 3,
+    "source_sha256": {
+      "aideck-person-following/tools/capture_aideck_follow.py": "2df7710f360516142190bf04f6af7750c87040f5ae8e20eb46b484523c79da93",
+      "aideck-person-following/tools/monitor_aideck_follow.py": "407485ff0ae0b2e8751011c10c957ba93c9fa092469bb2105d2fbc1b0b7c7482",
+      "aideck-person-following/tests/test_follow_runtime.py": "8df891c3f78296186bc65b1b77af95953067c270e6d00d4fcf0ffd5dfddb5257"
+    }
+  }
+}

@@ -77,11 +77,13 @@ def replace_latest(mailbox, value):
         return 1
 
 
-def monitor(sock, output, *, seconds, ttl_s=.35, save_images=False):
+def monitor(sock, output, *, seconds, ttl_s=.35, save_images=False, no_result_timeout_s=5.):
     """The reader never renews intent. The owner samples/expunges it at 20 Hz."""
     output = Path(output)
     if not math.isfinite(seconds) or seconds <= 0:
         raise ValueError('positive finite duration required')
+    if not math.isfinite(no_result_timeout_s) or no_result_timeout_s <= 0:
+        raise ValueError('positive finite no-result timeout required')
     lease = ModelProposalLease(ttl_s=ttl_s)
     start = time.monotonic()
     end = start + seconds
@@ -91,14 +93,17 @@ def monitor(sock, output, *, seconds, ttl_s=.35, save_images=False):
                  first_frame_id=None, last_frame_id=None,
                  first_result_received_s=None, last_result_received_s=None)
     failure = []
+    receiver = None
     summary = dict(status='started', proposed_only=True, valid_for_control=False,
                    motor_commands_sent=0, sensor_age_known=False,
                    session_id=str(uuid.uuid4()), session_id_scope='host connection, not aircraft boot',
-                   receipt_ttl_s=ttl_s, speed_cap_m_s=lease.speed_cap,
+                   receipt_ttl_s=ttl_s, no_result_timeout_s=no_result_timeout_s,
+                   speed_cap_m_s=lease.speed_cap,
                    yaw_cap_deg_s=lease.yaw_cap, received_result_first_s=None,
                    received_result_last_s=None, consumed_results=0, proposal_rows=0, expired_rows=0)
 
     def read():
+        nonlocal receiver
         try:
             with (output / 'records.jsonl').open('w') as records:
                 def audit(record):
@@ -154,6 +159,10 @@ def monitor(sock, output, *, seconds, ttl_s=.35, save_images=False):
                     if summary['received_result_first_s'] is None:
                         summary['received_result_first_s'] = result['host_record_received_s']
                     summary['received_result_last_s'] = result['host_record_received_s']
+                last_result = lease.received_s if lease.received_s is not None else start
+                if now - last_result >= no_result_timeout_s:
+                    raise TimeoutError(f'no new model result for {now-last_result:.2f}s '
+                                       f'(limit {no_result_timeout_s:g}s); stream stalled or model stopped')
                 row = dict(lease.sample(now), host_monotonic_s=now, elapsed_s=now-start)
                 proposals.write(json.dumps(row, allow_nan=False) + '\n')
                 proposals.flush()
@@ -172,6 +181,9 @@ def monitor(sock, output, *, seconds, ttl_s=.35, save_images=False):
         summary.update(status='failed', error=f'{type(error).__name__}: {error}')
     finally:
         lease.stop('receive-only session ended')
+        stopped_s = time.monotonic()
+        summary['transport_at_stop'] = (receiver.diagnostics(stopped_s)
+                                        if receiver is not None and hasattr(receiver, 'diagnostics') else None)
         finished.set()
         try:
             sock.shutdown(socket.SHUT_RDWR)
@@ -188,7 +200,11 @@ def monitor(sock, output, *, seconds, ttl_s=.35, save_images=False):
         span = (stats['last_result_received_s'] - stats['first_result_received_s']
                 if stats['result_count'] > 1 else 0)
         summary['host_result_hz'] = (stats['result_count']-1)/span if span > 0 else None
+        summary['host_result_hz_scope'] = 'first-to-last result only; excludes startup and trailing silence'
         summary['elapsed_s'] = time.monotonic() - start
+        summary['whole_run_result_hz'] = stats['result_count']/summary['elapsed_s']
+        summary['last_result_age_at_stop_s'] = (None if stats['last_result_received_s'] is None
+                                               else stopped_s-stats['last_result_received_s'])
         summary['final_proposal'] = lease.sample(time.monotonic())
         if not summary['result_count'] and summary['status'] == 'completed_pending_review':
             summary.update(status='failed', error='no model results received')
@@ -205,12 +221,16 @@ def main(argv=None):
     parser.add_argument('--output', type=Path)
     parser.add_argument('--seconds', type=float, default=240)
     parser.add_argument('--ttl', type=float, default=.35)
+    parser.add_argument('--no-result-timeout', type=float, default=5.,
+                        help='fail if startup or model-result silence reaches this many seconds (default: 5)')
     parser.add_argument('--save-images', action='store_true')
     parser.add_argument('--host', default='192.168.4.1')
     parser.add_argument('--interface', default='wlp0s20f3')
     args = parser.parse_args(argv)
     if not math.isfinite(args.seconds) or args.seconds <= 0:
         parser.error('seconds must be positive and finite')
+    if not math.isfinite(args.no_result_timeout) or args.no_result_timeout <= 0:
+        parser.error('no-result-timeout must be positive and finite')
     try:
         ModelProposalLease(ttl_s=args.ttl)
     except ValueError as error:
@@ -219,6 +239,7 @@ def main(argv=None):
         print(json.dumps(dict(mode='plan_only', hardware_opened=False,
                               model='existing GAP8 plain_follow', seconds=args.seconds,
                               ttl_s=args.ttl, proposed_only=True, flight_ready=False,
+                              no_result_timeout_s=args.no_result_timeout,
                               next='User-run stationary capture with --receive-only and motor-safety confirmation'), indent=2))
         return 0
     if args.motor_safety is None or args.output is None:
@@ -241,6 +262,14 @@ def main(argv=None):
         if route.get('dev') != args.interface or route.get('gateway') or not route.get('prefsrc'):
             raise RuntimeError('AI Deck must be directly reachable on selected Wi-Fi interface')
         (args.output / 'route.json').write_text(json.dumps(route, indent=2) + '\n')
+        # Read-only host evidence; failure to query is recorded as unknown.
+        try:
+            wifi = subprocess.run(['iw', 'dev', args.interface, 'get', 'power_save'],
+                                  text=True, capture_output=True, timeout=3)
+            wifi_state = dict(returncode=wifi.returncode, stdout=wifi.stdout.strip(), stderr=wifi.stderr.strip())
+        except (OSError, subprocess.TimeoutExpired) as error:
+            wifi_state = dict(error=f'{type(error).__name__}: {error}')
+        (args.output / 'wifi_power_save.json').write_text(json.dumps(wifi_state, indent=2) + '\n')
         sock = socket.create_connection((args.host, 5000), timeout=8,
                                         source_address=(route['prefsrc'], 0))
         sock.settimeout(.1)
@@ -251,7 +280,8 @@ def main(argv=None):
             status='failed', proposed_only=True, motor_commands_sent=0,
             error=f'{type(error).__name__}: {error}'), indent=2) + '\n')
         raise
-    summary = monitor(sock, args.output, seconds=args.seconds, ttl_s=args.ttl, save_images=args.save_images)
+    summary = monitor(sock, args.output, seconds=args.seconds, ttl_s=args.ttl, save_images=args.save_images,
+                      no_result_timeout_s=args.no_result_timeout)
     print(f'Results: {args.output} ({summary["status"]}; no motor commands sent)')
     return 0 if summary['status'] == 'completed_pending_review' else 1
 

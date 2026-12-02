@@ -35,9 +35,21 @@ class Receiver:
         self.sock, self.deadline = sock, deadline
         self.on_record = on_record
         self.current_record = None
+        self.bytes_received = self.packets_received = 0
+        self.last_byte_received_s = self.last_packet_received_s = None
+        self.read_progress = None
+
+    def diagnostics(self, now_s):
+        return {"bytes_received": self.bytes_received,
+                "packets_received": self.packets_received,
+                "last_byte_age_s": None if self.last_byte_received_s is None else now_s-self.last_byte_received_s,
+                "last_packet_age_s": None if self.last_packet_received_s is None else now_s-self.last_packet_received_s,
+                "current_read": None if self.read_progress is None else dict(self.read_progress),
+                "current_record": None if self.current_record is None else dict(self.current_record)}
 
     def exact(self, count):
         data = bytearray()
+        self.read_progress = {"expected_bytes": count, "received_bytes": 0}
         while len(data) < count:
             if time.monotonic() > self.deadline:
                 raise TimeoutError("stationary capture deadline exceeded")
@@ -48,6 +60,9 @@ class Receiver:
             if not fragment:
                 raise EOFError("AI Deck stream closed")
             data.extend(fragment)
+            self.bytes_received += len(fragment)
+            self.last_byte_received_s = time.monotonic()
+            self.read_progress["received_bytes"] = len(data)
         return bytes(data)
 
     def packet(self):
@@ -56,6 +71,8 @@ class Receiver:
             if not 2 <= length <= 1024:
                 raise ValueError(f"invalid CPX length {length}")
             payload = self.exact(length - 2)
+            self.packets_received += 1
+            self.last_packet_received_s = time.monotonic()
             if (route & 7, (route >> 3) & 7, function & 63, function >> 6) == (3, 4, 5, 0):
                 return payload
 
@@ -69,13 +86,14 @@ class Receiver:
                 break
         _, frame, kind, size, expected, capture, preprocess, inference = fields
         self.current_record = {"frame_id": frame, "kind": kind, "expected_bytes": size,
-                               "received_bytes": 0}
+                               "received_bytes": 0, "complete": False}
         data = bytearray()
         while len(data) < size:
             data.extend(self.packet())
             self.current_record["received_bytes"] = len(data)
         if len(data) != size or fnv1a32(data) != expected:
             raise ValueError("record payload size/hash mismatch")
+        self.current_record["complete"] = True
         result = {"frame_id": frame, "kind": kind, "fnv1a32": f"{expected:08x}",
                 "host_record_received_s": time.monotonic(),
                 "capture_us": capture, "preprocess_us": preprocess,

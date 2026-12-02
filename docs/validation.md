@@ -1,5 +1,13 @@
 # Validation snapshot — 2026-11-13
 
+## Follower runtime physical review and host liveness fix — 2026-12-01
+
+Two user-run 60 s captures received seven and two complete predictions; results stopped after 8.74 s and 2.36 s. The trailing silent intervals were 51.26 s and 57.64 s. All nine raw/input pairs matched the reference preprocessing; all 27 record FNV checks passed. Both 1,191-row proposal logs replayed exactly, with all proposals zero and all nine visibility outputs negative. This verifies logged proposal expiry and data consistency, not physical following, recognition accuracy or current flight readiness. A person is visible but partly table-obscured in the newer second frame; the older last frame mainly shows the ceiling.
+
+The operator confirmed the newer run remained powered and connected. The old monitor incorrectly treated duration completion with any received result as `completed_pending_review`; original logs/summaries remain unchanged and the separate review marks sustained streaming failed. Host Wi-Fi power saving was found ON afterward, not measured during capture. An attempted temporary change was denied by administrator permissions; noninteractive sudo required a password, so the setting remains unchanged. It is a possible contributor, not a root-cause conclusion.
+
+The monitor now fails on five seconds of no model progress, logs partial byte/packet/record state, reports whole-run cadence and reads host power-save state before TCP connection. Three regression tests cover startup silence, one-result-then-silence and partial next-image stalls, using fake sockets only. Weights, decoder, proposal TTL, generated firmware and ArUco screening are unchanged. [Numerical review and source hashes](evidence/model_runtime_stalls_20261201.json).
+
 ## Model-driven MVP preparation — 2026-12-01
 
 The user reactivated the onboard follower: GAP8 `plain_follow` supplies following intent; ArUco supplies only drone position. No person marker is required. Continuous/sampled camera firmware is compiled locally but not flashed. The new receive-only monitor is plan-only by default and has no aircraft/radio interface. Its pure model proposal lease expires on host receipt age, not exposure age, and never marks output control-eligible.

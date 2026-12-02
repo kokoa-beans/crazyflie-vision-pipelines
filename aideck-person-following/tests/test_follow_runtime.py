@@ -33,6 +33,38 @@ def record(frame, kind=3, data=None):
                 capture_us=1000, preprocess_us=2000, inference_us=600000)
 
 
+def wire_packet(payload):
+    return struct.pack('<HBB', len(payload)+2, 35, 5) + payload
+
+
+def wire_result(frame=1):
+    data = struct.pack('<14i', *tensor())
+    return (wire_packet(HEADER.pack(MAGIC, frame, 3, len(data), fnv1a32(data), 1000, 2000, 600000))
+            + wire_packet(data))
+
+
+class SilentAfterWire:
+    def __init__(self, data=b''):
+        self.data = bytearray(data)
+        self.closed = threading.Event()
+
+    def recv(self, count):
+        if self.closed.is_set():
+            raise OSError('closed')
+        if self.data:
+            count = min(count, 11)
+            result = bytes(self.data[:count]); del self.data[:count]
+            return result
+        self.closed.wait(.002)
+        raise socket.timeout()
+
+    def shutdown(self, how):
+        self.closed.set()
+
+    def close(self):
+        self.closed.set()
+
+
 class ProposalTests(unittest.TestCase):
     def test_no_invented_motion_before_model_and_no_control_eligibility(self):
         lease = ModelProposalLease()
@@ -199,6 +231,40 @@ class StreamTests(unittest.TestCase):
         self.assertEqual(summary['status'], 'failed')
         self.assertIn('EOFError', summary['error'])
         self.assertEqual(summary['final_proposal']['forward_m_s'], 0)
+
+    def test_one_result_then_silence_fails_before_recording_deadline(self):
+        with tempfile.TemporaryDirectory() as temp, contextlib.redirect_stdout(io.StringIO()):
+            summary = monitor(SilentAfterWire(wire_result()), temp, seconds=.5,
+                              no_result_timeout_s=.12)
+        self.assertEqual(summary['status'], 'failed')
+        self.assertIn('no new model result', summary['error'])
+        self.assertEqual(summary['result_count'], 1)
+        self.assertLess(summary['elapsed_s'], .5)
+        self.assertGreaterEqual(summary['last_result_age_at_stop_s'], .12)
+        self.assertTrue(summary['transport_at_stop']['current_record']['complete'])
+        self.assertEqual(summary['transport_at_stop']['current_read']['expected_bytes'], 4)
+        self.assertEqual(summary['transport_at_stop']['current_read']['received_bytes'], 0)
+        self.assertEqual(summary['final_proposal']['forward_m_s'], 0)
+
+    def test_startup_silence_fails_and_records_no_transport_progress(self):
+        with tempfile.TemporaryDirectory() as temp, contextlib.redirect_stdout(io.StringIO()):
+            summary = monitor(SilentAfterWire(), temp, seconds=.5, no_result_timeout_s=.08)
+        self.assertEqual(summary['status'], 'failed')
+        self.assertEqual(summary['result_count'], 0)
+        self.assertEqual(summary['transport_at_stop']['bytes_received'], 0)
+        self.assertIsNone(summary['transport_at_stop']['current_record'])
+
+    def test_partial_next_image_is_retained_in_stall_diagnostics(self):
+        next_header = HEADER.pack(MAGIC, 2, 1, 324*244, 0, 1000, 0, 0)
+        payload = wire_result() + wire_packet(next_header) + wire_packet(bytes(512))
+        with tempfile.TemporaryDirectory() as temp, contextlib.redirect_stdout(io.StringIO()):
+            summary = monitor(SilentAfterWire(payload), temp, seconds=.5, no_result_timeout_s=.12)
+        pending = summary['transport_at_stop']['current_record']
+        self.assertEqual(summary['status'], 'failed')
+        self.assertEqual((pending['frame_id'], pending['kind']), (2, 1))
+        self.assertEqual((pending['received_bytes'], pending['expected_bytes']), (512, 324*244))
+        self.assertFalse(pending['complete'])
+        self.assertEqual(summary['transport_at_stop']['packets_received'], 4)
 
     def test_restart_cannot_overwrite_saved_image(self):
         class FakeSocket:

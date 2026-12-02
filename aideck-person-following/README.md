@@ -39,6 +39,10 @@ The `xbin9_size_bucket4` head contains nine horizontal-bin logits, one visibilit
 
 ## Current user-run checkpoint
 
+The first two 60 s attempts on 2026-12-01 received only 7 and 2 predictions, followed by 51.3 s and 57.6 s without results. All saved preprocessing/hash checks passed; all nine outputs reported target absent. The second saved frame visibly contains a partly obscured person, so that label is not proof no person was in view. The old `completed_pending_review` statuses describe timer completion and **do not pass sustained streaming**. [Offline review](../docs/evidence/model_runtime_stalls_20261201.json). Laptop Wi-Fi power saving was found ON afterward; its state during the captures and the stall cause remain unknown. The operator confirmed the newer run stayed powered and connected throughout.
+
+The monitor now fails on five seconds without a new result (including startup), records byte/packet/partial-record progress and distinguishes first-to-last cadence from whole-run result rate. The 0.35 s proposal expiry is unchanged and is separate from this diagnostic timeout. The next test turns off laptop Wi-Fi power saving and improves person framing; model weights/visibility thresholds are unchanged. Disabling power saving requires user sudo; no setting was changed by the agent.
+
 The existing installed image can first be checked with the receive-only monitor; it accepts the old full-image stream as well as the new sampled/tensors-only variants. From this directory:
 
 ```bash
