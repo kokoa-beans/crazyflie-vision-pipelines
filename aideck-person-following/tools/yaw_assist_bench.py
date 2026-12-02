@@ -1,7 +1,7 @@
 """Keyboard pilot and AI Deck yaw assist rehearsal, with optional radio bench.
 
 Default mode uses synthetic model inputs and a fake transport. Radio mode
-always sends zero thrust. Use --manual-only to skip the live model stream.
+sends zero thrust unless the propeller-free motor check is explicitly enabled.
 """
 from __future__ import annotations
 
@@ -37,6 +37,30 @@ class PilotInput:
     thrust: int = 0
 
 
+MOTOR_CHECK_MIN = 10001
+MOTOR_CHECK_MAX = 12000
+MOTOR_CHECK_PULSE_S = .5
+
+
+class MotorCheck:
+    """Require a fresh Space hold for each short, low-power pulse."""
+
+    def __init__(self):
+        self.ready = False
+        self.deadline = 0.
+
+    def command(self, pilot, held, now):
+        if not held:
+            self.ready = True
+            self.deadline = 0.
+        elif self.ready:
+            self.ready = False
+            self.deadline = now + MOTOR_CHECK_PULSE_S
+        if held and now < self.deadline:
+            return PilotInput(thrust=max(MOTOR_CHECK_MIN, min(MOTOR_CHECK_MAX, pilot.thrust)))
+        return replace(pilot, thrust=0)
+
+
 def mix_yaw(pilot, assist_held, proposal):
     """Pilot inputs already use Commander units. The model can change yaw only."""
     if (not assist_held or pilot.yaw != 0 or proposal['status'] != 'model_proposal'
@@ -48,9 +72,26 @@ def mix_yaw(pilot, assist_held, proposal):
     return replace(pilot, yaw=max(-10., min(10., rate)))
 
 
-def send_bench_setpoint(gate, send, command):
-    # Every real or mock radio setpoint in this bench has zero thrust.
-    gate.send_control(lambda: send(command.roll, command.pitch, command.yaw, 0))
+def send_bench_setpoint(gate, send, command, *, motor_check=False):
+    thrust = command.thrust if motor_check else 0
+    if thrust != 0 and (not MOTOR_CHECK_MIN <= thrust <= MOTOR_CHECK_MAX
+                        or any((command.roll, command.pitch, command.yaw))):
+        raise ValueError('Motor check requires bounded thrust and neutral steering')
+    gate.send_control(lambda: send(command.roll, command.pitch, command.yaw, thrust))
+
+
+def check_raw_setpoint_modes(link, report):
+    deadline = time.monotonic() + 10
+    while not link.is_params_updated():
+        if not link.is_link_open() or time.monotonic() >= deadline:
+            raise RuntimeError('Could not read the Crazyflie flight modes')
+        time.sleep(.05)
+    # Firmware can interpret thrust as a height request when assist modes are on.
+    names = ('flightmode.althold', 'flightmode.poshold', 'flightmode.posSet')
+    modes = {name: int(link.cf.param.get_value(name)) for name in names}
+    report['flight_modes_before'] = modes
+    if any(modes.values()):
+        raise RuntimeError('Turn off altitude and position assist before running the radio bench')
 
 
 def check_bench_start(supervisor, report):
@@ -134,7 +175,7 @@ def simulated_tensor(key):
     return logits
 
 
-def draw(pg, screen, font, pilot, command, proposal, held, live, practice=None, *, manual_only=False):
+def draw(pg, screen, font, pilot, command, proposal, held, live, practice=None, *, manual_only=False, motor_check=False):
     screen.fill('#121922')
     title = ('RADIO BENCH · ZERO THRUST' if live else
              'KEYBOARD HOVER PRACTICE · OFFLINE' if practice is not None else 'KEYBOARD REHEARSAL · OFFLINE')
@@ -155,6 +196,13 @@ def draw(pg, screen, font, pilot, command, proposal, held, live, practice=None, 
         lines[2] = ('Q / E turns left or right', '#e4edf7')
         lines[4] = ('Use the focused window to check each control.', '#e4edf7')
         lines[6] = ('Manual controls only', '#a5b8ca')
+    if motor_check:
+        lines[0] = ('MOTOR CHECK · PROPELLERS REMOVED', '#91d9ff')
+        lines[2] = ('Hold Space for a short pulse. Release Space to stop.', '#e4edf7')
+        lines[3] = ('↑ / ↓ changes the motor check level', '#e4edf7')
+        lines[4] = ('Release Space before each new pulse.', '#e4edf7')
+        lines[6] = ('Steering stays neutral during each pulse', '#a5b8ca')
+        lines[7] = (f'Motor command {command.thrust}    Limit {MOTOR_CHECK_MAX}', '#91d9ff')
     for index, (label, color) in enumerate(lines):
         screen.blit(font.render(label, True, color), (22, 18+index*36))
     if practice is not None:
@@ -162,7 +210,7 @@ def draw(pg, screen, font, pilot, command, proposal, held, live, practice=None, 
     pg.display.flip()
 
 
-def run_loop(pg, gate, send, seconds, log, deck=None, link_lost=None, practice=None, *, manual_only=False):
+def run_loop(pg, gate, send, seconds, log, deck=None, link_lost=None, practice=None, *, manual_only=False, motor_check=False):
     screen = pg.display.set_mode((730, 590 if practice is not None else 320))
     pg.display.set_caption('Crazyflie manual controls bench' if manual_only else 'Crazyflie yaw assist bench')
     pg.font.init()
@@ -170,8 +218,10 @@ def run_loop(pg, gate, send, seconds, log, deck=None, link_lost=None, practice=N
     clock = pg.time.Clock()
     lease = ModelProposalLease()
     frame_id = 0
-    thrust = 0.
+    motor = MotorCheck() if motor_check else None
+    thrust = float(MOTOR_CHECK_MIN) if motor else 0.
     count = 0
+    peak_thrust = 0
     deadline = time.monotonic()+seconds
     # SDL can report the initial focus gain after the first redraw.
     focused_once = False
@@ -194,7 +244,7 @@ def run_loop(pg, gate, send, seconds, log, deck=None, link_lost=None, practice=N
             if not focused:
                 empty = PilotInput()
                 draw(pg, screen, font, empty, empty, lease.sample(time.monotonic()), False, live, practice,
-                     manual_only=manual_only)
+                     manual_only=manual_only, motor_check=motor_check)
                 # Wait to enable the watchdog or send any commands until focused.
                 continue
             if not focused_once:
@@ -204,7 +254,11 @@ def run_loop(pg, gate, send, seconds, log, deck=None, link_lost=None, practice=N
                 practice = HoverPractice()
                 thrust = 0.
             keys = pg.key.get_pressed()
-            thrust = max(0., min(60000., thrust+12000*dt*(keys[pg.K_UP]-keys[pg.K_DOWN])))
+            change = keys[pg.K_UP]-keys[pg.K_DOWN]
+            if motor:
+                thrust = max(MOTOR_CHECK_MIN, min(MOTOR_CHECK_MAX, thrust+1000*dt*change))
+            else:
+                thrust = max(0., min(60000., thrust+12000*dt*change))
             pilot = PilotInput(10.*(keys[pg.K_d]-keys[pg.K_a]), 10.*(keys[pg.K_w]-keys[pg.K_s]),
                                25.*(keys[pg.K_q]-keys[pg.K_e]), int(thrust))
             held = not manual_only and bool(keys[pg.K_SPACE])
@@ -228,23 +282,26 @@ def run_loop(pg, gate, send, seconds, log, deck=None, link_lost=None, practice=N
                         break
             proposal = lease.sample(now)
             command = mix_yaw(pilot, held, proposal)
+            radio_command = motor.command(pilot, bool(keys[pg.K_SPACE]), now) if motor else replace(command, thrust=0)
             if not gate.service_watchdog():
                 break
-            send_bench_setpoint(gate, send, command)
+            send_bench_setpoint(gate, send, radio_command, motor_check=motor_check)
             gate.renew_control_lease()
             count += 1
+            peak_thrust = max(peak_thrust, radio_command.thrust)
             row = dict(host_checked_s=now, pilot=asdict(pilot), assist_held=held,
-                       proposal=proposal, output=asdict(replace(command, thrust=0)))
+                       proposal=proposal, output=asdict(radio_command))
             if practice is not None:
                 practice.step(command, dt)
                 row['simulation'] = asdict(practice)
             log.write(json.dumps(row, allow_nan=False)+'\n')
             log.flush()
-            draw(pg, screen, font, pilot, command, proposal, held, live, practice, manual_only=manual_only)
+            draw(pg, screen, font, pilot, radio_command if motor else command, proposal, held, live,
+                 practice, manual_only=manual_only, motor_check=motor_check)
     finally:
         if not gate.latched:
             result = gate.cut('bench ended')
-    return dict(ticks_sent=count, stop_reason=gate.reason, stop_result=result)
+    return dict(ticks_sent=count, peak_thrust_sent=peak_thrust, stop_reason=gate.reason, stop_result=result)
 
 
 def main(argv=None):
@@ -254,6 +311,7 @@ def main(argv=None):
     mode.add_argument('--practice', action='store_true', help='offline keyboard hover and landing practice')
     parser.add_argument('--props-off', action='store_true')
     parser.add_argument('--manual-only', action='store_true', help='check keyboard controls with yaw assist disabled')
+    parser.add_argument('--motor-check', action='store_true', help='enable low-power pulses with all propellers removed')
     parser.add_argument('--save-inputs', action='store_true', help='save received AI Deck model inputs locally for framing review')
     parser.add_argument('--uri', default='radio://0/90/2M/E7E7E7E704')
     parser.add_argument('--host', default='192.168.4.1')
@@ -265,6 +323,8 @@ def main(argv=None):
         parser.error('seconds must be in (0, 120]')
     if args.manual_only and args.save_inputs:
         parser.error('--save-inputs requires the AI Deck stream')
+    if args.motor_check and not (args.manual_only and args.bench_radio and args.props_off):
+        parser.error('--motor-check requires --manual-only --bench-radio --props-off')
     if args.bench_radio:
         if not args.props_off or not args.uri.startswith('radio://') or not sys.stdin.isatty():
             parser.error('radio bench requires --props-off, a radio URI and an interactive terminal')
@@ -274,7 +334,9 @@ def main(argv=None):
         print('Power on and connect Crazyradio.')
         if not args.manual_only:
             print('Connect to the AI Deck Wi-Fi with Wi-Fi power saving off.')
-        if input('Type ready to begin the zero-thrust test: ').strip().lower() != 'ready':
+        prompt = ('Keep the drone level and clear of hands and loose items. Type ready to begin the motor check: '
+                  if args.motor_check else 'Type ready to begin the zero-thrust test: ')
+        if input(prompt).strip().lower() != 'ready':
             return 1
     args.output.mkdir(parents=True, exist_ok=False)
 
@@ -282,9 +344,12 @@ def main(argv=None):
     pg.display.init()
     live = args.bench_radio
     practice = HoverPractice() if args.practice else None
-    session_mode = 'radio_zero_thrust' if live else 'offline_hover_practice' if practice is not None else 'offline_synthetic'
+    session_mode = ('radio_motor_check' if args.motor_check else 'radio_zero_thrust' if live else
+                    'offline_hover_practice' if practice is not None else 'offline_synthetic')
     report = dict(mode=session_mode, manual_only=args.manual_only, status='started',
-                  thrust_sent=0, arming_requests_sent=0, locked_before=None, locked_after=None)
+                  arming_requests_sent=0, locked_before=None, locked_after=None)
+    if not args.motor_check:
+        report['thrust_sent'] = 0
     gate = None
     try:
         with ExitStack() as stack, shutdown_signals():
@@ -298,12 +363,17 @@ def main(argv=None):
                 if not args.manual_only:
                     deck = stack.enter_context(LiveDeck(args.host, args.interface, args.output, args.seconds,
                                                        save_inputs=args.save_inputs))
-                cf = stack.enter_context(SyncCrazyflie(args.uri, cf=Crazyflie(rw_cache=str(args.output/'cf_cache')))).cf
+                link = stack.enter_context(SyncCrazyflie(args.uri, cf=Crazyflie(rw_cache=str(args.output/'cf_cache'))))
+                cf = link.cf
                 cf.connection_lost.add_callback(lambda *unused: lost.set())
                 cf.disconnected.add_callback(lambda *unused: lost.set())
                 if cf.platform.get_protocol_version() < 12:
                     raise RuntimeError('This bench needs supervisor protocol 12 or newer for lock readback')
+                check_raw_setpoint_modes(link, report)
                 check_bench_start(cf.supervisor, report)
+                if args.motor_check and not (report['armed_before'] and report['auto_armed_before']
+                                             and 'Can fly' in report['supervisor_before']):
+                    raise RuntimeError('The motor check needs the brushed Crazyflie to be auto-armed and ready')
                 emergency, watchdog = supervisor_callbacks(cf)
                 send = cf.commander.send_setpoint
             else:
@@ -312,7 +382,7 @@ def main(argv=None):
             gate = SafetyGate(emergency, watchdog)
             with (args.output/'commands.jsonl').open('x') as log:
                 report.update(run_loop(pg, gate, send, args.seconds, log, deck, lost if live else None,
-                                       practice, manual_only=args.manual_only))
+                                       practice, manual_only=args.manual_only, motor_check=args.motor_check))
             if live and not lost.is_set():
                 time.sleep(.12)  # Let cflib's initial supervisor state cache expire.
                 report['supervisor_after'] = cf.supervisor.read_state_list()

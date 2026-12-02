@@ -7,11 +7,48 @@ from unittest.mock import Mock, patch
 from tools.flight_emergency_stop import SafetyGate, StopLatched
 from tools.follow_runtime import ModelProposalLease
 from tools.yaw_assist_bench import (
-    PilotInput, check_bench_start, mix_yaw, run_loop, send_bench_setpoint, simulated_tensor,
+    MotorCheck, PilotInput, check_bench_start, check_raw_setpoint_modes, mix_yaw, run_loop,
+    send_bench_setpoint, simulated_tensor,
 )
 
 
 class YawBenchTests(unittest.TestCase):
+    def test_motor_check_requires_new_press_expires_and_sends_zero_on_release(self):
+        motor = MotorCheck()
+        pilot = PilotInput(2, -3, 25, 60000)
+        self.assertEqual(motor.command(pilot, True, 1).thrust, 0)
+        self.assertEqual(motor.command(pilot, False, 2).thrust, 0)
+        pulse = motor.command(pilot, True, 3)
+        self.assertEqual(pulse, PilotInput(thrust=12000))
+        self.assertEqual(motor.command(pilot, True, 3.6).thrust, 0)
+        self.assertEqual(motor.command(pilot, True, 4).thrust, 0)
+        self.assertEqual(motor.command(pilot, False, 5).thrust, 0)
+        self.assertEqual(motor.command(pilot, True, 6), pulse)
+        self.assertEqual(motor.command(pilot, False, 6.1).thrust, 0)
+        send = Mock()
+        gate = SafetyGate(Mock(), Mock())
+        gate.renew_control_lease()
+        send_bench_setpoint(gate, send, pulse, motor_check=True)
+        send.assert_called_once_with(0., 0., 0., 12000)
+        with self.assertRaises(ValueError):
+            send_bench_setpoint(gate, send, pilot, motor_check=True)
+        gate.cut('keyboard Enter')
+        with self.assertRaises(StopLatched):
+            send_bench_setpoint(gate, send, pulse, motor_check=True)
+        self.assertEqual(send.call_count, 1)
+
+    def test_assisted_firmware_mode_blocks_raw_bench_commands(self):
+        link = Mock()
+        link.is_params_updated.return_value = True
+        link.cf.param.get_value.return_value = '0'
+        report = {}
+        check_raw_setpoint_modes(link, report)
+        self.assertEqual(set(report['flight_modes_before'].values()), {0})
+        for active_mode in report['flight_modes_before']:
+            link.cf.param.get_value.side_effect = lambda name: str(int(name == active_mode))
+            with self.subTest(mode=active_mode), self.assertRaises(RuntimeError):
+                check_raw_setpoint_modes(link, {})
+        link.cf.param.set_value.assert_not_called()
     def test_start_allows_idle_auto_arming_but_rejects_unsafe_or_unknown_state(self):
         supervisor = Mock()
         supervisor.read_state_list.return_value = ['Is armed', 'Is auto armed', 'Can fly']
