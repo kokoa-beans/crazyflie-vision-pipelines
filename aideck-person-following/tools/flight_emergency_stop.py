@@ -128,7 +128,7 @@ def supervisor_callbacks(cf):
 
 
 def is_cut_key(value):
-    return value in (" ", "q", "Q", "\x03")
+    return value in ("\r", "\n", " ", "q", "Q", "\x03")
 
 
 @contextmanager
@@ -200,7 +200,7 @@ def run_bench(cf, args, fd):
         emergency, watchdog = supervisor_callbacks(cf)
         cf.connection_lost.add_callback(lambda *unused: failed.set())
     gate = SafetyGate(emergency, watchdog)
-    print("Space / Q / Ctrl+C: MOTOR CUT. Terminal must remain focused.", flush=True)
+    print("Enter / Space / Q / Ctrl+C cuts the motors. Keep this terminal focused.", flush=True)
     print("No arming, takeoff, landing or motion commands are available.", flush=True)
     try:
         with keyboard_mode(fd), shutdown_signals():

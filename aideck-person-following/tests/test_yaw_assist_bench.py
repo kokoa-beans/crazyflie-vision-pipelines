@@ -1,0 +1,64 @@
+import io
+import json
+from types import SimpleNamespace
+import unittest
+from unittest.mock import Mock, patch
+
+from tools.flight_emergency_stop import SafetyGate, StopLatched
+from tools.follow_runtime import ModelProposalLease
+from tools.yaw_assist_bench import PilotInput, mix_yaw, run_loop, send_bench_setpoint, simulated_tensor
+
+
+class YawBenchTests(unittest.TestCase):
+    def test_model_changes_only_yaw_while_requested_and_expires(self):
+        pilot = PilotInput(4., -3., 0., 21800)
+        lease = ModelProposalLease()
+        lease.offer(1, simulated_tensor(1), 10., 10.)
+        proposal = lease.sample(10.02)
+        self.assertEqual(mix_yaw(pilot, True, proposal), PilotInput(4., -3., 10., 21800))
+        self.assertEqual(mix_yaw(pilot, False, proposal), pilot)
+        override = PilotInput(4., -3., -25., 21800)
+        self.assertEqual(mix_yaw(override, True, proposal), override)
+        self.assertEqual(mix_yaw(pilot, True, lease.sample(10.5)), pilot)
+        lease.offer(2, simulated_tensor(2), 10.6, 10.6)
+        self.assertEqual(mix_yaw(pilot, True, lease.sample(10.61)).yaw, -10.)
+
+    def test_bench_sends_zero_thrust_and_cut_prevents_any_further_send(self):
+        emergency, watchdog, send = Mock(), Mock(), Mock()
+        gate = SafetyGate(emergency, watchdog)
+        gate.renew_control_lease()
+        command = PilotInput(2., 3., -6., 31000)
+        send_bench_setpoint(gate, send, command)
+        gate.cut('keyboard Enter')
+        with self.assertRaises(StopLatched):
+            send_bench_setpoint(gate, send, command)
+        send.assert_called_once_with(2., 3., -6., 0)
+        self.assertEqual(emergency.call_count, 3)
+
+    def test_keyboard_loop_runs_model_turn_then_enter_latches_before_next_send(self):
+        pg = Mock()
+        for code, name in enumerate(('KEYDOWN', 'QUIT', 'WINDOWFOCUSLOST', 'K_RETURN', 'K_KP_ENTER',
+                                     'K_UP', 'K_DOWN', 'K_d', 'K_a', 'K_w', 'K_s', 'K_q', 'K_e',
+                                     'K_SPACE', 'K_0', 'K_1', 'K_2')):
+            setattr(pg, name, code)
+        pg.event.get.side_effect = [[SimpleNamespace(type=pg.KEYDOWN, key=pg.K_1)],
+                                    [SimpleNamespace(type=pg.KEYDOWN, key=pg.K_RETURN)]]
+        pg.key.get_focused.return_value = True
+        held = [False]*17
+        held[pg.K_SPACE] = held[pg.K_UP] = held[pg.K_w] = True
+        pg.key.get_pressed.return_value = held
+        pg.time.Clock.return_value.tick.return_value = 33
+        cut, heartbeat, send = Mock(), Mock(), Mock()
+        gate, log = SafetyGate(cut, heartbeat), io.StringIO()
+        with patch('tools.yaw_assist_bench.draw'):
+            result = run_loop(pg, gate, send, 2, log)
+        send.assert_called_once_with(0., 10., 10., 0)
+        row = json.loads(log.getvalue())
+        self.assertGreater(row['pilot']['thrust'], 0)
+        self.assertEqual(row['output']['thrust'], 0)
+        self.assertEqual(result['stop_reason'], 'keyboard Enter')
+        self.assertEqual(cut.call_count, 3)
+
+
+if __name__ == '__main__':
+    unittest.main()

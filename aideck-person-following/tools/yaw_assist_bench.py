@@ -1,0 +1,273 @@
+"""Keyboard pilot and AI Deck yaw assist rehearsal, with optional radio bench.
+
+Default mode uses synthetic model inputs and a fake transport. Radio mode uses
+the live model and always sends zero thrust. It has no arming or takeoff path.
+"""
+from __future__ import annotations
+
+import argparse
+from contextlib import ExitStack
+from dataclasses import asdict, dataclass, replace
+import json
+import math
+from pathlib import Path
+import queue
+import socket
+import sys
+import threading
+import time
+
+if __package__:
+    from .flight_emergency_stop import SafetyGate, ShutdownRequested, shutdown_signals, supervisor_callbacks
+    from .follow_runtime import ModelProposalLease
+    from .monitor_aideck_follow import Receiver, connect_deck, replace_latest, results
+else:
+    from flight_emergency_stop import SafetyGate, ShutdownRequested, shutdown_signals, supervisor_callbacks
+    from follow_runtime import ModelProposalLease
+    from monitor_aideck_follow import Receiver, connect_deck, replace_latest, results
+
+
+@dataclass(frozen=True)
+class PilotInput:
+    roll: float = 0.
+    pitch: float = 0.
+    yaw: float = 0.
+    thrust: int = 0
+
+
+def mix_yaw(pilot, assist_held, proposal):
+    """Pilot inputs already use Commander units. The model can change yaw only."""
+    if (not assist_held or pilot.yaw != 0 or proposal['status'] != 'model_proposal'
+            or proposal['reason'] != 'turn'):
+        return pilot
+    rate = proposal['yaw_deg_s']
+    if not math.isfinite(rate):
+        return pilot
+    return replace(pilot, yaw=max(-10., min(10., rate)))
+
+
+def send_bench_setpoint(gate, send, command):
+    # Every real or mock radio setpoint in this bench has zero thrust.
+    gate.send_control(lambda: send(command.roll, command.pitch, command.yaw, 0))
+
+
+class LiveDeck:
+    def __init__(self, host, interface, folder, seconds):
+        self.host, self.interface, self.folder, self.seconds = host, interface, folder, seconds
+        self.latest = queue.Queue(maxsize=1)
+        self.stopping = threading.Event()
+        self.error = None
+
+    def __enter__(self):
+        self.sock = connect_deck(self.host, self.interface, self.folder)
+        self.reader = Receiver(self.sock, time.monotonic()+self.seconds+30)
+        thread = threading.Thread(target=self.read, name='yaw-bench-deck', daemon=True)
+        try:
+            thread.start()
+        except BaseException:
+            self.sock.close()
+            raise
+        self.thread = thread
+        return self
+
+    def read(self):
+        try:
+            for result in results(self.reader):
+                if self.stopping.is_set():
+                    return
+                replace_latest(self.latest, result)
+        except Exception as error:
+            if not self.stopping.is_set():
+                self.error = f'{type(error).__name__}: {error}'
+
+    def take(self):
+        try:
+            return self.latest.get_nowait()
+        except queue.Empty:
+            return None
+
+    def __exit__(self, *unused):
+        self.stopping.set()
+        try:
+            self.sock.shutdown(socket.SHUT_RDWR)
+        except OSError:
+            pass
+        self.sock.close()
+        self.thread.join(timeout=2)
+
+
+def simulated_tensor(key):
+    logits = [0]*14
+    logits[{1: 1, 2: 7, 0: 4}[key]] = 1
+    logits[9] = 1 if key else -1
+    return logits
+
+
+def draw(pg, screen, font, pilot, command, proposal, held, live):
+    screen.fill('#121922')
+    lines = [
+        ('RADIO BENCH · ZERO THRUST' if live else 'KEYBOARD REHEARSAL · OFFLINE', '#91d9ff'),
+        ('Enter cuts motors' if live else 'Enter ends the rehearsal', '#ffc48d'),
+        ('Hold Space for yaw assist. Q / E overrides yaw.', '#e4edf7'),
+        ('W / S pitch, A / D roll, ↑ / ↓ simulated thrust', '#e4edf7'),
+        ('Step to either side of the AI Deck view.' if live else 'Press 1 / 2 to inject a turn. Press 0 for target loss.', '#e4edf7'),
+        (f'Pilot    roll {pilot.roll:+.0f}    pitch {pilot.pitch:+.0f}    yaw {pilot.yaw:+.0f}    thrust {pilot.thrust}', '#e4edf7'),
+        (f'Model   {proposal["reason"]}    assist {"held" if held else "released"}', '#a5b8ca'),
+        (f'Output yaw {command.yaw:+.0f} deg/s    radio thrust 0', '#91d9ff'),
+    ]
+    for index, (label, color) in enumerate(lines):
+        screen.blit(font.render(label, True, color), (22, 18+index*36))
+    pg.display.flip()
+
+
+def run_loop(pg, gate, send, seconds, log, deck=None, link_lost=None):
+    screen = pg.display.set_mode((730, 320))
+    pg.display.set_caption('Crazyflie yaw assist bench')
+    pg.font.init()
+    font = pg.font.Font(None, 27)
+    clock = pg.time.Clock()
+    lease = ModelProposalLease()
+    frame_id = 0
+    thrust = 0.
+    count = 0
+    deadline = time.monotonic()+seconds
+    # SDL can report the initial focus gain after the first redraw.
+    focused_once = False
+    result = None
+    try:
+        while time.monotonic() < deadline:
+            dt = min(clock.tick(30)/1000, .08)
+            events = pg.event.get()
+            if any(e.type == pg.KEYDOWN and e.key in (pg.K_RETURN, pg.K_KP_ENTER) for e in events):
+                result = gate.cut('keyboard Enter'); break
+            if any(e.type == pg.QUIT for e in events):
+                result = gate.cut('window closed'); break
+            if link_lost is not None and link_lost.is_set():
+                result = gate.cut('radio link lost'); break
+            focused = pg.key.get_focused()
+            focus_lost = any(event.type == pg.WINDOWFOCUSLOST for event in events)
+            if focused_once and (not focused or focus_lost):
+                result = gate.cut('window lost focus'); break
+            if not focused:
+                empty = PilotInput()
+                draw(pg, screen, font, empty, empty, lease.sample(time.monotonic()), False, deck is not None)
+                # Wait to enable the watchdog or send any commands until focused.
+                continue
+            if not focused_once:
+                focused_once = True
+                gate.renew_control_lease()
+            keys = pg.key.get_pressed()
+            thrust = max(0., min(60000., thrust+12000*dt*(keys[pg.K_UP]-keys[pg.K_DOWN])))
+            pilot = PilotInput(10.*(keys[pg.K_d]-keys[pg.K_a]), 10.*(keys[pg.K_w]-keys[pg.K_s]),
+                               25.*(keys[pg.K_q]-keys[pg.K_e]), int(thrust))
+            held = bool(keys[pg.K_SPACE])
+            if deck is not None:
+                record = deck.take()
+                now = time.monotonic()
+                if deck.error:
+                    lease.stop(deck.error)
+                elif record is not None:
+                    lease.offer(record['frame_id'], record['tensor'], record['host_record_received_s'], now)
+            else:
+                now = time.monotonic()
+                mock_keys = {pg.K_0: 0, pg.K_1: 1, pg.K_2: 2}
+                # Use the most recent synthetic observation in this event batch.
+                for event in reversed(events):
+                    if event.type == pg.KEYDOWN and event.key in mock_keys:
+                        frame_id += 1
+                        lease.offer(frame_id, simulated_tensor(mock_keys[event.key]), now, now)
+                        break
+            proposal = lease.sample(now)
+            command = mix_yaw(pilot, held, proposal)
+            if not gate.service_watchdog():
+                break
+            send_bench_setpoint(gate, send, command)
+            gate.renew_control_lease()
+            count += 1
+            log.write(json.dumps(dict(host_checked_s=now, pilot=asdict(pilot), assist_held=held,
+                                      proposal=proposal, output=asdict(replace(command, thrust=0))),
+                                 allow_nan=False)+'\n')
+            log.flush()
+            draw(pg, screen, font, pilot, command, proposal, held, deck is not None)
+    finally:
+        if not gate.latched:
+            result = gate.cut('bench ended')
+    return dict(ticks_sent=count, stop_reason=gate.reason, stop_result=result)
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--bench-radio', action='store_true')
+    parser.add_argument('--props-off', action='store_true')
+    parser.add_argument('--uri', default='radio://0/90/2M/E7E7E7E704')
+    parser.add_argument('--host', default='192.168.4.1')
+    parser.add_argument('--interface', default='wlp0s20f3')
+    parser.add_argument('--seconds', type=float, default=45)
+    parser.add_argument('--output', type=Path, required=True)
+    args = parser.parse_args(argv)
+    if not math.isfinite(args.seconds) or not 0 < args.seconds <= 120:
+        parser.error('seconds must be in (0, 120]')
+    if args.bench_radio:
+        if not args.props_off or not args.uri.startswith('radio://') or not sys.stdin.isatty():
+            parser.error('radio bench requires --props-off, a radio URI and an interactive terminal')
+        print('Power off the drone and remove all four propellers. Close cfclient and any other radio or AI Deck client.')
+        if input('Type disabled to confirm all four propellers are removed: ').strip().lower() != 'disabled':
+            return 1
+        print('Power on. Connect Crazyradio and the AI Deck Wi-Fi. Keep Wi-Fi power saving off.')
+        if input('Type ready to begin the zero-thrust test: ').strip().lower() != 'ready':
+            return 1
+    args.output.mkdir(parents=True, exist_ok=False)
+
+    import pygame as pg
+    pg.display.init()
+    live = args.bench_radio
+    report = dict(mode='radio_zero_thrust' if live else 'offline_synthetic', status='started',
+                  thrust_sent=0, arming_requests_sent=0, locked_before=None, locked_after=None)
+    gate = None
+    try:
+        with ExitStack() as stack, shutdown_signals():
+            deck = None
+            lost = threading.Event()
+            if live:
+                import cflib.crtp
+                from cflib.crazyflie import Crazyflie
+                from cflib.crazyflie.syncCrazyflie import SyncCrazyflie
+                cflib.crtp.init_drivers()
+                deck = stack.enter_context(LiveDeck(args.host, args.interface, args.output, args.seconds))
+                cf = stack.enter_context(SyncCrazyflie(args.uri, cf=Crazyflie())).cf
+                cf.connection_lost.add_callback(lambda *unused: lost.set())
+                cf.disconnected.add_callback(lambda *unused: lost.set())
+                if cf.platform.get_protocol_version() < 12:
+                    raise RuntimeError('This bench needs supervisor protocol 12 or newer for lock readback')
+                report['locked_before'] = cf.supervisor.is_locked
+                if report['locked_before'] or cf.supervisor.is_armed:
+                    raise RuntimeError('Start with a power-cycled, disarmed Crazyflie')
+                emergency, watchdog = supervisor_callbacks(cf)
+                send = cf.commander.send_setpoint
+            else:
+                emergency = watchdog = lambda: None
+                send = lambda *unused: None
+            gate = SafetyGate(emergency, watchdog)
+            with (args.output/'commands.jsonl').open('x') as log:
+                report.update(run_loop(pg, gate, send, args.seconds, log, deck, lost))
+            if live and not lost.is_set():
+                time.sleep(.12)  # Let cflib's initial supervisor state cache expire.
+                report['locked_after'] = cf.supervisor.is_locked
+            report['status'] = 'finished'
+    except (KeyboardInterrupt, ShutdownRequested):
+        report['status'] = 'interrupted'
+        return 1
+    except Exception as error:
+        report.update(status='failed', error=f'{type(error).__name__}: {error}')
+        return 1
+    finally:
+        pg.quit()
+        if gate is not None:
+            report['stop_reason'] = gate.reason
+        (args.output/'summary.json').write_text(json.dumps(report, indent=2)+'\n')
+        print('Bench result', args.output, report, flush=True)
+    return 1 if live and not report['locked_after'] else 0
+
+
+if __name__ == '__main__':
+    raise SystemExit(main())

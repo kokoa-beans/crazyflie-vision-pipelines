@@ -19,7 +19,26 @@ For this MVP the laptop may decode/relay GAP8 outputs and provide position assis
 
 The default 0.35 s proposal lease uses **host result receipt**, not exposure time. It is checked on the monitor's 20 Hz sampling loop; it is not a hard real-time motor cutoff. At the historical 0.81 results/s, proposals can expire between every inference. Unknown source buffering is unresolved. All outputs remain `proposed_only:true`, `valid_for_control:false`, `sensor_age_known:false`. The monitor does not send stop packets or any motor commands.
 
-## Next physical checkpoint: combined follower and ArUco bench
+## Yaw-only pilot assist bench
+
+This is the current MVP checkpoint. The laptop hosts the controls and sends setpoints over Crazyradio. The AI Deck still supplies person direction. The assist changes yaw while Space is held and a fresh turn prediction is available. The pilot supplies roll, pitch and thrust. Manual yaw takes priority. Enter latches the cut in the same process that sends setpoints. Losing window focus also latches a cut. The Crazyflie supervisor locks on receipt of a stop, which stops the motors and requires a reboot. [Bitcraze supervisor documentation](https://www.bitcraze.io/documentation/repository/crazyflie-firmware/master/functional-areas/supervisor/#emergency-stops)
+
+Run the bench from `aideck-person-following` with the existing host Python:
+
+```bash
+/home/black-book/.pyenv/versions/3.10.20/bin/python3 -B tools/yaw_assist_bench.py \
+  --output "data/yaw-bench-$(date +%Y%m%d-%H%M%S)"
+```
+
+The default rehearses the controls using synthetic predictions and a simulated transport. Hold Space and tap `1` or `2` for model yaw. Press `0` for target loss. Use Q or E to override yaw, WASD for pitch and roll, and Up or Down to adjust simulated thrust. Press Enter to end the run. This exercise displays setpoints and does not simulate aircraft dynamics.
+
+Add `--bench-radio --props-off` once all four propellers are physically removed and the Crazyflie is disarmed. Close cfclient and other AI Deck clients. The prompts cover when to power up and join the AI Deck Wi-Fi. Radio mode receives live deck predictions and sends zero thrust on every tick. Keep the bench window focused and Enter within reach. Press Enter and check `summary.json` for `stop_reason` equal to `keyboard Enter` and `locked_after` equal to `true`. Share the output folder for review. If you are the person in view, have someone at the laptop hold Space and exercise the stop, or position the laptop where you can reach it while in view.
+
+The flight version still needs a pilot input path demonstrated in manual flight. A mapped gamepad connected to the laptop is the normal cfclient option. Digital keys are available in the rehearsal and the zero-thrust bench. [Bitcraze input guide](https://www.bitcraze.io/documentation/repository/crazyflie-clients-python/master/userguides/inputdevices/)
+
+<a id="next-physical-checkpoint-combined-follower-and-aruco-bench"></a>
+
+## Combined follower and ArUco bench
 
 Start with this combined run to exercise both inputs together. With power off, verify propulsion is disabled. Fix the iPhone on USB tethering with DroidCam open and the 80 mm marker on the drone facing it. Plug in Crazyradio. Start the runner and follow the power-up prompt. Connect the laptop’s Wi-Fi to **WiFi streaming example** with power saving off and close other camera stream clients. Use the arrangement matching the actual setup. `mixed-two-two` means unplugging two motors and removing the other two propellers. Use `props-removed` if all four props are removed.
 

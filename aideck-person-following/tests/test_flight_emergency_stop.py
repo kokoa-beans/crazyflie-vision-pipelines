@@ -122,7 +122,7 @@ class FlightEmergencyTests(unittest.TestCase):
                          [bytes([CMD_EMERGENCY_STOP]), bytes([CMD_EMERGENCY_STOP_WATCHDOG])])
 
     def test_keys_and_missing_supervisor(self):
-        for key in (" ", "q", "Q", "\x03"):
+        for key in ("\r", "\n", " ", "q", "Q", "\x03"):
             self.assertTrue(is_cut_key(key))
         self.assertFalse(is_cut_key("a"))
         with self.assertRaises(RuntimeError):
@@ -143,7 +143,7 @@ class FlightEmergencyTests(unittest.TestCase):
     def test_offline_cli_accepts_queued_cut_key_and_exits(self):
         master, slave = pty.openpty()
         try:
-            os.write(master, b"q")
+            os.write(master, b"\r")
             proc = subprocess.Popen(
                 [sys.executable, "-B", "tools/flight_emergency_stop.py", "--seconds", "2"],
                 stdin=slave, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)

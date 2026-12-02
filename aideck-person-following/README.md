@@ -28,6 +28,9 @@ The `xbin9_size_bucket4` head contains nine horizontal-bin logits, one visibilit
 | `tools/follow_runtime.py`, `tools/monitor_aideck_follow.py` | Expiring, capped GAP8 proposals; user-run receive-only bench, plan-only by default |
 | `tools/gvsoc_follow_runner.py`, `tools/run_crazysim_follow.py` | Optional camera → GVSOC → Crazyflie SITL bridge |
 | `tools/flight_emergency_stop.py` | Separate stop/watchdog bench harness; not integrated flight protection |
+| `tools/yaw_assist_bench.py` | Laptop keyboard rehearsal and propeller-free AI Deck yaw and Enter-stop test |
+
+For the pilot-assisted MVP, start with the [yaw-only bench](../docs/model_driven_mvp.md#yaw-only-pilot-assist-bench). It uses one command path for pilot input, model yaw and Enter stop.
 
 ## Verified checkpoints and limits
 
