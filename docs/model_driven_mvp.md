@@ -39,6 +39,8 @@ For unlimited time at each move, add `--manual-stages`. In that mode, the script
 
 ## Yaw-only pilot assist bench
 
+For an adult pilot to check the laptop keyboard and emergency stop on the radio link, use `--manual-only --bench-radio --props-off`. Keep all four propellers removed and close other radio clients. This mode opens the keyboard window without either camera stream. Use WASD for tilt, Q/E for yaw, and Enter for the supervisor cut. Up and Down display simulated thrust. Every radio command carries zero thrust. The result folder records the keyboard inputs and whether the supervisor locked.
+
 **Bench result:** Enter changed the supervisor from unlocked to locked after 749 zero-thrust setpoints. The latest run verified both yaw signs with saved model inputs. Eight model predictions supplied yaw on 83 of 1,353 zero-thrust ticks. The supervisor locked when the timer ended. [Enter stop](evidence/yaw_bench_20261201.json) · [Both yaw directions](evidence/yaw_both_directions_20261201.json).
 
 This is the current MVP checkpoint. The laptop hosts the controls and sends setpoints over Crazyradio. The AI Deck still supplies person direction. The assist changes yaw while Space is held and a fresh turn prediction is available. The pilot supplies roll, pitch and thrust. Manual yaw takes priority. Enter latches the cut in the same process that sends setpoints. Losing window focus also latches a cut. The Crazyflie supervisor locks on receipt of a stop, which stops the motors and requires a reboot. [Bitcraze supervisor documentation](https://www.bitcraze.io/documentation/repository/crazyflie-firmware/master/functional-areas/supervisor/#emergency-stops)

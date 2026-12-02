@@ -76,6 +76,27 @@ class YawBenchTests(unittest.TestCase):
         self.assertEqual(result['stop_reason'], 'keyboard Enter')
         self.assertEqual(cut.call_count, 3)
 
+    def test_manual_only_uses_pilot_yaw_and_ignores_assist_keys(self):
+        pg = Mock()
+        keys = ('K_UP', 'K_DOWN', 'K_d', 'K_a', 'K_w', 'K_s', 'K_q', 'K_e', 'K_SPACE')
+        for name in (*keys, 'KEYDOWN', 'QUIT', 'WINDOWFOCUSLOST', 'K_RETURN', 'K_KP_ENTER', 'K_1'):
+            setattr(pg, name, name)
+        pg.event.get.side_effect = [[SimpleNamespace(type=pg.KEYDOWN, key=pg.K_1)],
+                                    [SimpleNamespace(type=pg.KEYDOWN, key=pg.K_RETURN)]]
+        pg.key.get_focused.return_value = True
+        pg.key.get_pressed.return_value = {name: name in ('K_q', 'K_SPACE', 'K_UP') for name in keys}
+        pg.time.Clock.return_value.tick.return_value = 33
+        send = Mock()
+        gate = SafetyGate(Mock(), Mock())
+        log = io.StringIO()
+        with patch('tools.yaw_assist_bench.draw'):
+            result = run_loop(pg, gate, send, 2, log, manual_only=True)
+        send.assert_called_once_with(0., 0., 25., 0)
+        row = json.loads(log.getvalue())
+        self.assertFalse(row['assist_held'])
+        self.assertEqual(row['proposal']['status'], 'awaiting_model')
+        self.assertEqual(result['stop_reason'], 'keyboard Enter')
+
 
 if __name__ == '__main__':
     unittest.main()

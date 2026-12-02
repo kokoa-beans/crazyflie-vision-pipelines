@@ -12,6 +12,8 @@ The physical run collected 390 samples, including 241 during the three holds. Th
 
 ## Laptop yaw-assist rehearsal
 
+The manual-only keyboard bench bypasses the model stream and retains the zero-thrust radio path. An offline check verified that pilot yaw passes through, assist keys have no effect, and Enter latches the cut before another command.
+
 The offline tests verify that a fresh turn changes only yaw, manual yaw overrides it, and expiry restores the pilot's input. The bench forces zero thrust, and Enter cuts before the next command. A headless pygame event reached the same cut path. Radio reception, supervisor lock readback and flight still need user-run verification. [Yaw bench procedure](model_driven_mvp.md#yaw-only-pilot-assist-bench).
 
 The first user-run bench opened the radio and reported an unlocked supervisor, then hit the old startup check that also rejected the armed state. The bench now accepts an idle auto-armed controller, records supervisor flags before and after the run, and gives cflib a writable cache inside the session folder. The startup regression is verified with mocked supervisor states. [Bitcraze arming behavior](https://www.bitcraze.io/documentation/repository/crazyflie-firmware/master/functional-areas/supervisor/arming/).
