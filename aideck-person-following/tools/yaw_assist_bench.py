@@ -51,6 +51,23 @@ def send_bench_setpoint(gate, send, command):
     gate.send_control(lambda: send(command.roll, command.pitch, command.yaw, 0))
 
 
+def check_bench_start(supervisor, report):
+    states = supervisor.read_state_list()
+    report['supervisor_before'] = states
+    if not states:
+        raise RuntimeError('No usable supervisor state. Keep the drone level and check the radio link.')
+    report['locked_before'] = 'Is locked' in states
+    report['armed_before'] = 'Is armed' in states
+    report['auto_armed_before'] = 'Is auto armed' in states
+    if report['locked_before']:
+        raise RuntimeError('Supervisor is locked. Power-cycle the propeller-free Crazyflie before retrying.')
+    if any(state in states for state in ('Is flying', 'Is tumbled', 'Is crashed', 'HL control is active')):
+        raise RuntimeError('Start with the Crazyflie idle, level, and clear of other flight commands.')
+    # Brushed Crazyflie firmware normally arms on its own at startup.
+    if report['armed_before'] and not report['auto_armed_before']:
+        raise RuntimeError('Manually armed Crazyflie. Disarm before starting the zero-thrust bench.')
+
+
 class LiveDeck:
     def __init__(self, host, interface, folder, seconds):
         self.host, self.interface, self.folder, self.seconds = host, interface, folder, seconds
@@ -234,14 +251,12 @@ def main(argv=None):
                 from cflib.crazyflie.syncCrazyflie import SyncCrazyflie
                 cflib.crtp.init_drivers()
                 deck = stack.enter_context(LiveDeck(args.host, args.interface, args.output, args.seconds))
-                cf = stack.enter_context(SyncCrazyflie(args.uri, cf=Crazyflie())).cf
+                cf = stack.enter_context(SyncCrazyflie(args.uri, cf=Crazyflie(rw_cache=str(args.output/'cf_cache')))).cf
                 cf.connection_lost.add_callback(lambda *unused: lost.set())
                 cf.disconnected.add_callback(lambda *unused: lost.set())
                 if cf.platform.get_protocol_version() < 12:
                     raise RuntimeError('This bench needs supervisor protocol 12 or newer for lock readback')
-                report['locked_before'] = cf.supervisor.is_locked
-                if report['locked_before'] or cf.supervisor.is_armed:
-                    raise RuntimeError('Start with a power-cycled, disarmed Crazyflie')
+                check_bench_start(cf.supervisor, report)
                 emergency, watchdog = supervisor_callbacks(cf)
                 send = cf.commander.send_setpoint
             else:
@@ -252,7 +267,9 @@ def main(argv=None):
                 report.update(run_loop(pg, gate, send, args.seconds, log, deck, lost))
             if live and not lost.is_set():
                 time.sleep(.12)  # Let cflib's initial supervisor state cache expire.
-                report['locked_after'] = cf.supervisor.is_locked
+                report['supervisor_after'] = cf.supervisor.read_state_list()
+                if report['supervisor_after']:
+                    report['locked_after'] = 'Is locked' in report['supervisor_after']
             report['status'] = 'finished'
     except (KeyboardInterrupt, ShutdownRequested):
         report['status'] = 'interrupted'

@@ -6,10 +6,27 @@ from unittest.mock import Mock, patch
 
 from tools.flight_emergency_stop import SafetyGate, StopLatched
 from tools.follow_runtime import ModelProposalLease
-from tools.yaw_assist_bench import PilotInput, mix_yaw, run_loop, send_bench_setpoint, simulated_tensor
+from tools.yaw_assist_bench import (
+    PilotInput, check_bench_start, mix_yaw, run_loop, send_bench_setpoint, simulated_tensor,
+)
 
 
 class YawBenchTests(unittest.TestCase):
+    def test_start_allows_idle_auto_arming_but_rejects_unsafe_or_unknown_state(self):
+        supervisor = Mock()
+        supervisor.read_state_list.return_value = ['Is armed', 'Is auto armed', 'Can fly']
+        report = {}
+        check_bench_start(supervisor, report)
+        self.assertTrue(report['armed_before'] and report['auto_armed_before'])
+        self.assertFalse(report['locked_before'])
+        for flags in ([], ['Is armed'], ['Is locked'], ['Is auto armed', 'Is flying'],
+                      ['Is auto armed', 'Is tumbled'], ['Is auto armed', 'HL control is active']):
+            with self.subTest(flags=flags), self.assertRaises(RuntimeError):
+                supervisor.read_state_list.return_value = flags
+                check_bench_start(supervisor, {})
+        supervisor.read_state_list.return_value = ['Can be armed']
+        check_bench_start(supervisor, {})
+
     def test_model_changes_only_yaw_while_requested_and_expires(self):
         pilot = PilotInput(4., -3., 0., 21800)
         lease = ModelProposalLease()

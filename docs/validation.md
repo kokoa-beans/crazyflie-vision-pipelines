@@ -4,6 +4,8 @@
 
 The offline tests verify that a fresh turn changes only yaw, manual yaw overrides it, and expiry restores the pilot's input. The bench forces zero thrust, and Enter cuts before the next command. A headless pygame event reached the same cut path. Radio reception, supervisor lock readback and flight still need user-run verification. [Yaw bench procedure](model_driven_mvp.md#yaw-only-pilot-assist-bench).
 
+The first user-run bench opened the radio and reported an unlocked supervisor, then hit the old startup check that also rejected the armed state. The bench now accepts an idle auto-armed controller, records supervisor flags before and after the run, and gives cflib a writable cache inside the session folder. The startup regression is verified with mocked supervisor states. [Bitcraze arming behavior](https://www.bitcraze.io/documentation/repository/crazyflie-firmware/master/functional-areas/supervisor/arming/).
+
 ## Combined model and ArUco bench preparation — 2026-12-01
 
 The optional `--with-follower` bench runs the model stream and estimator feed together after alignment. The model lease and position bridge retain their existing host-age limits. A mocked combined phase verified that camera rejection, camera silence and model expiry each suppress logged motion. A synthetic PFV1 packet passed through the live reader code with a fake socket, then through the proposal and position gates. Plan-only mode opened no hardware. The ArUco suite ran 148 tests with one existing sandbox skip. The follower suite ran 39 tests with one optional export test skipped. The user-run physical combination, estimator response and flight remain to be measured. [Combined bench procedure](model_driven_mvp.md#next-physical-checkpoint-combined-follower-and-aruco-bench).
