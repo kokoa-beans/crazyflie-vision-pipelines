@@ -1,5 +1,9 @@
 # Validation snapshot — 2026-11-13
 
+## Follower visibility follow-up — 2026-12-01
+
+The second 30 s retry with power saving off delivered 23 consecutive predictions at 0.79 Hz. The maximum result gap was 1.81 s across 22 intervals. The model output 12 target-absent results, six turns, three back-away proposals and two distance holds. Between frames 15 and 16 the centered person moved closer, the size bucket changed from 2 to 3, and the policy changed from hold to back away. The person was visible in several farther inputs marked absent. No approach or empty-scene interval was observed. The floating-point checkpoint marked 11 of the same 23 inputs visible and agreed on 21 visibility decisions. All 24 image pairs, 71 record checksums and 595 logged proposal rows were verified offline. [Aggregate evidence](evidence/model_runtime_visibility_20261201.json).
+
 ## Follower streaming retry and visibility review — 2026-12-01
 
 With Wi-Fi power saving recorded off at startup, the user received 24 complete predictions in 30 seconds. The median result interval was 1.23 s and the maximum was 1.25 s across 23 intervals. All 24 raw/input pairs, 72 record checksums and 595 replayed proposal rows matched. The deployed model produced 22 target-absent results and two turn proposals. The floating-point checkpoint marked four of the same 24 staged inputs visible. Both versions missed the person in several full-body views in the dim, backlit sequence. The next capture compares recognition under brighter front lighting. [Aggregate retry evidence](evidence/model_runtime_retry_20261201.json).

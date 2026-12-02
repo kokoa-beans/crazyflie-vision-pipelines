@@ -1,0 +1,91 @@
+{
+  "run": "model-runtime-20261201-201251",
+  "captured_by_user": true,
+  "duration_s": 30.000622677005595,
+  "stream_review": "sustained for the recorded interval",
+  "wifi_power_save_at_start": "off",
+  "complete_predictions": 23,
+  "frame_range": [
+    1,
+    23
+  ],
+  "first_to_last_result_hz": 0.7908042765123227,
+  "whole_run_result_hz": 0.7666507541401358,
+  "result_interval_s": {
+    "median": 1.2390350664936705,
+    "max": 1.81494909801404,
+    "interval_count": 22
+  },
+  "last_result_age_at_stop_s": 0.9428107940184418,
+  "frame_in_progress_at_stop": 24,
+  "matched_preprocessing_pairs": 24,
+  "matched_record_checksums": 71,
+  "proposal_replay_rows_matched": 595,
+  "proposal_row_counts": {
+    "awaiting_model": 25,
+    "model_proposal": 160,
+    "expired": 410
+  },
+  "nonzero_proposal_rows": 63,
+  "model_actions": {
+    "approach": 0,
+    "distance_hold": 2,
+    "back_away": 3,
+    "turn": 6,
+    "target_absent": 12
+  },
+  "model_visible_outputs": 11,
+  "motor_commands_sent": 0,
+  "mean_stage_ms": {
+    "capture_us": 73.51360869565218,
+    "preprocess_us": 101.37526086956521,
+    "inference_us": 612.5049565217391
+  },
+  "visual_review": {
+    "scope": "Qualitative review of the square staged model inputs",
+    "person_visible_or_partially_visible_in_each_completed_input": true,
+    "empty_scene_observed": false,
+    "examples": [
+      {
+        "frame_id": 15,
+        "result_elapsed_s": 19.17035043699434,
+        "action": "distance_hold",
+        "apparent_size_bucket": 2
+      },
+      {
+        "frame_id": 16,
+        "result_elapsed_s": 20.409001638996415,
+        "action": "back_away",
+        "apparent_size_bucket": 3
+      },
+      {
+        "frame_id": 21,
+        "result_elapsed_s": 26.58554781600833,
+        "action": "target_absent",
+        "apparent_size_bucket": 0,
+        "observation": "Person still visible farther back, near center"
+      }
+    ]
+  },
+  "float_replay": {
+    "checkpoint_sha256": "c523048c2703c731573388a7d594d453f238437e2825e956bd92258c8704987b",
+    "inputs": "same 23 staged grayscale inputs as float32 divided by 255",
+    "visibility_rule": "logit > 0",
+    "visible_outputs": 11,
+    "sign_agreement": 21,
+    "float_only_visible": 1,
+    "board_only_visible": 1
+  },
+  "limits": [
+    "The two 30-second runs used different framing and lighting. Visibility counts compare observed outputs, not a controlled accuracy test.",
+    "No empty-scene interval or approach proposal was observed.",
+    "The result gap and receipt expiry are host measurements. Sensor exposure delay, localization and physical following remain unverified."
+  ],
+  "source_sha256": {
+    "summary.json": "a60790528c453cf0a993dfe8afec3cca92baf1da3e044a70af4249425b0b4b35",
+    "results.jsonl": "0b74691b59355dc03da29b4444645902b55e0d154909bfffc805ee352030e8a5",
+    "records.jsonl": "7898cc6a2be02d31b8250c33b4f47cb30125afe349dee5bf570562cd4038dbfc",
+    "proposals.jsonl": "a6b472b7813f654036014bff485662d9b081214e2f170ecff1d545b00b2571d8",
+    "wifi_power_save.json": "99c1f1bbb3a3034f402ef877eebb52f02cc458a491ce5bba30811d7a0cba4c11"
+  }
+}

@@ -23,7 +23,7 @@ The default 0.35 s proposal lease uses **host result receipt**, not exposure tim
 
 **Review update:** the two first 60 s captures received only 7/2 predictions, then went silent for 51.3/57.6 s. They failed sustained-stream review despite the old timer-completion labels. All nine predictions were target absent; framing/lighting and the very small sample prevent a detection-accuracy conclusion. The newer run stayed powered and Wi-Fi-connected per operator confirmation. The host's Wi-Fi power saving was ON at later inspection. This is a hypothesis for the stalls, not a proven cause. [Aggregate review](evidence/model_runtime_stalls_20261201.json).
 
-The subsequent 30 s retry started with power saving verified off. It received all 24 consecutive predictions through frame 24, with frame 25 in progress at the scheduled stop. Visibility was positive on two frames and led to two turn proposals. The other 22 outputs were target absent despite clear person presence in several model inputs. The original floating-point checkpoint marked four of the same 24 inputs visible. Recognition in brighter conditions is the next bench check, and repeat streaming reliability remains open. [Retry evidence](evidence/model_runtime_retry_20261201.json).
+Two 30 s retries started with power saving verified off and streamed until the scheduled stop. The first received 24 consecutive predictions, of which two marked the person visible. The second received 23 predictions, of which 11 marked the person visible. The second run produced hold, back-away and turn proposals, and missed the person in several farther views. The staging images contain no empty interval, and no approach proposal was recorded. [Latest review](evidence/model_runtime_visibility_20261201.json) · [Previous retry](evidence/model_runtime_retry_20261201.json).
 
 The host now fails after `--no-result-timeout 5` seconds without a result and captures the receiver's partial-read/record state. It reads the Wi-Fi power-saving state into `wifi_power_save.json`; this is evidence only and never changes network settings. On terminal failure the summary retains a stopped final proposal. It does not operate a physical kill switch. Raw source files from both original captures were preserved.
 
@@ -36,7 +36,7 @@ sudo iw dev wlp0s20f3 set power_save off
 iw dev wlp0s20f3 get power_save
 ```
 
-Check for `Power save: off` after reconnecting and before typing `ready`. Leave propulsion disabled. Set the camera up in daylight or a well-lit room, with light on the front of the person and a full-body view near the center. Leave the view empty for about five seconds, hold still in the center for about ten seconds, then take a small step toward or away from the camera, hold again, and leave the frame at the end. These holds make the visible and empty periods easier to identify in the saved frames.
+Check for `Power save: off` after reconnecting and before typing `ready`. Leave propulsion disabled. Set up in daylight or a well-lit room, with light on the front of the person and an unobstructed view. Hold still in the center for about six seconds at each of three distances, starting farther away and moving straight toward the camera. Keep your body in the square center crop. Step fully out of view and leave the frame empty for at least five seconds before the timer ends. The three stationary views help check whether the model moves from approach to hold to back away. The empty view checks whether motion proposals stop on target loss.
 
 From the repository's `aideck-person-following/` directory:
 
@@ -49,7 +49,7 @@ From the repository's `aideck-person-following/` directory:
 
 `mixed-two-two` means two motors electrically disconnected and the **other two** propellers removed. Every motor retaining a propeller must be disconnected. If all four props are removed, use `--motor-safety props-removed` instead. The script requires `disabled` with power off, then tells the operator to power the stationary drone, connect laptop Wi-Fi to `WiFi streaming example` and type `ready`. It checks/binds the direct Wi-Fi route before opening the stream. Historical interface is `wlp0s20f3`; pass `--interface` if it changed. This is user-run, with no radio or aircraft control connection.
 
-Stand centered in the drone camera's view, pause, move slowly toward/away, briefly step out of view and return. This checks model decisions and response gaps, not flight. Q in the terminal followed by Enter is not implemented as a special command here: **Ctrl+C ends the receive-only capture and logs a stopped final proposal; it is not a drone emergency stop**. Send the output folder for offline review.
+Follow the distance holds and empty interval above. **Ctrl+C ends the receive-only capture and logs a stopped final proposal.** Send the output folder for offline review.
 
 Inspect `summary.json`, `results.jsonl`, `records.jsonl`, `proposals.jsonl` and any sampled PNGs. The receive cadence, eligible intent duty cycle, target-absent outputs, transport failures and expiry intervals matter. A successful capture does not establish detector accuracy or physical flight readiness. The old firmware's 120-frame lifetime remains until a new image is deliberately installed.
 
