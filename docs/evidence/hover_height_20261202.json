@@ -55,7 +55,7 @@
       "return_offset_m": 1.4326171875
     }
   },
-  "return_comparison_depends_on_same_support": true,
+  "operator_confirmed_return_to_original_spot": true,
   "motor_commands_sent": 0,
   "flight_tested": false,
   "source_sha256": {
