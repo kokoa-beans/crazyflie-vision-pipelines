@@ -6,7 +6,7 @@ DroidCam sends JPEGs from a fixed iPhone to the laptop over USB. The laptop esti
 
 ## Upward-facing ArUco height test
 
-[Setup and commands](docs/camera_benches.md#upward-facing-aruco-height-test) for a continuous pose sweep with a downward-facing tag. The live preview shows position and angles, and the runner pairs periodic photos with rows in `pose_trace.csv`. Physical results are pending.
+[Setup and commands](docs/camera_benches.md#upward-facing-aruco-height-test) for a continuous pose sweep with a downward-facing tag. The live preview shows position and angles, and the runner pairs periodic photos with rows in `pose_trace.csv`. The [fast detector's phone sweep](../docs/validation.md#fast-aruco-live-sweep--2026-12-03) produced about 19 screened XYZ updates per second, with a longest gap of 1.43 s.
 
 Use the [continuous detector sweep](docs/camera_benches.md#compare-detector-modes-during-a-sweep) to compare tracking coverage and host processing time over the range you choose.
 

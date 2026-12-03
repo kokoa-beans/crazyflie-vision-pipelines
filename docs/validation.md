@@ -17,6 +17,22 @@ The sweep images were used during tuning. All source JPEG hashes matched the cap
 
 The clean positioning suite passed 159 tests with one sandbox skip.
 
+## Fast ArUco live sweep — 2026-12-03
+
+A user-run, camera-only sweep with a 40 mm underside tag completed with 1,187 detections and 1,136 screened positions over 1,212 processed frames. Screened camera Z ranged from 26.4 to 116.8 cm. Both streams received JPEGs at about 30 fps.
+
+| Metric after the first 2 seconds | Earlier legacy sweep | Fast sweep |
+| --- | ---: | ---: |
+| Detections / processed frames | 329/510 | 1,140/1,165 |
+| Screened XYZ / processed frames | 223/510 | 1,091/1,165 |
+| Screened XYZ per second | 4.0 | 19.3 |
+| JPEG receipt to pose processing, p95 | 147 ms | 106 ms |
+| Longest interval between screened XYZ updates | 7.23 s | 1.43 s |
+
+The physical sweeps followed different motions. On a paired offline replay of the fast sweep's 29 saved JPEGs, all JPEG hashes matched, and the fast detector found 29 tags against 26 for legacy. The fast mode recovered three detections and retained all detections from the legacy replay. Median JPEG decode and pose time was 32 ms with fast and 98 ms with legacy on this replay.
+
+The lowest local screening pass rate was 83.8% near 44.5 cm of raw estimated depth, using an 80-sample window. Frames with no detection have unknown depth. The test measures tracking availability and host processing time. Absolute height accuracy, exposure delay, radio delivery and estimator response remain unmeasured in this run.
+
 ## Camera-to-estimator latency bench
 
 Plan-only verified a continuous vertical sweep with the 40 mm marker option. A mocked feed verified timing stamps for delivered external positions and their absence on rejected frames. Synthetic logs verified matching camera frame IDs to send calls, reference crossings at different measured heights, and unavailable telemetry results. Physical reference timing, Crazyradio and EKF response are pending. [Latency procedure](../aruco-positioning/docs/estimator_bench.md#measure-camera-to-estimator-latency)
