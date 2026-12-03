@@ -1,29 +1,26 @@
 # Crazyflie vision pipelines
 
-Two vision pipelines for a Crazyflie 2.1, organized from the existing working projects. The current MVP combines them: **the trained AI-Deck model initiates following; external ArUco supplies drone position**. The person does not need a marker. See the [MVP checkpoint and user-run commands](docs/model_driven_mvp.md).
+Two vision pipelines for a Crazyflie 2.1. The AI-Deck model estimates person visibility and direction. A fixed iPhone estimates drone pose for external positioning. A close-range hover is the first flight milestone. The [following MVP guide](docs/model_driven_mvp.md) describes how the two pipelines would work together.
 
 | Pipeline | Runs on | Current result |
 | --- | --- | --- |
-| [AI-Deck person following](aideck-person-following/README.md) | GAP8 inference; laptop decoding/relay | Reactivated for model-driven following. Continuous camera firmware built; expiring proposal monitor software-tested. New image not flashed. |
-| [ArUco positioning](aruco-positioning/README.md) | Fixed iPhone camera → USB → laptop | Close-range estimator integration is prepared. Medium reliability is logged and deferred; no physical hover yet. |
+| [AI-Deck person following](aideck-person-following/README.md) | GAP8 inference and laptop monitoring | Recorded physical camera inference and propellers-off yaw-assist telemetry. Continuous camera and onboard yaw diagnostic images were built. |
+| [External iPhone positioning](aruco-positioning/README.md) | DroidCam over USB and laptop pose estimation | Close-range detection has physical evidence. Estimator alignment retest, upward-facing height capture, and markerless review are pending. |
 
-Neither pipeline has established autonomous physical flight. ArUco camera tools and replay previews send no aircraft commands; a separate bench can explicitly opt into diagnostic position feedback with propellers removed. The AI-Deck simulator bridge sends commands to SITL; its physical camera logger records proposals only.
-
-Current priority: close-range model-driven following, with a stable hover as its prerequisite. Medium reliability is an [open deferred issue](docs/issues/001-medium-tracking.md). The [external-position estimator bench](aruco-positioning/docs/estimator_bench.md) stopped during alignment in two user-run attempts; its latest fix awaits physical retest. No external positions were sent in those attempts. The bench is not a flight controller.
-
-## Measured progress
-
-![ArUco detection and XYZ acceptance during the latest medium movement checks](docs/figures/medium_motion_20261116.png)
-
-Latest physical medium checks: all five clips completed, but **0/1,114 processed frames** passed XYZ screening. Still detection was high; movement detection was 61.7%. The controller preview stayed blocked. The cover/recovery fraction includes an intentional roughly seven-second cover. These full-clip counts include startup and are not accuracy measurements. [Numerical data and source hashes](docs/evidence/medium_motion_20261116.json). Earlier stationary and synthetic comparisons remain in the pipeline README.
+ArUco fusion and controlled flight are still pending. The last two physical estimator bench attempts ended during alignment, with zero external position packets sent. [Validation record](docs/validation.md)
 
 ## Start here
 
-Each directory is a standalone working root: `cd` into it before running its commands. Both READMEs describe the data flow, important files, checks and limitations. [Validation status](docs/validation.md) separates historical physical results from checks run on this source snapshot.
+- Test a tag under the drone with the [upward-facing height bench](aruco-positioning/docs/camera_benches.md#upward-facing-aruco-height-test), or try the [markerless saved-frame bench](aruco-positioning/docs/camera_benches.md#markerless-iphone-pose-bench).
+- Run the [propulsion-disabled estimator bench](aruco-positioning/docs/estimator_bench.md) for the upright-tag setup.
+- Find the [AI-Deck bench commands and build procedures](docs/model_driven_mvp.md) for onboard height telemetry, yaw, and follower streaming.
+- Read the [validation record](docs/validation.md), [evidence index](docs/evidence/README.md), and [deferred medium-range issue](docs/issues/001-medium-tracking.md) for results and limitations.
+
+Run commands from the indicated pipeline directory. Each pipeline README describes its runtime and dependencies.
 
 Private captures, room/person images, datasets, recovery images and verbose logs stay outside Git. The ArUco directory includes one numerical, **device-specific provisional calibration**, plus generated checkerboard/marker assets. The AI-Deck directory includes the small model checkpoint, generated application and validation references.
 
-`SOURCE_MANIFEST.json` records source paths and original hashes. Packaging changes are listed separately; the original working projects are preserved. Third-party origins and license texts are listed in [THIRD_PARTY.md](THIRD_PARTY.md).
+[SOURCE_MANIFEST.json](SOURCE_MANIFEST.json) records the imported files and original hashes. [VALIDATION.json](VALIDATION.json) preserves early packaging and bench checks. Third-party origins and license texts are listed in [THIRD_PARTY.md](THIRD_PARTY.md).
 
 ## Offline checks
 
@@ -40,4 +37,4 @@ cd aideck-person-following
 
 These commands use saved/synthetic inputs and mocks; they do not start phone captures or operate a drone. See the pipeline READMEs for their different dependency environments.
 
-All README plots render from committed aggregate data with `python3 tools/render_readme_figures.py` (Matplotlib and NumPy). [Evidence notes](docs/evidence/README.md) explain their scope. Meaningful progress is committed and pushed to the private GitHub repository; a blocked push is reported as pending.
+Regenerate the figures from committed aggregates with `python3 tools/render_readme_figures.py` from the repo root. [Figure inputs and scope](docs/evidence/README.md#regenerate-the-figures)

@@ -1,6 +1,8 @@
-# Evidence behind the README figures
+# Evidence index
 
-The plotted inputs are aggregate extracts from existing local experiment records. Raw camera images, frame logs, room trajectories and network/device metadata are excluded. `provenance.json` records the original source paths relative to the source project and their SHA-256 hashes.
+The files below contain aggregate results from local experiments. Raw camera images, frame logs, room trajectories and network/device metadata stay local. [Validation record](../validation.md)
+
+## Figure inputs
 
 | Dataset | Evidence | Limits |
 | --- | --- | --- |
@@ -9,10 +11,23 @@ The plotted inputs are aggregate extracts from existing local experiment records
 | [aideck_validation.json](aideck_validation.json) | Three fixed-input hardware cold boots and a 25-frame live-camera retry | Instrumented timing, not an accuracy score. Proposals were logged, not sent to motors. Stage means and host interval are not additive. |
 | [medium_motion_20261116.json](medium_motion_20261116.json) | Five new physical candidate-v2 medium clips; full-clip detection and rejection counts | Includes startup and deliberate cover. All XYZ rejected; no metric accuracy or return-error ground truth. This file carries its own source hashes. |
 
+## Bench results
+
+| Bench | Aggregate results |
+| --- | --- |
+| External estimator alignment | [First attempt](integration_attempt_20261117.json) · [Direction fit and retry](integration_directions_20261117.json) |
+| Camera-only controller replay | [Relative-position preview](relative_preview.json) |
+| Follower proposal runtime | [Build and mock checks](model_runtime_20261201.json) · [Streaming stalls](model_runtime_stalls_20261201.json) · [Streaming retry](model_runtime_retry_20261201.json) · [Visibility follow-up](model_runtime_visibility_20261201.json) |
+| Pilot yaw assist | [Zero-thrust radio and Enter stop](yaw_bench_20261201.json) · [Live prediction expiry](yaw_model_bench_20261201.json) · [Both yaw directions](yaw_both_directions_20261201.json) |
+| Onboard yaw intent | [GAP8 build and native parity](onboard_yaw_bench_20261202.json) |
+| Onboard height estimate | [Two-support bench](hover_height_20261202.json) · [Guided drift and return bench](hover_height_guided_20261202.json) |
+
+## Regenerate the figures
+
 From the repository root:
 
 ```bash
 python3 tools/render_readme_figures.py
 ```
 
-The script uses Matplotlib/NumPy and only these committed JSON files; no phone, drone or private image access is required. It regenerates the README PNGs and SVGs under `docs/figures/`. Reading the source hashes requires the original local records; rendering the figures does not.
+The script uses Matplotlib, NumPy, and the four figure-input JSON files to generate PNG and SVG outputs under `docs/figures/`. [Provenance](provenance.json) records the source paths and hashes for the original aggregate inputs. Verifying those hashes requires the original local records.

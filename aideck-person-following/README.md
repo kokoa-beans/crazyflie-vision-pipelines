@@ -32,35 +32,20 @@ The `xbin9_size_bucket4` head contains nine horizontal-bin logits, one visibilit
 | `tools/yaw_assist_bench.py` | Laptop keyboard hover practice and propeller-free AI Deck yaw and Enter-stop test |
 | `tools/hover_height_bench.py` | Read-only propeller-free measurement of height estimate and barometer stability |
 
-For the pilot-assisted MVP, start with the [yaw-only bench](../docs/model_driven_mvp.md#yaw-only-pilot-assist-bench). It uses one command path for pilot input, model yaw and Enter stop.
+## Bench entry points
 
-## Verified checkpoints and limits
+- [Follower stream and framing](../docs/model_driven_mvp.md#follower-only-streaming-bench) for prediction cadence, coverage and target loss.
+- [Pilot yaw assist](../docs/model_driven_mvp.md#yaw-only-pilot-assist-bench) for keyboard practice and propellers-off radio checks.
+- [Onboard yaw intent](../docs/model_driven_mvp.md#onboard-yaw-intent-bench) for GAP8 decisions reported through the STM32 console.
+- [Onboard height estimate](../docs/model_driven_mvp.md#stationary-height-check) for stationary drift and a measured change of height.
 
-- The shipped application historically matched all 14 golden outputs and all nine layers in GVSOC.
-- Fixed-input hardware inference matched across three cold boots; two additional staged inputs also matched. These are numerical parity checks.
-- Stationary live-camera captures verified preprocessing and on-chip outputs. A 25-frame physical retry logged proposals at about **0.81 results/s**. No physical follow/motor commands were sent by that logger.
-- Detection robustness, multi-boot streaming reliability and physical following remain unvalidated. Simulator motion does not establish hardware flight readiness.
-- 2026-12-01: compiled a continuous camera variant with raw/input images at IDs 1,11,21,... and tensors at every inference. Generated weights/application unchanged; golden GVSOC output still exact. New image is local and **not flashed**. Seventeen new offline tests cover actual compiled loop configuration, model-derived actions, expiry, silent/fragmented input, ID restart rejection, sample preservation and default no-I/O behavior. Receipt expiry does not establish sensor freshness.
-
-## Current user-run checkpoint
-
-The first two 60 s attempts on 2026-12-01 received only 7 and 2 predictions, followed by 51.3 s and 57.6 s without results. All saved preprocessing/hash checks passed; all nine outputs reported target absent. The second saved frame visibly contains a partly obscured person, so that label is not proof no person was in view. The old `completed_pending_review` statuses describe timer completion and **do not pass sustained streaming**. [Offline review](../docs/evidence/model_runtime_stalls_20261201.json). Laptop Wi-Fi power saving was found ON afterward; its state during the captures and the stall cause remain unknown. The operator confirmed the newer run stayed powered and connected throughout.
-
-Two 30 s retries with power saving off at startup sustained streaming at 0.79–0.81 Hz. The latest run marked 11 of 23 frames visible, compared with 2 of 24 in the previous run. It showed a hold-to-back-away transition in the close region and still missed the person farther away. The next bench capture focuses on approach and target loss. [Latest review](../docs/evidence/model_runtime_visibility_20261201.json) · [Previous retry](../docs/evidence/model_runtime_retry_20261201.json).
-
-The monitor fails on five seconds without a new result, records byte and packet progress, and reports both first-to-last cadence and whole-run result rate. The 0.35 s proposal expiry runs independently of this diagnostic timeout.
-
-The existing installed image can first be checked with the receive-only monitor; it accepts the old full-image stream as well as the new sampled/tensors-only variants. From this directory:
+To inspect the receive-only monitor plan from this directory:
 
 ```bash
 /usr/bin/python3 -B tools/monitor_aideck_follow.py --plan-only
 ```
 
-The [MVP guide](../docs/model_driven_mvp.md) supplies the physical command and motor-disabled setup. This monitor has no radio or flight API. The diagnostic intent expires after 0.35 seconds of host receipt age, at the next sample; it may expire between every prediction at the historical 0.81 Hz cadence. That intentional behavior is **not** a validated flight setting. Do not extend the lease to conceal slow or interrupted inference.
-
-![Recorded GAP8 fixed-input cold-boot inference and stationary-camera timing](../docs/figures/aideck_measurements.png)
-
-The left panel shows one fixed-input inference per cold boot with exact input/tensor checks. The right shows means from a 25-frame camera retry; its logger only proposed commands. Stage timings and host cadence have different scopes and are not additive. [Numerical data](../docs/evidence/aideck_validation.json) · [source hashes](../docs/evidence/provenance.json).
+The [validation record](../docs/validation.md#ai-deck-person-following) covers GVSOC parity, physical inference and receipt cadence. Physical following remains pending.
 
 ## Check the packaged application
 

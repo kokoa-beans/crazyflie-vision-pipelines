@@ -1,4 +1,10 @@
-# Validation snapshot — 2026-11-13
+# Validation record
+
+This record includes software checks, simulator results, and user-run physical benches. [Evidence index](evidence/README.md)
+
+## Repository cleanup — 2026-12-03
+
+In a clean checkout, the ArUco suite passed 150 tests with one skip and the AI-Deck suite passed 47 with one skip. The archived handoff checksums, packaged application integrity, and all 13 C/Pillow preprocessing fixtures passed. Repository-relative documentation links and Bash examples passed static checks. The tracked tree had no byte-identical files after removing the redundant archived HybridFollow ONNX file.
 
 ## Upward-facing ArUco height test
 
@@ -81,6 +87,10 @@ The source project records exact nine-layer and final 14-value GVSOC parity for 
 
 Later hardware diagnostics matched the golden input/output on three cold boots, and two additional staged inputs matched simulator results. The separate physical camera path captured frames, verified preprocessing and logged follow proposals. One 25-frame retry reported about 613 ms instrumented inference and 0.81 results/s. These are historical project results; the publication pass does not repeat Docker, hardware or flight tests.
 
+![Fixed-input GAP8 cold-boot inference and stationary-camera timing](figures/aideck_measurements.png)
+
+The left panel covers one fixed-input inference per cold boot. The right covers stage means from the 25-frame stationary-camera retry. Stage timings and host cadence have different scopes. [Numerical inputs](evidence/aideck_validation.json)
+
 The optional CrazySim bridge is present as source, but depends on a separately modified simulator checkout. Its incoming-target test recorded reversal in simulation after a paused-sensor-cadence change. No equivalent physical following result exists.
 
 ## ArUco positioning
@@ -95,9 +105,15 @@ The fixed-camera stationary comparison used unknown absolute ranges and operator
 
 Medium rejections were due to the configured minimum marker edge, not complete loss of raw positions. Far had actual detection loss. All 81 original JPEG samples were hash/dimension checked locally. They are not published.
 
+[Stationary comparison plot](figures/aruco_availability.png) · [Synthetic corner comparison plot](figures/corner_refinement.png)
+
 On the same 17 settled medium samples, candidate corner refinement changed estimated-range standard deviation from 35.8 to 28.3 mm. The median model range also shifted substantially, so lower variation is not proof of accuracy. On synthetic 16-pixel markers, median known-corner RMS changed from 1.25 to 0.26 pixels; at 32 pixels it increased from 0.16 to 0.28 pixels. Detection counts stayed unchanged across 223 saved JPEGs. Those images remain private, and development data were reused during candidate selection.
 
 The measured 800 mm A/B/A test is postponed. The user supplied an unmeasured five-clip medium motion/cover/recovery capture on 2026-11-16; all five clips completed. Of 1,114 processed frames, 910 had raw XYZ, all rejected as too small; 204 had no detection. Every logged-only controller sample remained blocked. Movement detection was 140/227 (61.7%), including a 2.73 s loss. All 90 saved JPEG samples, receiver accounting and quality replay were verified. Screening remains unchanged; the candidate is explicit opt-in and never control-eligible. No camera capture was launched by the agent.
+
+![Detection and screened XYZ availability by medium-motion clip](figures/medium_motion_20261116.png)
+
+The clip denominators include startup. The stationary tag's shortest edge was about 18–19 px, below the 30 px screen. Host JPEG receipt was about 30 fps, and processing ranged from 11.7 to 12.4 fps. Exposure age remains unknown.
 
 The operator confirmed roughly seven seconds of marker cover, agreeing with a 6.87 s no-detection interval. Exact uncover/recovery latency is unknown. Both still clips were confirmed stationary at the designated medium area; precise marker-center/orientation replacement was not confirmed, so their 0.215 m raw median separation is not a measured return error. The next milestone remains improved medium pixel coverage and movement/loss reliability. See [aggregate results](evidence/medium_motion_20261116.json).
 
@@ -109,4 +125,4 @@ Offline replay of the full historical close log produced 304 holds, three correc
 
 ## Reproducibility limits
 
-Code, generated model artifacts and numerical calibration are included. COCO, private calibration/camera images, capture logs, local simulator modifications and recovery firmware images are excluded. Historical measurements above are documented results, not freshly reproduced physical tests. `SOURCE_MANIFEST.json` provides the copied-source inventory; publication checks are recorded separately in `VALIDATION.json`.
+Code, generated model artifacts and numerical calibration are included. COCO, private calibration/camera images, capture logs, local simulator modifications and recovery firmware images are excluded. [SOURCE_MANIFEST.json](../SOURCE_MANIFEST.json) records the imported paths and original hashes. [VALIDATION.json](../VALIDATION.json) preserves the early packaging and bench checks.

@@ -1,4 +1,4 @@
-# Model-driven following MVP — 2026-12-01
+# Model-driven following MVP and bench guides
 
 The trained `plain_follow` network must run on the drone's AI Deck. Its observations initiate following motion. A fixed iPhone tracks an ArUco marker on the drone, supplying the missing external position information. The person needs no marker. No new hardware is assumed.
 
@@ -10,7 +10,7 @@ The trained `plain_follow` network must run on the drone's AI Deck. Its observat
 
 For this MVP the laptop may decode/relay GAP8 outputs and provide position assistance. Fully onboard decoding/command routing would be a separate firmware change. Following is AI-Deck-driven and laptop-assisted; laptop-independent flight is not claimed.
 
-## Implemented in this checkpoint
+## Implemented paths
 
 1. Existing checkpoint/application integrity passed; portable camera preprocessing remains byte-exact on 13 synthetic fixtures. Generated model code, weights and the original working projects were preserved.
 2. Built an optional continuous board-camera image using the existing pinned SDK and ReadFS startup workaround. It sends tensors for every inference and raw/staged image pairs at IDs 1,11,21,... . The original 120-frame/full-image build remains the default. Fewer bytes may improve cadence; no physical speedup is measured yet.
@@ -21,13 +21,15 @@ The default 0.35 s proposal lease uses **host result receipt**, not exposure tim
 
 ## Stationary height check
 
+For radio benches, activate the [cflib host environment](../aideck-person-following/README.md#check-the-packaged-application). Run the commands from the indicated pipeline directory and use the URI checked in cfclient. The [upward-facing ArUco height test](../aruco-positioning/docs/camera_benches.md#upward-facing-aruco-height-test) is a separate camera-only procedure.
+
 The read-only height bench combines a one-minute stationary drift check, a height change, and a return to the exact starting spot. The report compares the first and last 10 seconds of the stationary hold, then reports the rise, return offset, and spread during each hold. The drone stays on supports with the motors off.
 
 Before powering up, remove all four propellers, plug in Crazyradio, and close other radio clients. Set up two stable, level supports away from fans or vents and mark the exact spot on the lower support. Run the command from `aideck-person-following`. Take as long as you need to prepare at the first `ready` prompt.
 
 ```bash
-/home/black-book/.pyenv/versions/3.10.20/bin/python3 -B tools/hover_height_bench.py \
-  --bench-radio --props-off \
+python -B tools/hover_height_bench.py \
+  --bench-radio --props-off --uri radio://YOUR_CONFIRMED_URI \
   --output "data/hover-height-$(date +%Y%m%d-%H%M%S)"
 ```
 
@@ -41,18 +43,24 @@ For unlimited time at each move, add `--manual-stages`. In that mode, the script
 
 The pilot-assisted flight milestone has an onboard telemetry checkpoint. The GAP8 takes a live camera frame, runs `plain_follow` and chooses the signed yaw intent. It sends the result via CPX to the STM32 console. The laptop displays and logs those records via Crazyradio. The console path exercises transport to the flight controller without calling its commander. No ArUco camera or AI Deck Wi-Fi connection is needed.
 
-An adult operator can run this with all four propellers removed. Keep the drone still, close other Crazyradio clients, and keep an image of the regular PFV1 camera firmware for restoration. The command below targets only the AI Deck's GAP8. Use the actual URI if the radio configuration differs. After the flash succeeds, power-cycle the drone before running the capture. If the flash reports a timeout or stalls, inspect the console after a restart before retrying.
+An adult operator can run this with all four propellers removed. Close other Crazyradio clients and keep a regular PFV1 camera image for restoration. Build the separate diagnostic from `aideck-person-following/` with the local pinned SDK:
 
 ```bash
-cd /home/black-book/Projects/crazyflie-vision-pipelines/aideck-person-following
-py=/home/black-book/.pyenv/versions/3.10.20/bin
-uri=radio://0/90/2M/E7E7E7E704
-"$py/cfloader" flash data/aideck-onboard-yaw-bench-20261202/target.board.devices.flash.img \
+/usr/bin/python3 -B tools/build_aideck_plain_follow.py \
+  --mode camera --platform board --camera-yaw-bench --camera-max-frames 0 \
+  --output data/builds/onboard-yaw-NEW
+```
+
+Use the actual build directory and confirmed radio URI below. Run the flash and capture from the cflib host environment. After a successful GAP8 flash, power-cycle before capturing. If the flash times out or stalls, inspect the console after restarting before retrying.
+
+```bash
+uri=radio://YOUR_CONFIRMED_URI
+cfloader flash data/builds/onboard-yaw-NEW/target.board.devices.flash.img \
   deck-bcAI:gap8-fw -w "$uri"
 ```
 
 ```bash
-"$py/python3" -B tools/capture_aideck_console.py --mode yaw --props-off \
+python -B tools/capture_aideck_console.py --mode yaw --props-off \
   --uri "$uri" --timeout 60 --log "data/onboard-yaw-$(date +%Y%m%d-%H%M%S)/console.log"
 ```
 
@@ -62,24 +70,26 @@ The remaining flight work is to validate direction and timing on the aircraft an
 
 ## Yaw-only pilot assist bench
 
+Use a desktop session with Pygame installed in the Python environment running the bench.
+
 For an adult pilot to check the laptop keyboard and emergency stop on the radio link, use `--manual-only --bench-radio --props-off`. Keep all four propellers removed and close other radio clients. This mode opens the keyboard window without either camera stream. Use WASD for tilt, Q/E for yaw, and Enter for the supervisor cut. Up and Down display simulated thrust. Every radio command carries zero thrust. The result folder records the keyboard inputs and whether the supervisor locked.
 
 Add `--motor-check` to that manual radio command to check motor response with all four propellers still removed. Put the aircraft level on a stable surface, keep hands and loose items clear, and use the window in focus. Up and Down adjust the low thrust request. Each fresh hold of Space sends up to half a second of low thrust with neutral steering. Release Space to stop the pulse early. Enter sends the latching emergency cut. The report records the peak thrust sent and supervisor lock state. The bench checks that altitude and position modes are off so the firmware treats the thrust field as raw thrust. Spin and motor speed need to be observed on the hardware.
 
 **Bench result:** Enter changed the supervisor from unlocked to locked after 749 zero-thrust setpoints. The latest run verified both yaw signs with saved model inputs. Eight model predictions supplied yaw on 83 of 1,353 zero-thrust ticks. The supervisor locked when the timer ended. [Enter stop](evidence/yaw_bench_20261201.json) · [Both yaw directions](evidence/yaw_both_directions_20261201.json).
 
-This is the current MVP checkpoint. The laptop hosts the controls and sends setpoints over Crazyradio. The AI Deck still supplies person direction. The assist changes yaw while Space is held and a fresh turn prediction is available. The pilot supplies roll, pitch and thrust. Manual yaw takes priority. Enter latches the cut in the same process that sends setpoints. Losing window focus also latches a cut. The Crazyflie supervisor locks on receipt of a stop, which stops the motors and requires a reboot. [Bitcraze supervisor documentation](https://www.bitcraze.io/documentation/repository/crazyflie-firmware/master/functional-areas/supervisor/#emergency-stops)
+In this bench, the laptop hosts the controls and sends setpoints over Crazyradio. The AI Deck still supplies person direction. The assist changes yaw while Space is held and a fresh turn prediction is available. The pilot supplies roll, pitch and thrust. Manual yaw takes priority. Enter latches the cut in the same process that sends setpoints. Losing window focus also latches a cut. The Crazyflie supervisor locks on receipt of a stop, which stops the motors and requires a reboot. [Bitcraze supervisor documentation](https://www.bitcraze.io/documentation/repository/crazyflie-firmware/master/functional-areas/supervisor/#emergency-stops)
 
 Run the bench from `aideck-person-following` with the existing host Python:
 
 ```bash
-/home/black-book/.pyenv/versions/3.10.20/bin/python3 -B tools/yaw_assist_bench.py \
+python -B tools/yaw_assist_bench.py \
   --output "data/yaw-bench-$(date +%Y%m%d-%H%M%S)"
 ```
 
 The default rehearses the controls using synthetic predictions and a simulated transport. Hold Space and tap `1` or `2` for model yaw. Press `0` for target loss. Use Q or E to override yaw, WASD for pitch and roll, and Up or Down to adjust simulated thrust. Press Enter to end the run. This exercise displays setpoints and does not simulate aircraft dynamics.
 
-Add `--bench-radio --props-off` once all four propellers are physically removed and the Crazyflie is idle and level. The bench accepts the normal auto-armed state on brushed Crazyflie firmware. Close cfclient and other AI Deck clients. The prompts cover when to power up and join the AI Deck Wi-Fi. Radio mode receives live deck predictions and sends zero thrust on every tick. Keep the bench window focused and Enter within reach. Press Enter and check `summary.json` for `stop_reason` equal to `keyboard Enter` and `locked_after` equal to `true`. Share the output folder for review. If you are the person in view, have someone at the laptop hold Space and exercise the stop, or position the laptop where you can reach it while in view.
+Add `--bench-radio --props-off --uri radio://YOUR_CONFIRMED_URI` once all four propellers are physically removed and the Crazyflie is idle and level. The bench accepts the normal auto-armed state on brushed Crazyflie firmware. Close cfclient and other AI Deck clients. The prompts cover when to power up and join the AI Deck Wi-Fi. Radio mode receives live deck predictions and sends zero thrust on every tick. Keep the bench window focused and Enter within reach. Press Enter and check `summary.json` for `stop_reason` equal to `keyboard Enter` and `locked_after` equal to `true`. Share the output folder for review. If you are the person in view, have someone at the laptop hold Space and exercise the stop, or position the laptop where you can reach it while in view.
 
 For the framing check, power-cycle after a supervisor lock. Add `--save-inputs` and hold Space while a well-lit person stands off-center on one side for six seconds and then on the other side for six seconds. Keep the drone still and the person clear of the image edges. The optional 128×128 PNGs use the same frame IDs as the predictions and stay in the local `model_inputs` folder.
 
@@ -89,34 +99,26 @@ The current pilot input plan is laptop keyboard only. Add `--practice --seconds 
 
 ## Combined follower and ArUco bench
 
-Start with this combined run to exercise both inputs together. With power off, verify propulsion is disabled. Fix the iPhone on USB tethering with DroidCam open and the 80 mm marker on the drone facing it. Plug in Crazyradio. Start the runner and follow the power-up prompt. Connect the laptop’s Wi-Fi to **WiFi streaming example** with power saving off and close other camera stream clients. Use the arrangement matching the actual setup. `mixed-two-two` means unplugging two motors and removing the other two propellers. Use `props-removed` if all four props are removed.
-
-```bash
-cd /home/black-book/Projects/crazyflie-vision-pipelines/aruco-positioning
-/home/black-book/.pyenv/versions/3.10.20/bin/python3 -B tools/integrated_estimator_bench.py \
-  --bench-radio --with-follower --uri radio://0/90/2M/E7E7E7E704 \
-  --motor-safety mixed-two-two --configure-ekf
-```
+Use the [propulsion-disabled estimator command](../aruco-positioning/docs/estimator_bench.md#current-step-combined-estimator-integration) with `--with-follower`. Fix the iPhone on USB tethering with DroidCam open and the upright 80 mm marker facing it. For the AI-Deck stream, connect the laptop’s Wi-Fi to **WiFi streaming example**, check power saving, and close other stream clients. If needed, set `--follower-interface` to the interface connected to the deck.
 
 Follow the [alignment cues](../aruco-positioning/docs/estimator_bench.md). After the alignment confirmation, this mode runs a single 30-second test in place of the three ArUco-only phases. Set the drone down securely at START. Enter the AI Deck camera’s view, cover and uncover only the drone marker on cue, then step fully out of the AI Deck view. A helper can cover the marker while you stay in view. If you are alone, prioritize the cover and recovery cues and report when you were out of view.
 
 The runner sends accepted position updates to the onboard estimator. It logs movement proposals to `combined_proposals.jsonl`, alongside the estimator and raw model logs. A proposal can be nonzero only while its model result is current and a current position sample has been sent. Rejected position rows clear that gate immediately. Both inputs still use host receipt time. No motor commands are sent. Share the printed session folder so we can check estimator response, overlap, dropout suppression and recovery. A passed bench gives us evidence for the hover step. The bounded flight command path and integrated emergency stop still need verification before takeoff.
 
-## Earlier follower-only checkpoint
+<a id="earlier-follower-only-checkpoint"></a>
 
-**Review update:** the two first 60 s captures received only 7/2 predictions, then went silent for 51.3/57.6 s. They failed sustained-stream review despite the old timer-completion labels. All nine predictions were target absent; framing/lighting and the very small sample prevent a detection-accuracy conclusion. The newer run stayed powered and Wi-Fi-connected per operator confirmation. The host's Wi-Fi power saving was ON at later inspection. This is a hypothesis for the stalls, not a proven cause. [Aggregate review](evidence/model_runtime_stalls_20261201.json).
+## Follower-only streaming bench
 
-Two 30 s retries started with power saving verified off and streamed until the scheduled stop. The first received 24 consecutive predictions, of which two marked the person visible. The second received 23 predictions, of which 11 marked the person visible. The second run produced hold, back-away and turn proposals, and missed the person in several farther views. The staging images contain no empty interval, and no approach proposal was recorded. [Latest review](evidence/model_runtime_visibility_20261201.json) · [Previous retry](evidence/model_runtime_retry_20261201.json).
-
-The host now fails after `--no-result-timeout 5` seconds without a result and captures the receiver's partial-read/record state. It reads the Wi-Fi power-saving state into `wifi_power_save.json`; this is evidence only and never changes network settings. On terminal failure the summary retains a stopped final proposal. It does not operate a physical kill switch. Raw source files from both original captures were preserved.
+The [streaming results](validation.md#follower-visibility-follow-up--2026-12-01) summarize the stall investigation and framing retries. The monitor now fails after five seconds without a new result and records the receiver state. It records the host Wi-Fi power-saving setting before opening TCP.
 
 This first capture can use the currently installed historical model camera image; no reflash is required merely to try it. The phone-position stream need not be running for this isolated follower check. Keep iPhone USB tethering available for internet while laptop Wi-Fi is connected to the deck's existing AP. Do not run a second AI Deck TCP client or cfclient.
 
 Keep laptop Wi-Fi power saving off after connecting to the deck AP. If it has been restored, disable it from a user terminal:
 
 ```bash
-sudo iw dev wlp0s20f3 set power_save off
-iw dev wlp0s20f3 get power_save
+interface=wlp0s20f3  # Replace with the deck Wi-Fi interface from iw dev.
+sudo iw dev "$interface" set power_save off
+iw dev "$interface" get power_save
 ```
 
 Check for `Power save: off` after reconnecting and before typing `ready`. Leave propulsion disabled. Set up in daylight or a well-lit room, with light on the front of the person and an unobstructed view. Hold still in the center for about six seconds at each of three distances, starting farther away and moving straight toward the camera. Keep your body in the square center crop. Step fully out of view and leave the frame empty for at least five seconds before the timer ends. The three stationary views help check whether the model moves from approach to hold to back away. The empty view checks whether motion proposals stop on target loss.
@@ -125,12 +127,12 @@ From the repository's `aideck-person-following/` directory:
 
 ```bash
 /usr/bin/python3 -B tools/monitor_aideck_follow.py \
-  --receive-only --motor-safety mixed-two-two \
+  --receive-only --motor-safety props-removed --interface "$interface" \
   --seconds 30 --save-images \
   --output "data/model-runtime-$(date +%Y%m%d-%H%M%S)"
 ```
 
-`mixed-two-two` means two motors electrically disconnected and the **other two** propellers removed. Every motor retaining a propeller must be disconnected. If all four props are removed, use `--motor-safety props-removed` instead. The script requires `disabled` with power off, then tells the operator to power the stationary drone, connect laptop Wi-Fi to `WiFi streaming example` and type `ready`. It checks/binds the direct Wi-Fi route before opening the stream. Historical interface is `wlp0s20f3`; pass `--interface` if it changed. This is user-run, with no radio or aircraft control connection.
+`mixed-two-two` means two motors electrically disconnected and the **other two** propellers removed. Every motor retaining a propeller must be disconnected. If using the mixed arrangement, pass `--motor-safety mixed-two-two` instead. The script requires `disabled` with power off, then tells the operator to power the stationary drone, connect laptop Wi-Fi to `WiFi streaming example` and type `ready`. It checks/binds the direct Wi-Fi route before opening the stream. This is user-run, with no radio or aircraft control connection.
 
 Follow the distance holds and empty interval above. **Ctrl+C ends the receive-only capture and logs a stopped final proposal.** Send the output folder for offline review.
 

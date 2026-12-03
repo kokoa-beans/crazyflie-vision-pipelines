@@ -4,21 +4,21 @@ The first flight target is a short close-range hover inside a camera-visible reg
 
 ## Current step: combined estimator integration
 
-Add `--with-follower` to the command below for the current [combined MVP bench](../../docs/model_driven_mvp.md#next-physical-checkpoint-combined-follower-and-aruco-bench). It keeps the alignment stages and runs one simultaneous model and position phase with visual cues. Model proposals go to the log while diagnostic external positions go to the estimator. The original three phases remain available when the flag is omitted.
+Add `--with-follower` to the command below for the [combined MVP bench](../../docs/model_driven_mvp.md#combined-follower-and-aruco-bench). It keeps the alignment stages and runs one simultaneous model and position phase with visual cues. Model proposals go to the log while diagnostic external positions go to the estimator. The original three phases remain available when the flag is omitted.
 
-The user chose to proceed into the onboard estimator, incorporating mounting/movement checks into the same session rather than requiring another standalone camera test. `tools/integrated_estimator_bench.py` is software/mocked-tested; the user-run physical session is pending. The operator reports an upright marker facing the phone, two motors electrically disconnected, and the OTHER two propellers removed. This is not an all-propellers-removed configuration. The combined runner explicitly supports this **mixed-two-two** arrangement, with fresh operator confirmation that every motor retaining a propeller is disconnected. The older `external_position_bench.py --props-off` still means all four propellers removed.
+`tools/integrated_estimator_bench.py` checks mounting and movement signs with the **upright marker facing a fixed phone**. Two user-run sessions reached alignment. The latest alignment retry fix is software-tested and awaits physical retest. The runner supports all four propellers removed or the operator's **mixed-two-two** configuration with two motors electrically disconnected and the other two propellers removed. Confirm that every motor retaining a propeller is electrically disconnected. The older `external_position_bench.py --props-off` requires all four propellers removed.
 
 With drone power disconnected, check the declared arrangement, secure the upright paper and keep other copies of ID 1 out of view. Close cfclient and all flight/control clients. Keep the phone fixed at the existing rear-main 1x settings, USB tether on and DroidCam foreground. Use the close camera-visible area. This is a hand-carried estimator bench, not flight.
 
 From `aruco-positioning/`, run yourself:
 
 ```bash
-/home/black-book/.pyenv/versions/3.10.20/bin/python3 -B tools/integrated_estimator_bench.py \
-  --bench-radio --uri radio://0/90/2M/E7E7E7E704 \
-  --motor-safety mixed-two-two --configure-ekf
+python -B tools/integrated_estimator_bench.py \
+  --bench-radio --uri radio://YOUR_CONFIRMED_URI \
+  --motor-safety props-removed --configure-ekf
 ```
 
-The URI above matches the locally saved cfclient setting at preparation time, not a live scan. Replace it if changed. The runner uses the existing cflib 0.1.34 Python environment; camera processing runs in a child `/usr/bin/python3`. No dependencies are installed. Without `--bench-radio` or with `--plan-only`, the runner only writes a plan/summary and opens no hardware or subprocess.
+Replace the URI with the one checked in cfclient. Pass `--motor-safety mixed-two-two` if that matches your actual setup. Activate the [cflib host environment](../../aideck-person-following/README.md#check-the-packaged-application) first. Camera processing runs separately through `/usr/bin/python3`. Without `--bench-radio`, the runner writes a plan and summary without opening hardware or starting a subprocess.
 
 1. Confirm `disabled` for the exact motor/propeller arrangement with power off. Choose FORWARD as the drone's initial nose direction; place it level at close START, then power it only when the runner instructs. Type `ready` once to begin the sequence. Subsequent routine stages automatically start after a **10-second preparation countdown**; return to START during the countdown and wait for the action cue before moving. The large, high-contrast window shows the countdown and next action. F11 toggles fullscreen; Escape/Q/closing the window stops further feeding. One separate typed `aligned` confirmation remains before sending positions. Per-test notes no longer block automatic progress; notes are requested at the end. `--stage-delay N` accepts5–60 s; `--manual-stages` restores repeated prompts; `--no-cue-window` explicitly selects terminal-only output.
 2. Connect radio and log `stateEstimate.x/y/z` (and attitude where available). No external-position packets yet. `--configure-ekf` explicitly allows selection `stabilizer.estimator=2` if needed and later reset `kalman.resetEstimation=1/0` at START. No other parameters are written. Without this flag, a non-EKF estimator stops the run. The diagnostic origin/heading assumes `kalman.initialX/Y/Z/initialYaw` are zero; nonzero or missing values stop the run rather than being overwritten.
