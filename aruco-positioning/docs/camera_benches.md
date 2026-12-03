@@ -7,27 +7,20 @@ Run these commands from `aruco-positioning/` with system Python from a desktop t
 Fix the iPhone with its rear main camera pointed **straight up**. Use the calibrated 1× lens and DroidCam stream settings. Hold a flat `DICT_4X4_50` ID 1 tag facing down with its white margin visible. Point the printed top edge toward the drone's nose, or treat it as forward if testing the tag by hand. If the tag is on the Crazyflie, disconnect the battery and remove all four propellers. Measure the black square's side in millimetres.
 
 ```bash
-/usr/bin/python3 -B tools/aruco_height_test.py --marker-mm 40
+/usr/bin/python3 -B tools/aruco_height_test.py --marker-mm 40 --corner-mode fast
 ```
 
 The runner counts down once and records one continuous 60-second clip. The preview shows estimated XYZ, tag axes, and yaw, pitch and roll. Start level and hold until angle estimates appear. If the orientation stays unavailable, try shifting the level tag slightly off center. The first unambiguous orientation becomes the fixed zero for angles. Yaw is around the starting up axis, positive pitch is nose up, and positive roll drops the drone's right side. The preview labels estimates that rely on tracking history.
 
-Move one way at a time so the trace is easy to interpret. Start with a slow lift and descent, slide left and right at a fixed height, turn about 90° in yaw, then gently pitch nose up and down and roll left and right. Return to the starting pose and hold briefly. Leave a few seconds between motions so at least one photo captures each held pose. Press Q or Escape in the preview to end early.
+Move the tag smoothly up and down through whatever range you want to test. Keep it visible and use one motion at a time. You can add sideways motion, yaw, pitch, and roll in the same capture. Press Q or Escape in the preview to end early.
 
 The timestamped folder under `data/iphone-aruco-height-*` holds `height_report.json` and `pose_trace.csv`. The trace has one row per processed frame. Rejected values are blank. A raw JPEG is saved about every two seconds, and its relative path appears alongside the estimate for that same frame. Send the report, CSV, and any sample images you want to compare. Height is camera Z above the lens, and the angle estimates are relative to the start. Use a ruler or angle reference if you need numerical error during a particular movement.
 
-Use `--seconds` for a longer clip, `--photo-every-s` to change the image interval, or `--plan-only` to check the plan offline. For a separate stationary height check, `--heights-cm 30 50 75 30` records one clip per measured height and compares the screened median against each reference.
+Use `--seconds` to change the capture duration, `--photo-every-s` to change the image interval, or `--plan-only` to check the plan offline.
 
-### Stationary detector check
+### Compare detector modes during a sweep
 
-Support the powered-off drone with the tag level at the intended hover height, centered above the fixed phone. Keep both still through the full clip. Measure the vertical distance from the lens to the tag. Run once with the example height replaced by your measured height:
-
-```bash
-/usr/bin/python3 -B tools/aruco_height_test.py --marker-mm 40 --heights-cm 60 \
-  --seconds 30 --corner-mode fast
-```
-
-`fast` searches at half resolution, then refines corners in the original image. It falls back to a full-resolution search for weak or ambiguous detections. The report includes detection and screened XYZ counts, the longest observed gap without screened XYZ, and p95 JPEG-arrival-to-pose time on the laptop. Run the same command with `--corner-mode legacy` for a baseline using the same fixed setup and lighting. These are camera-only checks.
+`fast` searches at half resolution, then refines corners in the original image. It falls back to a full-resolution search for weak or ambiguous detections. The report includes detection and screened XYZ counts, the longest observed gap without screened XYZ, and p95 JPEG-arrival-to-pose time on the laptop. For a live comparison, rerun with `--corner-mode legacy` and sweep through the same range under the same lighting.
 
 ## Markerless iPhone pose bench
 

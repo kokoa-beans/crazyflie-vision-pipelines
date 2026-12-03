@@ -317,10 +317,8 @@ def feed_phase(camera, bridge, send, state, check_radio, label, seconds, events,
     cue_shown = None
     position = PositionFeed(bridge.max_host_age_ms/1000) if follower else None
     cues = PHASE_CUES.get(label, [])
-    if label == 'latency_steps':
-        cues = [(0, 'HOLD LOW at START.'), (seconds/6, 'MOVE TO HIGH and hold.'),
-                (seconds/3, 'MOVE TO LOW and hold.'), (seconds/2, 'MOVE TO HIGH and hold.'),
-                (2*seconds/3, 'MOVE TO LOW and hold.'), (5*seconds/6, 'HOLD LOW until the test ends.')]
+    if label == 'latency_sweep':
+        cues = [(0, 'SWEEP UP AND DOWN smoothly through the range you choose. Keep the drone level and the tag visible.')]
     if follower:
         counts.update(proposal_rows=0, both_current_rows=0, nonzero_proposal_rows=0,
                       model_status_counts={}, position_status_counts={})
@@ -348,8 +346,7 @@ def feed_phase(camera, bridge, send, state, check_radio, label, seconds, events,
                           'MOVE UP AND BACK' if 'UP and BACK' in due[-1][1] else
                           'MOVE FORWARD AND BACK' if 'FORWARD and BACK' in due[-1][1] else
                           'MOVE LEFT AND BACK' if 'LEFT and BACK' in due[-1][1] else
-                          'MOVE TO HIGH' if 'MOVE TO HIGH' in due[-1][1] else
-                          'MOVE TO LOW' if 'MOVE TO LOW' in due[-1][1] else
+                          'SWEEP UP AND DOWN' if 'SWEEP UP AND DOWN' in due[-1][1] else
                           'STEP OUT' if 'STEP OUT' in due[-1][1] else
                           'ENTER VIEW' if 'ENTER' in due[-1][1] else 'HOLD STILL')
                 guide.show(action, due[-1][1], stage=label,
@@ -360,7 +357,7 @@ def feed_phase(camera, bridge, send, state, check_radio, label, seconds, events,
         else:
             result = bridge.update(row, now)
             # No stale sample is resent, extrapolated or held through a rejection.
-            send_started = time.monotonic() if label == 'latency_steps' else None
+            send_started = time.monotonic() if label == 'latency_sweep' else None
             sent = deliver_diagnostic(result, send)
             if sent:
                 if send_started is not None:
@@ -549,13 +546,13 @@ def run_hardware_session(args, output, report, guide):
                         if args.with_follower:
                             phases = [('combined_follower', 'Set the level drone down securely at START. Follow cues for entering view, covering only the marker, uncovering, and stepping out.')]
                         if latency_log:
-                            phases = [('latency_steps', 'Hold at LOW (START). Follow the HIGH and LOW cues using your marked heights.')]
+                            phases = [('latency_sweep', 'Begin at START. Sweep continuously up and down when cued.')]
                         for label, instruction in phases:
                             print('\n'+instruction+' Feed is OFF while waiting.', flush=True)
                             report['current_stage'] = 'test_'+label
                             ready('Estimator test '+label, guide, 'Return to START during countdown. '+instruction)
                             check_radio()
-                            if label in ('stationary', 'combined_follower', 'latency_steps'):
+                            if label in ('stationary', 'combined_follower', 'latency_sweep'):
                                 print('Keep holding START: preparing the estimator before the timed test.', flush=True)
                                 reset_estimator(cf, args.configure_ekf, report['parameter_writes'])
                                 check_radio()
@@ -607,9 +604,9 @@ def main():
     parser.add_argument('--motor-safety', choices=['props-removed', 'mixed-two-two'])
     parser.add_argument('--configure-ekf', action='store_true')
     parser.add_argument('--with-follower', action='store_true', help='single combined feed and logged AI Deck proposal phase')
-    parser.add_argument('--latency-log', action='store_true', help='measure repeated vertical steps with onboard input and estimate telemetry')
+    parser.add_argument('--latency-log', action='store_true', help='record onboard input and estimate telemetry during a continuous vertical sweep')
     parser.add_argument('--marker-mm', type=float, default=80, help='measured side of the black square')
-    parser.add_argument('--corner-mode', choices=['legacy', 'scale-aware-v2'], default='scale-aware-v2')
+    parser.add_argument('--corner-mode', choices=['legacy', 'scale-aware-v2', 'fast'], default='scale-aware-v2')
     parser.add_argument('--follower-host', default='192.168.4.1')
     parser.add_argument('--follower-interface', default='wlp0s20f3')
     parser.add_argument('--phase-seconds', type=float, default=30)
@@ -635,7 +632,7 @@ def main():
     output = safe_new_directory(args.output or ROOT/'data'/('iphone-estimator-integration-'+datetime.now().strftime('%Y%m%d-%H%M%S-%f')))
     test_stages = ['combined_follower'] if args.with_follower else ['stationary', 'hand_movement', 'cover_recovery']
     if args.latency_log:
-        test_stages = ['latency_steps']
+        test_stages = ['latency_sweep']
     report = dict(schema_version='integrated-estimator-bench.v1', status='planned',
                   created_utc=datetime.now(timezone.utc).isoformat(), uri=args.uri,
                   mode='live_user_run' if live else 'plan_only', motor_safety=args.motor_safety,

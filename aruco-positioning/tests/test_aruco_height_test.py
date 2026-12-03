@@ -41,13 +41,15 @@ class ArucoHeightTests(unittest.TestCase):
             code = runner.main()
         return code, json.loads((output / 'height_report.json').read_text()), run.call_count
 
-    def test_plan_only_records_repeated_heights_without_starting_capture(self):
+    def test_fast_plan_records_one_sweep_without_starting_capture(self):
         with tempfile.TemporaryDirectory() as directory:
             code, report, calls = self.run_cli(Path(directory) / 'run', None, '--plan-only',
-                                               '--heights-cm', '30', '75', '30')
+                                               '--corner-mode', 'fast')
         self.assertEqual((code, calls, report['status']), (0, 0, 'planned'))
-        self.assertEqual([trial['reference_cm'] for trial in report['trials']], [30, 75, 30])
-        self.assertEqual(len({trial['folder'] for trial in report['trials']}), 3)
+        self.assertEqual((report['mode'], report['corner_mode']), ('continuous_sweep', 'fast'))
+        self.assertEqual(len(report['trials']), 1)
+        command = report['trials'][0]['command']
+        self.assertEqual(command[command.index('--corner-mode') + 1], 'fast')
 
     def test_capture_distinguishes_missed_rejected_and_screened_frames(self):
         def capture(command, **kwargs):
@@ -59,8 +61,8 @@ class ArucoHeightTests(unittest.TestCase):
             return subprocess.CompletedProcess(command, 0)
 
         with tempfile.TemporaryDirectory() as directory:
-            code, report, calls = self.run_cli(Path(directory) / 'run', capture, '--heights-cm', '30', '75', '30')
-        self.assertEqual((code, calls, report['status']), (0, 3, 'completed'))
+            code, report, calls = self.run_cli(Path(directory) / 'run', capture, '--settle-s', '2')
+        self.assertEqual((code, calls, report['status']), (0, 1, 'completed'))
         summary = report['trials'][0]['summary']
         self.assertEqual(summary['analyzed_frames'], 3)
         self.assertEqual(summary['detected_frames'], 2)
@@ -68,7 +70,6 @@ class ArucoHeightTests(unittest.TestCase):
         self.assertEqual(summary['screened_xyz_per_s'], .5)
         self.assertEqual(summary['longest_screened_xyz_gap_s'], 1)
         self.assertEqual(summary['raw_median_depth_cm'], 35.5)
-        self.assertEqual(summary['screened_median_depth_error_cm'], 1)
 
     def test_default_sweep_uses_one_stream_and_keeps_gaps_in_the_trace(self):
         def capture(command, **kwargs):
@@ -102,16 +103,7 @@ class ArucoHeightTests(unittest.TestCase):
         self.assertEqual(rows[-1]['saved_photo'], 'trial-01/samples/frame.jpg')
         summary = report['trials'][0]['summary']
         self.assertEqual(summary['screened_depth_range_cm'], [30, 73])
-        self.assertIsNone(summary['screened_median_depth_error_cm'])
-
-    def test_stationary_fast_plan_selects_one_camera_only_clip(self):
-        with tempfile.TemporaryDirectory() as directory:
-            code, report, calls = self.run_cli(Path(directory) / 'run', None, '--plan-only',
-                                               '--heights-cm', '60', '--corner-mode', 'fast')
-        self.assertEqual((code, calls, report['corner_mode']), (0, 0, 'fast'))
-        self.assertEqual(len(report['trials']), 1)
-        command = report['trials'][0]['command']
-        self.assertEqual(command[command.index('--corner-mode') + 1], 'fast')
+        self.assertEqual(summary['analyzed_frames'], len(rows))
 
     def test_downward_tag_body_angles_match_known_relative_motion(self):
         tag_rotation = cv2.Rodrigues(np.array([math.pi, 0., 0.]))[0]
@@ -127,17 +119,22 @@ class ArucoHeightTests(unittest.TestCase):
         angles = relative_body_angles_deg(reference, moved)
         np.testing.assert_allclose([angles['yaw'], angles['pitch'], angles['roll']], [90, 25, -10], atol=1e-9)
 
-    def test_preview_stop_keeps_partial_results_without_starting_next_clip(self):
+    def test_preview_stop_keeps_partial_sweep_trace(self):
         def capture(command, **kwargs):
             folder = Path(command[command.index('--output') + 1])
             folder.mkdir()
             (folder / 'summary.json').write_text('{"status": "completed", "stop_reason": "operator_preview_stop"}')
+            (folder / 'frames.jsonl').write_text(json.dumps(frame(0, 30, True)) + '\n')
             return subprocess.CompletedProcess(command, 0)
 
         with tempfile.TemporaryDirectory() as directory:
-            code, report, calls = self.run_cli(Path(directory) / 'run', capture, '--heights-cm', '30', '75', '30')
+            output = Path(directory) / 'run'
+            code, report, calls = self.run_cli(output, capture)
+            with (output / report['pose_trace']).open(newline='') as trace:
+                rows = list(csv.DictReader(trace))
         self.assertEqual((code, calls, report['status']), (1, 1, 'operator_stopped'))
-        self.assertEqual([trial['status'] for trial in report['trials']], ['operator_stopped', 'planned', 'planned'])
+        self.assertEqual(report['trials'][0]['status'], 'operator_stopped')
+        self.assertEqual(len(rows), 1)
 
 
 if __name__ == '__main__':

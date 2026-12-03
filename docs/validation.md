@@ -13,13 +13,13 @@ Compared the same saved 1920×1080 JPEGs with the legacy detector and the opt-in
 | Later 40 mm alignment capture | Legacy | 29/34 | 28/34 | 62 / 78 ms |
 | Later 40 mm alignment capture | Fast | 34/34 | 33/34 | 27 / 30 ms |
 
-The sweep images were used during tuning. All source JPEG hashes matched the capture logs. OpenCV used one thread, with detector order alternated by image. Fast gained 11 sweep geometry passes and lost one. Among 61 sweep images that passed both modes, the 95th-percentile absolute difference in estimated camera Z was 0.76 cm. The independent physical position is unknown. Sparse JPEG replay measures local processing and single-frame geometry. Live timing, temporal eligibility and stationary tracking coverage require a user-run capture. [Stationary detector check](../aruco-positioning/docs/camera_benches.md#stationary-detector-check)
+The sweep images were used during tuning. All source JPEG hashes matched the capture logs. OpenCV used one thread, with detector order alternated by image. Fast gained 11 sweep geometry passes and lost one. Among 61 sweep images that passed both modes, the 95th-percentile absolute difference in estimated camera Z was 0.76 cm. The independent physical position is unknown. Sparse JPEG replay measures local processing and single-frame geometry. Live timing and temporal eligibility require a user-run capture. [Continuous detector sweep](../aruco-positioning/docs/camera_benches.md#compare-detector-modes-during-a-sweep)
 
 The clean positioning suite passed 159 tests with one sandbox skip.
 
 ## Camera-to-estimator latency bench
 
-Plan-only verified the 40 mm marker option and vertical-step schedule. A mocked feed verified timing stamps for delivered external positions and their absence on rejected frames. Synthetic logs verified matching camera frame IDs to send calls, independent reference crossings, and unavailable telemetry results. The clean positioning suite passed 156 tests with one sandbox skip. Physical reference timing, Crazyradio and EKF response are pending. [Latency procedure](../aruco-positioning/docs/estimator_bench.md#measure-camera-to-estimator-latency)
+Plan-only verified a continuous vertical sweep with the 40 mm marker option. A mocked feed verified timing stamps for delivered external positions and their absence on rejected frames. Synthetic logs verified matching camera frame IDs to send calls, reference crossings at different measured heights, and unavailable telemetry results. Physical reference timing, Crazyradio and EKF response are pending. [Latency procedure](../aruco-positioning/docs/estimator_bench.md#measure-camera-to-estimator-latency)
 
 ## Repository cleanup — 2026-12-03
 
@@ -27,7 +27,7 @@ In a clean checkout, the ArUco suite passed 150 tests with one skip and the AI-D
 
 ## Upward-facing ArUco height test
 
-The default is now a continuous 60-second pose sweep. Plan-only generated one capture without opening the camera. A synthetic rotation verified combined yaw, pitch and roll about the starting pose. A mocked stream verified that the live overlay and the row linked to a saved JPEG carried the same angle estimate. Capture tests covered missing values in the CSV, separate stationary heights, and early preview stop. The clean-copy positioning suite passed 153 tests with one environment skip. Physical capture remains pending. [Bench procedure](../aruco-positioning/docs/camera_benches.md#upward-facing-aruco-height-test)
+The bench records one continuous pose sweep across a user-selected range. Plan-only generated one capture without opening the camera. A synthetic rotation verified combined yaw, pitch and roll about the starting pose. A mocked stream verified that the live overlay and the row linked to a saved JPEG carried the same angle estimate. Capture tests covered missing values in the CSV and preserving a partial sweep after an early preview stop. [Bench procedure](../aruco-positioning/docs/camera_benches.md#upward-facing-aruco-height-test)
 
 ## Markerless iPhone pose bench
 

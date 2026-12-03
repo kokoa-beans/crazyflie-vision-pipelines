@@ -161,7 +161,7 @@ class SessionTests(unittest.TestCase):
         ticks = [0., .025, .03, .031, .033, .105, .11, .111, .6]
         with patch.object(bench.time, 'monotonic', side_effect=ticks), \
                 patch('select.select', return_value=([], [], [])), contextlib.redirect_stdout(io.StringIO()):
-            bench.feed_phase(camera, ExtposBridge(config), Mock(), {}, Mock(), 'latency_steps', .5, events)
+            bench.feed_phase(camera, ExtposBridge(config), Mock(), {}, Mock(), 'latency_sweep', .5, events)
         delivered, blocked = map(json.loads, events.getvalue().splitlines())
         self.assertEqual(delivered['host_send_call_started_s'], .031)
         self.assertEqual(delivered['host_send_call_finished_s'], .033)

@@ -37,27 +37,27 @@ Second attempt (2026-11-17): 784 onboard samples,689/694 camera frames XYZ-eligi
 
 ## Measure camera-to-estimator latency
 
-Use the integrated bench in timing mode to measure repeated vertical steps. Fix the phone straight up for the underside tag and keep the drone level at the original heading throughout alignment and the steps. Measure the printed black square. Mark LOW (START), HIGH 20 cm above it, and the physical midpoint 10 cm above START. The midpoint should be visible from the side.
+Use the integrated bench in timing mode for a continuous vertical sweep. Fix the phone straight up for the underside tag and keep the drone level at the original heading throughout alignment and the sweep. Measure the printed black square. Choose a starting position and a range where you can keep the tag in view.
 
 Remove all four propellers, then run this yourself from `aruco-positioning/` in the cflib host environment. Replace the radio URI and marker size with your actual values.
 
 ```bash
 python -B tools/integrated_estimator_bench.py --bench-radio --latency-log \
   --uri radio://YOUR_CONFIRMED_URI --motor-safety props-removed --configure-ekf \
-  --marker-mm 40 --corner-mode legacy
+  --marker-mm 40 --corner-mode fast
 ```
 
-Follow the usual alignment and confirm the displayed directions. The timed phase starts at LOW, then cues two trips to HIGH and back. Move vertically through the midpoint and hold at each endpoint. The camera log records the received JPEG and ready pose, and the bridge records the submission of each external-position update. Where firmware exposes `locSrv.z`, the requested 50 ms telemetry log samples the last external input alongside `stateEstimate.z`. Radio submission is host-side. Onboard telemetry times include log sampling and the return link. [Bitcraze localization log variables](https://www.bitcraze.io/documentation/repository/crazyflie-firmware/master/api/logs/#locsrv)
+Follow the usual alignment and confirm the displayed directions. When **SWEEP UP AND DOWN** appears, move continuously through your chosen range. The camera log records the received JPEG and ready pose, and the bridge records the submission of each external-position update. Where firmware exposes `locSrv.z`, the requested 50 ms telemetry log samples the last external input alongside `stateEstimate.z`. Radio submission is host-side. Onboard telemetry times include log sampling and the return link. [Bitcraze localization log variables](https://www.bitcraze.io/documentation/repository/crazyflie-firmware/master/api/logs/#locsrv)
 
-For an independent movement reference, open the following in a second terminal on the laptop. Use another camera to film the physical midpoint and this clock together. For each crossing, enter the visible seconds and direction in a CSV with header `host_s,direction` and directions `up` or `down`. If you lack a second camera, run the bench and review the host timing without the reference file. The clock display and reference video add timing uncertainty.
+For an independent movement reference, open the clock in a second terminal. Film the tag, a ruler, and the clock with another camera. Afterward, pick clearly visible crossings anywhere in the sweep and record the clock time, direction (`up` or `down`), and measured height relative to START in a CSV with header `host_s,direction,height_cm`. The clock display and reference video add timing uncertainty.
 
 ```bash
 /usr/bin/python3 -B tools/review_aruco_latency.py --show-clock
 /usr/bin/python3 -B tools/review_aruco_latency.py --session data/YOUR_RUN \
-  --reference /path/to/crossings.csv --midpoint-cm 10
+  --reference /path/to/crossings.csv
 ```
 
-The review prints host timing percentiles and observed times from the physical midpoint crossing to the forwarded pose, host send call, and onboard telemetry crossing. Each crossing includes the time between the last sample on one side and the first sample on the other. Omit `--reference` for the host timing alone. This diagnostic ends at estimator telemetry. Motor commands and flight response are outside its scope.
+The review prints host timing percentiles and observed times from each annotated crossing to the forwarded pose, host send call, and onboard telemetry crossing. Each result includes the time between the last sample on one side and the first sample on the other. Omit `--reference` for the host timing alone. This diagnostic ends at estimator telemetry.
 
 ## Implemented
 

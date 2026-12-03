@@ -8,7 +8,7 @@ DroidCam sends JPEGs from a fixed iPhone to the laptop over USB. The laptop esti
 
 [Setup and commands](docs/camera_benches.md#upward-facing-aruco-height-test) for a continuous pose sweep with a downward-facing tag. The live preview shows position and angles, and the runner pairs periodic photos with rows in `pose_trace.csv`. Physical results are pending.
 
-Use the [stationary detector check](docs/camera_benches.md#stationary-detector-check) to compare tracking coverage and host processing time with a fixed tag before an estimator test.
+Use the [continuous detector sweep](docs/camera_benches.md#compare-detector-modes-during-a-sweep) to compare tracking coverage and host processing time over the range you choose.
 
 ## Markerless iPhone pose bench
 
@@ -18,7 +18,7 @@ Use the [stationary detector check](docs/camera_benches.md#stationary-detector-c
 
 Run the [propulsion-disabled estimator bench](docs/estimator_bench.md) for the upright-marker configuration. Two physical attempts stopped before sending positions. The alignment retry fix is software-tested and awaits a physical retest. The [medium-range issue](../docs/issues/001-medium-tracking.md) remains deferred.
 
-The [latency bench](docs/estimator_bench.md#measure-camera-to-estimator-latency) uses marked vertical steps to time external positioning and the onboard estimate. It supports the 40 mm underside tag.
+The [latency bench](docs/estimator_bench.md#measure-camera-to-estimator-latency) times external positioning and the onboard estimate during a continuous vertical sweep. It supports the 40 mm underside tag.
 
 ## Data flow
 
