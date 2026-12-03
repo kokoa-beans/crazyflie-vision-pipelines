@@ -1,5 +1,9 @@
 # Validation snapshot — 2026-11-13
 
+## Upward-facing ArUco height test
+
+Plan-only generated a five-height run without opening the camera. Mock captures verified repeated-height trials, startup exclusion, missed detections, screened depth error, and early preview stop. The clean-copy positioning suite ran 151 tests with one environment skip. Measured-height captures with the upward-facing iPhone are pending. [Bench procedure](../aruco-positioning/README.md#upward-facing-aruco-height-test)
+
 ## Markerless iPhone pose bench
 
 The offline phone bench reconstructs a square motor-hub layout from four hand-labeled image points using the existing provisional intrinsics. It reports unusable images, ambiguous solutions, XYZ, and rotation relative to the first usable pose. Synthetic projections recovered all eight yaw steps with negligible numerical residual. A synthetic saved-JPEG session exercised the JSON output, missing-feature accounting, and stationary summary with mocked user input. All 148 existing positioning tests passed in a clean source copy with the bench changes. The working tree's pre-existing camera-relative alignment edits caused four integration-test errors in the local copy. No real phone capture or interactive labeling session was exercised. [Bench procedure](../aruco-positioning/README.md#markerless-iphone-pose-bench)

@@ -30,6 +30,19 @@ Click each hub in order **front left → front right → rear right → rear lef
 
 The JSON reports reviewed-sample coverage, bad fits, planar ambiguity, camera-relative XYZ, and heading relative to the first usable orientation. Stationary spread includes manual click variation. Pose candidates and reprojection error describe reconstruction with the supplied labels and calibration. They do not measure automatic detection, room-frame accuracy, or stream-to-control latency.
 
+## Upward-facing ArUco height test
+
+Fix the iPhone with its rear main camera pointed **straight up**, using the calibrated 1× lens and DroidCam stream settings. Hold a flat `DICT_4X4_50` ID 1 tag facing down above the lens, with the white margin visible. Use a support if possible. If the tag is on the Crazyflie, disconnect the battery and remove all four propellers. Measure vertically **from the camera lens to the tag plane**, and measure the side of the black square in millimetres.
+
+```bash
+cd /home/black-book/Projects/crazyflie-vision-pipelines/aruco-positioning
+/usr/bin/python3 -B tools/aruco_height_test.py --marker-mm 30 --heights-cm 30 50 75 100 30
+```
+
+Replace the example size and heights with your measurements. The repeated last height checks whether the depth estimate returns to the starting value. Each height has a 10-second positioning countdown followed by a 10-second hold. `--manual-stages` lets you take as long as needed to position the tag. `--seconds` changes hold duration, `--stage-delay` changes the countdown, and `--plan-only` writes the plan without opening the camera. Press Q or Escape in the preview to stop the run.
+
+The timestamped folder under `data/iphone-aruco-height-*` holds `height_report.json` and one capture folder per trial. Share the report for review. Per height it records detection and pose counts over processed frames after the first two seconds, marker size in pixels, planar ambiguity, raw and screened camera Z, and screened median error against the measured height. The error is interpretable when the camera points straight up and both phone and tag stay fixed during the clip. The current diagnostic pose screens apply. This test measures static performance at the selected heights. Flight coverage, latency, and estimator fusion require separate checks.
+
 ## Current priority: first close-range hover
 
 The hover is now a prerequisite for the [AI-Deck-driven following MVP](../docs/model_driven_mvp.md). ArUco observes only the drone marker and provides supporting position feedback. The trained onboard model remains responsible for following intent; no second person marker is required.
