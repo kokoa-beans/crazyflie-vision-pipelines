@@ -424,7 +424,10 @@ def run_session(args, output, report):
 
 
 def run_hardware_session(args, output, report, guide):
-    print('Fixed phone, rear main 1x, USB tether on, DroidCam foreground; upright 80 mm ID 1 facing phone.')
+    marker_mm = getattr(args, 'marker_mm', 80)
+    print(f'Fixed phone, rear main 1x, USB tether on, DroidCam foreground. Show one {marker_mm:g} mm ID 1 tag.')
+    if getattr(args, 'latency_log', False):
+        print('For an underside tag, point the phone straight up and keep the tag facing down.')
     print('Choose room FORWARD as the drone nose direction. Keep drone level at a close START position.')
     print('You may now power the propulsion-disabled drone at START. Connect Crazyradio; keep cfclient closed.')
     if args.with_follower:
