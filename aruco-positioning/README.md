@@ -20,7 +20,7 @@ Run the [propulsion-disabled estimator bench](docs/estimator_bench.md) for the u
 
 The [latency bench](docs/estimator_bench.md#measure-camera-to-estimator-latency) times external positioning and the onboard estimate during a continuous vertical sweep. It supports the 40 mm underside tag.
 
-The [short hover demo](docs/estimator_bench.md#short-aruco-assisted-hover-demo) has an offline plan and a user-run takeoff, hold, and landing mode. Its command and cutoff paths have software tests. Physical validation is pending.
+The [propellers-off checks](docs/estimator_bench.md#propellers-off-hover-checks) use the short hover runner to verify position direction, keyboard stop, tracking-loss cutoff, and onboard watchdog behavior. The [short hover demo](docs/estimator_bench.md#short-aruco-assisted-hover-demo) and its bench modes have software tests. Physical validation is pending.
 
 ## Data flow
 

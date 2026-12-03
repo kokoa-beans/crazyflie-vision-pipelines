@@ -1,10 +1,11 @@
-"""User-run, experimental Crazyflie takeoff, position hold, and landing."""
+"""User-run Crazyflie hover demo and propellers-off checks."""
 
 import argparse
 from collections import deque
 from contextlib import contextmanager
 from datetime import datetime
 import hashlib
+import json
 import math
 import os
 from pathlib import Path
@@ -37,6 +38,15 @@ IN_FLIGHT = (1 << 4)
 LOCKED = (1 << 6)
 HIGH_LEVEL_ACTIVE = (1 << 8)
 FAULT_FLAGS = (1 << 5) | LOCKED | (1 << 7) | (1 << 11)
+MOTOR_FIELDS = tuple(f'motor.m{index}' for index in range(1, 5))
+
+
+class KeyboardCut(KeyboardInterrupt):
+    pass
+
+
+class TrackingLost(RuntimeError):
+    pass
 
 
 def start_frame(rows, rise_m):
@@ -77,8 +87,10 @@ def read_key(fd):
     if not select.select([fd], [], [], 0)[0]:
         return False
     data = os.read(fd, 64)
-    if not data or any(is_cut_key(chr(byte)) or byte == 27 for byte in data):
+    if not data:
         raise KeyboardInterrupt
+    if any(is_cut_key(chr(byte)) or byte == 27 for byte in data):
+        raise KeyboardCut('terminal kill key')
     return b't' in data.lower()
 
 
@@ -146,12 +158,13 @@ class Demo:
         self.pose = point
         self.sent += 1
 
-    def tick(self, row, state_entry, variance_entry, input_received_s, start=False):
+    def tick(self, row, state_entry, variance_entry, input_received_s, start=False, *, bench_motor=False):
         now = self.clock()
         active = self.phase != 'preflight'
-        if active and (not self.fresh(self.last_pose_s, self.timeout_s)
-                       or not self.fresh(input_received_s, self.timeout_s)):
-            raise RuntimeError('ArUco position or onboard external-position reception timed out')
+        if active and not self.fresh(self.last_pose_s, self.timeout_s):
+            raise TrackingLost('ArUco position timed out')
+        if active and not self.fresh(input_received_s, self.timeout_s):
+            raise TrackingLost('onboard external-position reception timed out')
         state_s, state = state_entry
         if not self.fresh(state_s, .3):
             if active:
@@ -189,7 +202,7 @@ class Demo:
             elif self.healthy_since is None:
                 self.healthy_since = now
             if start and self.healthy_since is not None and now - self.healthy_since >= 2:
-                self.phase, self.phase_s = 'takeoff', now
+                self.phase, self.phase_s = ('bench_motor' if bench_motor else 'takeoff'), now
                 self.gate.renew_control_lease()
                 if not self.gate.service_watchdog():
                     raise StopLatched(self.gate.reason)
@@ -197,6 +210,8 @@ class Demo:
             return
         self.flying_seen |= bool(status & IN_FLIGHT)
         elapsed = now - self.phase_s
+        if self.phase == 'bench_motor' and elapsed >= 6:
+            raise TimeoutError('bench motor command reached its time limit')
         if self.phase == 'takeoff' and elapsed >= ASCENT_S:
             height_reached = (self.flying_seen and abs(xyz[2] - self.rise_m) <= POSE_TOLERANCE_M
                               and abs(self.pose[2] - self.rise_m) <= POSE_TOLERANCE_M)
@@ -228,13 +243,13 @@ class Demo:
 
 
 @contextmanager
-def telemetry(cf):
+def telemetry(cf, *, bench_samples=None):
     from cflib.crazyflie.log import LogConfig
 
     state_names = ('stateEstimate.x', 'stateEstimate.y', 'stateEstimate.z', 'stateEstimate.vz',
                    'stabilizer.yaw', 'supervisor.info', 'locSrvZ.tick')
     variance_names = ('kalman.varPX', 'kalman.varPY', 'kalman.varPZ')
-    values = dict(state=(None, {}), variance=(None, ()), input_s=None, tick=None)
+    values = dict(state=(None, {}), variance=(None, ()), motors=(None, ()), input_s=None, tick=None)
 
     def on_state(stamp, data, config):
         now = time.monotonic()
@@ -243,14 +258,24 @@ def telemetry(cf):
                 values['input_s'] = now
             values['tick'] = data['locSrvZ.tick']
         values['state'] = now, data
+        if bench_samples is not None:
+            bench_samples.append(dict(host_s=now, onboard_ms=stamp, **data))
 
     def on_variance(stamp, data, config):
         values['variance'] = time.monotonic(), tuple(data[name] for name in variance_names)
 
+    def on_motors(stamp, data, config):
+        now = time.monotonic()
+        values['motors'] = now, tuple(data[name] for name in MOTOR_FIELDS)
+        bench_samples.append(dict(host_s=now, onboard_ms=stamp, **data))
+
     configs = []
     try:
-        for name, period, data, callback in (('ArUco demo state', 50, state_names, on_state),
-                                               ('ArUco demo variance', 100, variance_names, on_variance)):
+        blocks = [('ArUco demo state', 50, state_names, on_state),
+                  ('ArUco demo variance', 100, variance_names, on_variance)]
+        if bench_samples is not None:
+            blocks.append(('ArUco bench PWM', 50, MOTOR_FIELDS, on_motors))
+        for name, period, data, callback in blocks:
             config = LogConfig(name, period)
             for field in data:
                 config.add_variable(field)
@@ -265,6 +290,157 @@ def telemetry(cf):
             config.stop()
 
 
+def check_link(radio, values):
+    if not radio.is_link_open() or values.get('error'):
+        raise RuntimeError('radio link or onboard logging failed')
+
+
+def settled_positions(samples):
+    if len(samples) < 8 or samples[-1][0] - samples[0][0] < 1.2:
+        raise RuntimeError('insufficient fresh camera and onboard positions during the hold')
+    positions = np.array([sample[1] for sample in samples])
+    center = np.median(positions, axis=0)
+    if np.max(np.linalg.norm(positions - center, axis=2)) > .03:
+        raise RuntimeError('camera or onboard position moved during the hold')
+    return center
+
+
+def axis_hold(demo, camera, radio, values, fd, cue, seconds):
+    print(cue, flush=True)
+    end = time.monotonic() + seconds
+    samples = []
+    last_pose = None
+    while time.monotonic() < end:
+        read_key(fd)
+        check_link(radio, values)
+        state_s, state = values['state']
+        if state.get('supervisor.info', 0) & (IN_FLIGHT | HIGH_LEVEL_ACTIVE):
+            raise RuntimeError('supervisor reported motion during the hand-movement test')
+        demo.tick(camera.next(), (state_s, state), values['variance'], values['input_s'])
+        if (time.monotonic() >= end - 2 and demo.fresh(state_s, .2)
+                and demo.fresh(values['input_s'], .25) and demo.fresh(demo.last_pose_s, .2)
+                and demo.last_pose_s != last_pose and (not samples or state_s > samples[-1][0])):
+            estimate = [state[f'stateEstimate.{axis}'] for axis in 'xyz']
+            samples.append((state_s, (demo.pose, estimate)))
+            last_pose = demo.last_pose_s
+        time.sleep(.02)
+    return settled_positions(samples)
+
+
+def run_axis_bench(demo, camera, radio, values, fd, report):
+    def hold(cue):
+        return axis_hold(demo, camera, radio, values, fd, cue, seconds=6)
+
+    start = hold('START: keep the drone level and still at the launch point.')
+    report['axis_results'] = []
+    for axis, direction in enumerate(('FORWARD', 'LEFT', 'UP')):
+        endpoint = hold(f'{direction}: move 8–10 cm, then hold. Keep the original heading.')
+        returned = hold('RETURN to START, then hold.')
+        delta = endpoint - start
+        return_delta = returned - start
+        off_axis = np.delete(delta, axis, axis=1)
+        passed = bool(np.all(delta[:, axis] >= .04) and np.all(np.abs(off_axis) <= .04)
+                      and np.all(np.linalg.norm(return_delta, axis=1) <= .04))
+        report['axis_results'].append(dict(direction=direction, passed=passed,
+                                           camera_delta_m=delta[0].tolist(), estimator_delta_m=delta[1].tolist(),
+                                           camera_return_error_m=return_delta[0].tolist(),
+                                           estimator_return_error_m=return_delta[1].tolist()))
+        print(f'{direction}: {"PASS" if passed else "FAIL"}', flush=True)
+    return all(axis['passed'] for axis in report['axis_results'])
+
+
+def observe_bench_stop(demo, camera, radio, values, fd, report, trigger_s, *, uncover=False):
+    deadline = trigger_s + 1.6
+    confirmed_s = None
+    while time.monotonic() < deadline:
+        read_key(fd)
+        check_link(radio, values)
+        state_s, state = values['state']
+        motor_s, motors = values['motors']
+        locked = (demo.fresh(state_s, .2) and state_s > trigger_s
+                  and state['supervisor.info'] & LOCKED)
+        zero = demo.fresh(motor_s, .2) and motor_s > trigger_s and not any(motors)
+        if locked and zero:
+            if confirmed_s is None:
+                confirmed_s = max(state_s, motor_s)
+                report.update(supervisor_lock_observed=True, zero_motor_pwm_observed=True,
+                              stop_observed_after_s=confirmed_s - trigger_s)
+                if not uncover:
+                    return True
+                print('Motor output is zero. UNCOVER the tag to check that the stop stays latched.', flush=True)
+                deadline = time.monotonic() + 6
+            row = camera.next()
+            if (row and row.get('marker', {}).get('detected') is True
+                    and row['host_payload_received_s'] > confirmed_s
+                    and min(state_s, motor_s) > confirmed_s):
+                report['tag_visible_with_stop_latched'] = True
+                return True
+        elif confirmed_s is not None:
+            return False
+        time.sleep(.02)
+    return False
+
+
+def run_motor_bench(demo, camera, radio, values, fd, test, report):
+    cues = dict(manual='Press Q now.', tracking='COVER the tag and keep it covered.',
+                watchdog='Withholding watchdog keepalives. Keep the tag visible.')
+    preflight_deadline = time.monotonic() + 30
+    ready_shown = False
+    last_miss_s = None
+    motor_started = False
+    try:
+        while True:
+            start = read_key(fd)
+            check_link(radio, values)
+            motor_s, motors = values['motors']
+            state_s, state = values['state']
+            now = time.monotonic()
+            if demo.phase == 'preflight':
+                if now >= preflight_deadline:
+                    raise TimeoutError('bench preflight expired')
+                idle = demo.fresh(motor_s, .2) and not any(motors)
+                ready = (idle and demo.healthy_since is not None and now - demo.healthy_since >= 2)
+                if ready and not ready_shown:
+                    print('Bench ready. Press T once for the short motor test.', flush=True)
+                ready_shown = ready
+                start = start and ready
+            elif (not motor_started and demo.fresh(state_s, .2) and state_s > demo.phase_s
+                  and state['supervisor.info'] & HIGH_LEVEL_ACTIVE
+                  and demo.fresh(motor_s, .2) and motor_s > demo.phase_s and all(motors)):
+                motor_started = True
+                report['motor_pwm_before_cut'] = list(motors)
+                print(cues[test], flush=True)
+                if test == 'watchdog':
+                    trigger_s = time.monotonic()
+                    report['cut_trigger'] = 'watchdog_keepalives_withheld'
+                    break
+            row = camera.next()
+            if row and 'detected' in row.get('marker', {}):
+                last_miss_s = None if row['marker']['detected'] else row['host_payload_received_s']
+            demo.tick(row, values['state'], values['variance'], values['input_s'], start, bench_motor=True)
+            time.sleep(.01)
+    except (KeyboardCut, TrackingLost) as error:
+        trigger_s = time.monotonic()
+        report['cut'] = demo.abort(str(error))
+        is_manual = test == 'manual' and isinstance(error, KeyboardCut)
+        is_cover = (test == 'tracking' and isinstance(error, TrackingLost)
+                    and last_miss_s is not None and last_miss_s > demo.last_pose_s
+                    and trigger_s - demo.last_pose_s >= demo.timeout_s - .075
+                    and demo.fresh(last_miss_s, .2))
+        if is_cover:
+            report['last_screened_position_age_at_cut_s'] = trigger_s - demo.last_pose_s
+        report['cut_trigger'] = 'keyboard' if is_manual else 'tracking_loss' if is_cover else 'unexpected_trigger'
+        observed = observe_bench_stop(demo, camera, radio, values, fd, report, trigger_s,
+                                      uncover=motor_started and is_cover)
+        return motor_started and (is_manual or is_cover) and observed
+
+    observed = observe_bench_stop(demo, camera, radio, values, fd, report, trigger_s)
+    if not observed:
+        raise RuntimeError('watchdog stop was not confirmed by telemetry')
+    demo.phase = 'killed'
+    return True
+
+
 def run_demo(args, output, report):
     import cflib.crtp
     from cflib.crazyflie import Crazyflie
@@ -275,6 +451,7 @@ def run_demo(args, output, report):
         raise RuntimeError('the reviewed iPhone calibration differs')
     camera = LiveCamera(output, args.host, args.marker_mm, 'fast')
     camera.cmd.remove('--preview')
+    bench_samples = [] if args.bench else None
     try:
         with keyboard_mode(fd), shutdown_signals():
             camera.start()
@@ -290,8 +467,10 @@ def run_demo(args, output, report):
                         raise TimeoutError('radio or parameter download timed out')
                     time.sleep(.05)
                 status = cf.supervisor.read_bitfield()
-                if status & (FAULT_FLAGS | IN_FLIGHT | HIGH_LEVEL_ACTIVE) or not status & CAN_FLY:
-                    raise RuntimeError('start with an idle Crazyflie in its ready-to-fly state')
+                if status & (FAULT_FLAGS | IN_FLIGHT | HIGH_LEVEL_ACTIVE):
+                    raise RuntimeError('start with an idle Crazyflie without supervisor faults')
+                if args.bench != 'axes' and not status & CAN_FLY:
+                    raise RuntimeError('the Crazyflie supervisor must be ready for the motor test or flight')
                 configure_estimator(cf, True, report['parameter_writes'])
                 for name in ('kalman.initialX', 'kalman.initialY', 'kalman.initialZ', 'kalman.initialYaw'):
                     if float(cf.param.get_value(name)) != 0:
@@ -299,9 +478,15 @@ def run_demo(args, output, report):
                 reset_estimator(cf, True, report['parameter_writes'])
                 demo = Demo(cf, ExtposBridge(config), args.rise_cm / 100, args.loss_seconds)
                 try:
-                    with telemetry(cf) as values:
+                    with telemetry(cf, bench_samples=bench_samples) as values:
                         try:
-                            run_loop(demo, camera, radio, values, fd)
+                            if args.bench == 'axes':
+                                report['bench_passed'] = run_axis_bench(demo, camera, radio, values, fd, report)
+                            elif args.bench:
+                                report['bench_passed'] = run_motor_bench(demo, camera, radio, values, fd,
+                                                                       args.bench, report)
+                            else:
+                                run_loop(demo, camera, radio, values, fd)
                         except BaseException as error:
                             report['cut'] = demo.abort(f'{type(error).__name__}: {error}')
                             deadline = time.monotonic() + .4
@@ -320,7 +505,13 @@ def run_demo(args, output, report):
                     report.update(phase=demo.phase, positions_sent=demo.sent, cut_reason=demo.gate.reason,
                                   hold_completed=demo.held)
     finally:
-        camera.close()
+        try:
+            camera.close()
+        finally:
+            if bench_samples is not None:
+                with (output / 'bench_telemetry.jsonl').open('x') as log:
+                    for sample in tuple(bench_samples):
+                        log.write(json.dumps(sample) + '\n')
 
 
 def run_loop(demo, camera, radio, values, fd):
@@ -329,8 +520,7 @@ def run_loop(demo, camera, radio, values, fd):
     print('Keep this terminal focused. Enter, Space, Esc, Q or Ctrl+C kills the motors.', flush=True)
     while demo.phase != 'landed':
         start = read_key(fd)
-        if not radio.is_link_open() or values.get('error'):
-            raise RuntimeError('radio link or onboard logging failed')
+        check_link(radio, values)
         if demo.phase == 'preflight' and time.monotonic() >= preflight_deadline:
             raise TimeoutError('preflight expired before a healthy takeoff request')
         demo.tick(camera.next(), values['state'], values['variance'], values['input_s'], start)
@@ -345,38 +535,60 @@ def run_loop(demo, camera, radio, values, fd):
         time.sleep(.01)
 
 
-def main():
+def parse_args(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--fly', action='store_true', help='enable interactive hardware mode')
+    modes = parser.add_mutually_exclusive_group()
+    modes.add_argument('--fly', action='store_true', help='enable interactive flight mode')
+    modes.add_argument('--bench', choices=('axes', 'manual', 'tracking', 'watchdog'),
+                       help='run one propellers-off check')
+    parser.add_argument('--props-off', action='store_true', help='confirm all four propellers are removed')
     parser.add_argument('--uri', help='explicit Crazyradio URI')
     parser.add_argument('--host', default='172.20.10.1')
     parser.add_argument('--marker-mm', type=float, required=True, help='measured black-square side in mm')
-    parser.add_argument('--rise-cm', type=float, required=True, help='chosen rise above the launch surface')
+    parser.add_argument('--rise-cm', type=float, help='chosen rise above the launch surface')
     parser.add_argument('--loss-seconds', type=float, default=.5, help='tracking-loss cutoff in seconds')
     parser.add_argument('--output', type=Path)
-    args = parser.parse_args()
+    args = parser.parse_args(argv)
+    if bool(args.bench) != args.props_off:
+        parser.error('use --bench together with --props-off')
+    if args.bench and args.rise_cm is None:
+        args.rise_cm = 8.
     if not math.isfinite(args.marker_mm) or args.marker_mm <= 0:
         parser.error('marker size must be positive')
-    if not .08 <= args.rise_cm / 100 <= MAX_RISE_CM / 100:
+    if args.rise_cm is None or not 8 <= args.rise_cm <= MAX_RISE_CM:
         parser.error(f'rise must be between 8 and {MAX_RISE_CM} cm for this low demo')
     if not .2 <= args.loss_seconds <= .8:
         parser.error('loss timeout must be between 0.2 and 0.8 seconds')
-    if args.fly and (not sys.stdin.isatty() or not args.uri or not args.uri.startswith('radio://')):
-        parser.error('flight mode requires an interactive terminal and an explicit radio URI')
+    if (args.fly or args.bench) and (not sys.stdin.isatty() or not args.uri or not args.uri.startswith('radio://')):
+        parser.error('hardware modes require an interactive terminal and an explicit radio URI')
+    return args
 
+
+def main():
+    args = parse_args()
     stamp = datetime.now().strftime('%Y%m%d-%H%M%S-%f')
-    output = safe_new_directory(args.output or ROOT / 'data' / f'aruco-hover-{stamp}')
+    session = f'aruco-props-off-{args.bench}' if args.bench else 'aruco-hover'
+    output = safe_new_directory(args.output or ROOT / 'data' / f'{session}-{stamp}')
     report = dict(status='planned', rise_cm=args.rise_cm, loss_seconds=args.loss_seconds,
                   parameter_writes=[], source_exposure_time_known=False, supervisor_lock_observed=False)
-    if args.fly:
+    if args.fly or args.bench:
         try:
             print('Use a level, stable launch surface with the underside tag visible from the upward-facing phone.')
             print('Center the tag under the body, printed top toward the nose. Keep the flight area clear.')
-            print('A tracking-loss or keyboard kill cuts motor power. Normal completion lands first.', flush=True)
-            if input('Type ready to start preflight, or anything else to cancel: ').strip().lower() != 'ready':
+            if args.bench:
+                report.update(bench=args.bench, bench_passed=False)
+                print('Remove all four propellers with power disconnected. Keep them off throughout the test.')
+                confirmation = 'props removed'
+            else:
+                print('A tracking-loss or keyboard kill cuts motor power. Normal completion lands first.')
+                confirmation = 'ready'
+            if input(f'Type {confirmation} to continue, or anything else to cancel: ').strip().lower() != confirmation:
                 raise KeyboardInterrupt
             run_demo(args, output, report)
-            report['status'] = 'completed' if report['hold_completed'] else 'landed_before_hold'
+            if args.bench:
+                report['status'] = 'bench_passed' if report['bench_passed'] else 'bench_failed'
+            else:
+                report['status'] = 'completed' if report['hold_completed'] else 'landed_before_hold'
         except (KeyboardInterrupt, ShutdownRequested):
             report['status'] = 'operator_stopped'
         except Exception as error:
@@ -384,7 +596,7 @@ def main():
             print(report['error'], file=sys.stderr)
     write_json(output / 'summary.json', report)
     print(f"Demo {report['status']}: {output}")
-    return 0 if report['status'] in ('planned', 'completed') else 1
+    return 0 if report['status'] in ('planned', 'completed', 'bench_passed') else 1
 
 
 if __name__ == '__main__':

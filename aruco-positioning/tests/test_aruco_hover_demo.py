@@ -1,16 +1,18 @@
 """Run the complete demo state machine with synthetic camera and radio inputs."""
 
 import math
+import os
 from pathlib import Path
 import sys
 import unittest
-from unittest.mock import Mock
+from unittest.mock import Mock, patch
 
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'tools'))
 from aruco_hover_demo import (ASCENT_S, CAN_FLY, DESCENT_S, HIGH_LEVEL_ACTIVE, HOLD_S, IN_FLIGHT,
-                              STOP_CONFIRM_S, Demo, start_frame)
+                              LOCKED, STOP_CONFIRM_S, Demo, KeyboardCut, axis_hold, parse_args, read_key,
+                              run_axis_bench, run_motor_bench, start_frame)
 from webcam_bench.extpos_bridge import ExtposBridge
 
 
@@ -130,3 +132,151 @@ class HoverDemoTests(unittest.TestCase):
             self.tick(start=True, input_s=0.)
         self.cf.high_level_commander.takeoff.assert_not_called()
         self.cf.supervisor.send_emergency_stop_watchdog.assert_not_called()
+
+
+class PropsOffBenchTests(unittest.TestCase):
+    def setUp(self):
+        self.now = 0.
+        self.cf = Mock()
+        self.radio = Mock()
+        self.values = dict(state=(None, {}), variance=(None, ()), motors=(None, ()), input_s=None)
+        config = start_frame([frame(i, i * .15) for i in range(8)], .08)
+        self.demo = Demo(self.cf, ExtposBridge(config), .08, .5, clock=lambda: self.now)
+
+    def test_bench_cli_requires_props_off_and_excludes_flight(self):
+        args = ['--marker-mm', '40', '--uri', 'radio://test', '--bench', 'tracking']
+        with patch('sys.stdin.isatty', return_value=True), patch('sys.stderr'):
+            with self.assertRaises(SystemExit):
+                parse_args(args)
+            with self.assertRaises(SystemExit):
+                parse_args(args + ['--props-off', '--fly'])
+            self.assertEqual(parse_args(args + ['--props-off']).rise_cm, 8.)
+
+    def test_terminal_stop_wins_over_start_in_same_read(self):
+        reader, writer = os.pipe()
+        try:
+            os.write(writer, b'tQ')
+            with self.assertRaises(KeyboardCut):
+                read_key(reader)
+        finally:
+            os.close(writer)
+            os.close(reader)
+
+    def test_axis_bench_rejects_reversed_onboard_direction_without_motion_commands(self):
+        for reversed_axis in (False, True):
+            with self.subTest(reversed_axis=reversed_axis):
+                start = np.zeros((2, 3))
+                forward = np.array([[.08, .0, .0], [-.08 if reversed_axis else .08, .0, .0]])
+                left = np.array([[.0, .08, .0], [.0, .08, .0]])
+                up = np.array([[.0, .0, .08], [.0, .0, .08]])
+                with patch('aruco_hover_demo.axis_hold', side_effect=[start, forward, start, left, start, up, start]):
+                    report = {}
+                    result = run_axis_bench(self.demo, Mock(), self.radio, self.values, None, report)
+                self.assertEqual(result, not reversed_axis)
+                self.assertEqual(report['axis_results'][0]['passed'], not reversed_axis)
+                self.cf.high_level_commander.takeoff.assert_not_called()
+
+    def test_axis_hold_requires_onboard_reception(self):
+        def sleep(seconds):
+            self.now += seconds
+            state = {f'stateEstimate.{axis}': 0. for axis in ('x', 'y', 'z', 'vz')}
+            state.update({'supervisor.info': 0, 'stabilizer.yaw': 0.})
+            self.values['state'] = (self.now, state)
+
+        cam = Mock(next=lambda: frame(round(self.now * 100), self.now))
+        sleep(0.)
+        with (patch('aruco_hover_demo.time.monotonic', side_effect=lambda: self.now),
+              patch('aruco_hover_demo.time.sleep', side_effect=sleep),
+              patch('aruco_hover_demo.read_key', return_value=True)):
+            with self.assertRaisesRegex(RuntimeError, 'insufficient fresh camera and onboard positions'):
+                axis_hold(self.demo, cam, self.radio, self.values, None, 'HOLD', 2.)
+            self.cf.extpos.send_extpos.side_effect = lambda *unused: self.values.update(input_s=self.now)
+            positions = axis_hold(self.demo, cam, self.radio, self.values, None, 'HOLD', 2.)
+        np.testing.assert_allclose(positions, np.zeros((2, 3)))
+        self.cf.high_level_commander.takeoff.assert_not_called()
+
+    def exercise_motor_bench(self, test, *, watchdog_works=True):
+        last_heartbeat = None
+        takeoff_at = None
+        cut_at = None
+        cover_at = None
+        report = {}
+
+        def takeoff(*args):
+            nonlocal takeoff_at
+            takeoff_at = self.now
+
+        def heartbeat():
+            nonlocal last_heartbeat
+            last_heartbeat = self.now
+
+        def cut():
+            nonlocal cut_at
+            cut_at = self.now
+
+        def sample_state():
+            active = takeoff_at is not None and self.now - takeoff_at >= .05 and cut_at is None
+            status = LOCKED if cut_at is not None else CAN_FLY
+            if active:
+                status |= HIGH_LEVEL_ACTIVE | IN_FLIGHT
+            state = {f'stateEstimate.{axis}': 0. for axis in ('x', 'y', 'z', 'vz')}
+            state.update({'supervisor.info': status, 'stabilizer.yaw': 0.})
+            self.values.update(state=(self.now, state), motors=(self.now, (100,) * 4 if active else (0,) * 4),
+                               variance=(self.now, (.001,) * 3))
+
+        def sleep(seconds):
+            self.now += seconds
+            if watchdog_works and cut_at is None and last_heartbeat is not None and self.now - last_heartbeat >= 1:
+                cut()
+            sample_state()
+
+        def key(_):
+            if test == 'manual' and cut_at is None and 'motor_pwm_before_cut' in report:
+                raise KeyboardCut('test keyboard cut')
+            return self.now >= 2.1
+
+        def camera_row():
+            nonlocal cover_at
+            if test == 'tracking' and cover_at is None and 'motor_pwm_before_cut' in report:
+                cover_at = self.now
+            visible = cover_at is None or (cut_at is not None and self.now - cut_at >= .15)
+            row = frame(round(self.now * 100), self.now, eligible=visible)
+            row['marker'] = {'detected': visible}
+            return row
+
+        self.cf.supervisor.send_emergency_stop.side_effect = cut
+        self.cf.supervisor.send_emergency_stop_watchdog.side_effect = heartbeat
+        self.cf.high_level_commander.takeoff.side_effect = takeoff
+        self.cf.extpos.send_extpos.side_effect = lambda *unused: self.values.update(input_s=self.now)
+        sample_state()
+        with (patch('aruco_hover_demo.time.monotonic', side_effect=lambda: self.now),
+              patch('aruco_hover_demo.time.sleep', side_effect=sleep),
+              patch('aruco_hover_demo.read_key', side_effect=key)):
+            passed = run_motor_bench(self.demo, Mock(next=camera_row), self.radio, self.values, None, test, report)
+        self.cf.high_level_commander.takeoff.assert_called_once_with(.08, ASCENT_S)
+        self.cf.high_level_commander.land.assert_not_called()
+        self.assertTrue(passed)
+        self.assertTrue(report['supervisor_lock_observed'])
+        self.assertTrue(report['zero_motor_pwm_observed'])
+        return report
+
+    def test_manual_cut_observes_zero_pwm_after_motors_started(self):
+        report = self.exercise_motor_bench('manual')
+        self.assertEqual(report['cut_trigger'], 'keyboard')
+        self.cf.supervisor.send_emergency_stop.assert_called()
+
+    def test_tracking_cut_stays_latched_when_tag_returns(self):
+        report = self.exercise_motor_bench('tracking')
+        self.assertEqual(report['cut_trigger'], 'tracking_loss')
+        self.assertTrue(report['tag_visible_with_stop_latched'])
+        self.cf.supervisor.send_emergency_stop.assert_called()
+
+    def test_onboard_watchdog_stops_without_an_explicit_cut(self):
+        report = self.exercise_motor_bench('watchdog')
+        self.assertEqual(report['cut_trigger'], 'watchdog_keepalives_withheld')
+        self.assertGreater(report['stop_observed_after_s'], .8)
+        self.cf.supervisor.send_emergency_stop.assert_not_called()
+
+    def test_watchdog_without_stop_telemetry_fails(self):
+        with self.assertRaisesRegex(RuntimeError, 'watchdog stop was not confirmed'):
+            self.exercise_motor_bench('watchdog', watchdog_works=False)

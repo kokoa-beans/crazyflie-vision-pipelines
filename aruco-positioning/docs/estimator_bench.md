@@ -110,6 +110,29 @@ python -B tools/external_position_bench.py \
 
 A separately readied radio bench additionally requires **all** of `--bench-radio --props-off --uri radio://YOUR_CONFIRMED_URI`, an interactive terminal, and typed `ready` followed by a five-second countdown. Input must be an actively growing same-host camera log; old data is not sent. The tool starts no camera. `q` plus Enter or Ctrl+C ends this feed; **it is not an integrated flight emergency stop**.
 
+## Propellers-off hover checks
+
+Use the upward-facing phone and centered underside tag from the hover setup. With power disconnected, remove **all four propellers**. Keep the phone fixed, close other radio clients, and use a stable support that leaves the tag visible. Keep hands clear of the motor shafts during the motor checks. Cover the lens or block the view from the side for the tracking test.
+
+From `aruco-positioning/` with the existing cflib host Python, use your measured tag size and confirmed Crazyradio URI. Type `props removed` when asked.
+
+```bash
+python -B tools/aruco_hover_demo.py --bench axes --props-off --marker-mm 40 \
+  --uri radio://YOUR_CONFIRMED_URI
+```
+
+Run `axes` first. Keep the drone level and follow the automatic **START → FORWARD → START → LEFT → START → UP → START** cues. The runner feeds ArUco XYZ to the onboard estimator and issues zero trajectory commands. Each position has six seconds, with samples taken during the last two. Both camera and onboard estimates must move at least 4 cm along the named positive axis, stay within 4 cm on the other axes, and return within 4 cm of START. These thresholds screen direction and return to origin using the 8–10 cm hand movements.
+
+Use the same command with each mode below in place of `axes`. Keep the drone on the stand and press **T** once when prompted. These tests send the same takeoff command as the hover demo to briefly spin the bare motors. The bench defaults to an 8 cm command and cuts on a six-second motor-test deadline if the expected trigger hasn't occurred. Visually confirm that the motors turn and stop. The script checks motor output telemetry and the supervisor lock. Keep the terminal focused. [Bitcraze motor PWM logs](https://www.bitcraze.io/documentation/repository/crazyflie-firmware/master/api/logs/#motor)
+
+| Mode | Action and expected evidence |
+| --- | --- |
+| `manual` | Press **Q** when prompted. Fresh telemetry must show all four motor PWM values at zero and the supervisor locked. |
+| `tracking` | Block the view when **COVER** appears. Wait for the zero-output prompt, then **UNCOVER**. The host should cut after roughly 0.5 seconds without a usable position under the default settings. The tag must reappear while the supervisor remains locked and all four PWM values stay at zero. |
+| `watchdog` | Keep the view clear. The runner stops sending keepalives as soon as all four motors show positive PWM and continues receiving telemetry. The onboard watchdog should lock and cut output without a host stop command. A missing confirmation triggers a fallback stop and a failed check. |
+
+Power-cycle the Crazyflie after each motor check to clear the latch. Each run prints the path to `summary.json` and saves host-timestamped readings in `bench_telemetry.jsonl` alongside the camera trace. The watchdog run exercises loss of keepalive delivery with the radio receiver available for readback. Timing includes telemetry sampling and return delay. Flight stability and altitude accuracy still need physical validation. [Bitcraze supervisor watchdog](https://www.bitcraze.io/documentation/repository/crazyflie-firmware/master/functional-areas/supervisor/#emergency-stops)
+
 ## Short ArUco-assisted hover demo
 
 The experimental runner uses one Crazyradio connection to feed position and request takeoff, a two-second hold, and landing. Center the underside tag under the drone with the printed top toward the nose. Use a level, stable launch surface that exposes the tag to the upward-facing phone at launch and touchdown. Keep the phone level and fixed, clear the flight area, and close other radio clients.
@@ -130,10 +153,9 @@ The runner was tested with a fake radio. Camera exposure age, physical motor res
 
 ## Still required before takeoff
 
-- Physically check transformed movement signs and estimator response with propellers removed; inspect variance/drift against hand movement.
+- Run the [propellers-off checks](#propellers-off-hover-checks) and review the direction, estimator, and stop evidence.
 - Align heading/gravity and handle marker-to-body offset, including attitude dependence. This bench deliberately feeds **marker center**, not a validated drone body position.
 - Characterize source delay/buffering; the 200 ms host-age limit is not full sensor freshness or a validated flight threshold.
-- Physically verify keyboard stop, tracking-loss cutoff, and onboard link-loss watchdog behavior through the flight runner with the propellers removed.
 - Obtain separate readiness/authorization for a bounded hover, then small translations. External position reception alone does not establish autonomous navigation.
 
 References: [external-position API](https://www.bitcraze.io/documentation/repository/crazyflie-lib-python/master/api/cflib/crazyflie/extpos/), [coordinate frame](https://www.bitcraze.io/documentation/system/platform/cf2-coordinate-system/), [supervisor stop/watchdog API](https://www.bitcraze.io/documentation/repository/crazyflie-lib-python/master/api/cflib/crazyflie/supervisor/).
