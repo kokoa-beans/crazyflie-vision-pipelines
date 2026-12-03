@@ -12,7 +12,7 @@ import sys
 import time
 
 from distance_test import CALIBRATION, ROOT
-from webcam_bench.core import TARGET_ID, percentile
+from webcam_bench.core import CORNER_MODES, TARGET_ID, percentile
 from webcam_bench.files import safe_new_directory
 from webcam_bench.pose import load_preview_calibration, write_json
 
@@ -24,11 +24,20 @@ def summarize_frames(frames, reference_cm, settle_s):
     raw_depths_cm = [100 * row['pose']['depth_m'] for row in settled if 'depth_m' in row['pose']]
     depths_cm = [100 * row['pose_quality']['translation_m'][2] for row in accepted]
     median_cm = percentile(depths_cm, 50)
+    time_bounds = [settled[0]['stream_elapsed_s'], settled[-1]['stream_elapsed_s']] if settled else []
+    analyzed_duration_s = time_bounds[1] - time_bounds[0] if time_bounds else 0
+    screened_times = [row['stream_elapsed_s'] for row in accepted]
+    gap_bounds = time_bounds[:1] + screened_times + time_bounds[1:]
     return dict(
         processed_frames=len(frames),
         analyzed_frames=len(settled),
         detected_frames=len(detections),
         position_eligible_frames=len(accepted),
+        analyzed_duration_s=analyzed_duration_s,
+        screened_xyz_per_s=len(accepted) / analyzed_duration_s if analyzed_duration_s > 0 else None,
+        longest_screened_xyz_gap_s=max((b - a for a, b in zip(gap_bounds, gap_bounds[1:])), default=None),
+        jpeg_to_pose_p95_ms=percentile([row['host_residence_at_processing_end_ms'] for row in settled
+                                      if 'host_residence_at_processing_end_ms' in row], 95),
         orientation_eligible_frames=sum(row['pose_quality']['orientation_eligible'] for row in settled),
         planar_ambiguity_frames=sum(row['pose'].get('orientation_ambiguous', False) for row in settled),
         median_short_edge_px=percentile([row['marker']['min_edge_px'] for row in detections], 50),
@@ -69,6 +78,7 @@ def main():
     parser.add_argument('--heights-cm', type=float, nargs='+',
                         help='record separate stationary clips at these measured heights instead of one sweep')
     parser.add_argument('--marker-mm', type=float, required=True, help='measured black-square side in mm')
+    parser.add_argument('--corner-mode', choices=CORNER_MODES, default='legacy', help='marker detector/corner mode')
     parser.add_argument('--seconds', type=int, help='capture seconds (default 60 for a sweep, 10 per stationary clip)')
     parser.add_argument('--photo-every-s', type=float, default=2, help='seconds between saved JPEGs (default 2)')
     parser.add_argument('--settle-s', type=float, default=2, help='skip first seconds of each clip (default 2)')
@@ -104,7 +114,7 @@ def main():
     report = dict(
         schema_version='iphone-aruco-height-test.v1', status='planned',
         mode='continuous_sweep' if sweep else 'stationary_heights', capture_seconds=seconds,
-        marker_id=TARGET_ID, marker_black_side_mm=args.marker_mm,
+        marker_id=TARGET_ID, marker_black_side_mm=args.marker_mm, corner_mode=args.corner_mode,
         calibration=str(calibration), **calibration_metadata,
         reference=('Height is camera Z with the camera aimed straight up. Sweep has no independent height reference.'
                    if sweep else 'Compared to operator-measured vertical distance from lens to tag plane.'),
@@ -116,7 +126,8 @@ def main():
         command = [sys.executable, '-B', '-m', 'webcam_bench', 'usb-stream',
                    '--host', args.host, '--width', str(width), '--height', str(height),
                    '--seconds', str(seconds), '--calibration', str(calibration),
-                   '--marker-mm', str(args.marker_mm), '--save-frame-every', str(args.photo_every_s),
+                   '--marker-mm', str(args.marker_mm), '--corner-mode', args.corner_mode,
+                   '--save-frame-every', str(args.photo_every_s),
                    '--output', str(folder)]
         if sweep:
             command.append('--underside-angles')

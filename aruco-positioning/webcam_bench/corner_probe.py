@@ -62,3 +62,40 @@ class ScaleAwareTracker(Tracker):
             result.update(corners_px=points.tolist(),center_px=points.mean(axis=0).tolist(),
                           min_edge_px=float(edges.min()),mean_edge_px=float(edges.mean()))
         return result
+
+
+class FastTracker(Tracker):
+    """Find well-resolved tags at half resolution and refine on the native JPEG."""
+
+    # A 4x4 marker plus its border is six cells wide. Require about three
+    # pixels per cell in the smaller image before using the fast result.
+    min_half_edge_px = 20
+
+    def __init__(self, marker_id=1):
+        # The half-size pass already tests small windows. Search the larger
+        # native threshold windows if the initial pass needs a fallback.
+        super().__init__(marker_id, adaptive_window_min=13)
+        self.half = Tracker(marker_id, refinement=cv2.aruco.CORNER_REFINE_NONE)
+
+    def detect(self, gray):
+        height, width = gray.shape
+        if min(height, width) < 2:
+            return super().detect(gray)
+        small = cv2.resize(gray, (width // 2, height // 2), interpolation=cv2.INTER_AREA)
+        corners, ids, rejected = self.half.detect(small)
+        if ids is None or np.count_nonzero(ids == self.marker_id) != 1:
+            return super().detect(gray)
+        target = corners[np.flatnonzero(ids == self.marker_id)[0]].reshape(4, 2)
+        min_edge = np.linalg.norm(target - np.roll(target, 1, axis=0), axis=1).min()
+        if min_edge < self.min_half_edge_px:
+            return super().detect(gray)
+
+        scale = np.asarray((width / small.shape[1], height / small.shape[0]))
+        refined = []
+        for points in corners:
+            native = (points.reshape(4, 2) + .5) * scale - .5
+            result, details = ScaleAwareTracker.refine(gray, native)
+            if details['fallback_reason']:
+                return super().detect(gray)
+            refined.append(result.reshape(1, 4, 2))
+        return refined, ids, rejected

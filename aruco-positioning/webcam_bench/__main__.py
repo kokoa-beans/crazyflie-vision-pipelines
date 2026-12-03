@@ -11,7 +11,7 @@ from pathlib import Path
 
 import cv2
 
-from .core import PHASES, SCREENING, TARGET_ID, Tracker, generate_assets, phase_summary
+from .core import CORNER_MODES, PHASES, SCREENING, TARGET_ID, Tracker, generate_assets, phase_summary
 from .files import safe_new_directory
 
 
@@ -209,8 +209,8 @@ def main(argv=None):
     usb.add_argument("--output", type=Path, required=True)
     usb.add_argument("--preview", action="store_true")
     usb.add_argument("--track-marker", action="store_true")
-    usb.add_argument("--corner-mode", choices=("legacy", "scale-aware-v2"), default="legacy",
-                     help="marker corners: original default, or explicit experimental scale-aware v2")
+    usb.add_argument("--corner-mode", choices=CORNER_MODES, default="legacy",
+                     help="marker detector/corner mode; default legacy")
     usb.add_argument("--save-first-frame", action="store_true")
     usb.add_argument("--save-frame-every", type=float, default=0, metavar="SECONDS",
                      help="save original received JPEGs at this interval; 0 disables (default)")

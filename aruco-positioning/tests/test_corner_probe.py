@@ -6,7 +6,7 @@ import cv2
 import numpy as np
 
 from webcam_bench.core import Tracker, marker_image
-from webcam_bench.corner_probe import ScaleAwareTracker
+from webcam_bench.corner_probe import FastTracker, ScaleAwareTracker
 
 
 def scene(side=80, marker_id=1):
@@ -16,6 +16,27 @@ def scene(side=80, marker_id=1):
 
 
 class CornerProbeTests(unittest.TestCase):
+    def test_fast_detector_restores_native_coordinates_before_refinement(self):
+        image = scene(80)
+        expected = Tracker().observe(image)
+        tracker = FastTracker()
+        with patch.object(Tracker, 'detect', autospec=True, side_effect=Tracker.detect) as detector:
+            actual = tracker.observe(image)
+        self.assertTrue(actual['detected'])
+        self.assertEqual([call.args[1].shape for call in detector.call_args_list], [(120, 160)])
+        np.testing.assert_allclose(actual['corners_px'], expected['corners_px'], atol=.1)
+
+    def test_fast_detector_falls_back_for_a_small_marker_or_multiple_targets(self):
+        small = scene(24)
+        duplicate = scene(80)
+        duplicate[80:160, 225:305] = marker_image(1, 80, 0)
+        for image, count in [(small, 1), (duplicate, 2)]:
+            with self.subTest(count=count), patch.object(Tracker, 'detect', autospec=True,
+                                                        side_effect=Tracker.detect) as detector:
+                self.assertEqual(FastTracker().observe(image)['target_count'], count)
+                self.assertEqual([call.args[1].shape for call in detector.call_args_list],
+                                 [(120, 160), (240, 320)])
+
     def test_legacy_default_unchanged_and_candidate_has_separate_parameters(self):
         legacy=Tracker(); candidate=ScaleAwareTracker()
         self.assertEqual(legacy.parameters.cornerRefinementMethod,cv2.aruco.CORNER_REFINE_SUBPIX)

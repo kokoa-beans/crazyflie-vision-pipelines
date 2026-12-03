@@ -21,7 +21,7 @@ import subprocess
 import cv2
 import numpy as np
 
-from .core import Tracker, percentile
+from .core import CORNER_MODES, Tracker, percentile
 from .files import safe_new_directory
 from .latest import LatestJPEG
 
@@ -33,6 +33,9 @@ def marker_tracker(corner_mode):
     if corner_mode == "scale-aware-v2":
         from .corner_probe import ScaleAwareTracker
         return ScaleAwareTracker()
+    if corner_mode == "fast":
+        from .corner_probe import FastTracker
+        return FastTracker()
     raise ValueError("unknown marker corner mode")
 
 
@@ -175,7 +178,7 @@ def stream_usb(args):
     try:
         if mode not in ("latest", "sequential") or not np.isfinite(max_host_age) or max_host_age <= 0:
             raise ValueError("invalid receive mode or host frame age limit")
-        if corner_mode not in ("legacy", "scale-aware-v2") or (corner_mode != "legacy" and not args.track_marker):
+        if corner_mode not in CORNER_MODES or (corner_mode != "legacy" and not args.track_marker):
             raise ValueError("experimental corner mode requires marker tracking")
         if getattr(args, "calibration", None):
             from .pose import PoseEstimator

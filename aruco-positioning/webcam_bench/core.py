@@ -9,6 +9,7 @@ import numpy as np
 
 DICTIONARY = "DICT_4X4_50"
 TARGET_ID = 1
+CORNER_MODES = ('legacy', 'scale-aware-v2', 'fast')
 PHASES = (
     ("near_static", "Fix the marker near the camera. Keep both camera and marker still."),
     ("far_static", "Fix the marker at the FARTHEST intended position. Keep it still."),
@@ -81,7 +82,7 @@ not an airborne marker. Do not attach the phone to the drone.</p></html>\n''')
 
 
 class Tracker:
-    def __init__(self, marker_id=TARGET_ID):
+    def __init__(self, marker_id=TARGET_ID, *, refinement=None, adaptive_window_min=None):
         if not 0 <= marker_id < 50:
             raise ValueError("marker id must be in [0, 49]")
         self.marker_id = marker_id
@@ -89,9 +90,16 @@ class Tracker:
         self.parameters = (cv2.aruco.DetectorParameters_create()
                            if hasattr(cv2.aruco, "DetectorParameters_create")
                            else cv2.aruco.DetectorParameters())
-        self.parameters.cornerRefinementMethod = cv2.aruco.CORNER_REFINE_SUBPIX
+        self.parameters.cornerRefinementMethod = cv2.aruco.CORNER_REFINE_SUBPIX if refinement is None else refinement
+        if adaptive_window_min is not None:
+            self.parameters.adaptiveThreshWinSizeMin = adaptive_window_min
         self.detector = (cv2.aruco.ArucoDetector(self.dictionary, self.parameters)
                          if hasattr(cv2.aruco, "ArucoDetector") else None)
+
+    def detect(self, gray):
+        if self.detector is not None:
+            return self.detector.detectMarkers(gray)
+        return cv2.aruco.detectMarkers(gray, self.dictionary, parameters=self.parameters)
 
     def observe(self, frame):
         if frame is None or frame.size == 0:
@@ -99,11 +107,7 @@ class Tracker:
         gray = frame if frame.ndim == 2 else cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
         if gray.dtype != np.uint8 or gray.ndim != 2:
             raise ValueError("uint8 grayscale or BGR image required")
-        if self.detector is not None:
-            corners, ids, rejected = self.detector.detectMarkers(gray)
-        else:
-            corners, ids, rejected = cv2.aruco.detectMarkers(
-                gray, self.dictionary, parameters=self.parameters)
+        corners, ids, rejected = self.detect(gray)
         ids = [] if ids is None else [int(v) for v in ids.flatten()]
         indices = [i for i, value in enumerate(ids) if value == self.marker_id]
         result = {"ids": ids, "target_count": len(indices),

@@ -2,6 +2,21 @@
 
 This record includes software checks, simulator results, and user-run physical benches. [Evidence index](evidence/README.md)
 
+## Fast ArUco detector replay
+
+Compared the same saved 1920×1080 JPEGs with the legacy detector and the opt-in `fast` mode. The new mode finds well-resolved markers at half resolution and refines their corners in the original image. It falls back to a full-resolution search when needed. The position geometry checks and calibration were held constant.
+
+| Saved dataset | Mode | Detected | Passed position geometry | Median / p95 JPEG decode and pose |
+| --- | --- | ---: | ---: | ---: |
+| Three 40 mm motion sweeps | Legacy | 63/87 | 62/87 | 89 / 116 ms |
+| Three 40 mm motion sweeps | Fast | 73/87 | 72/87 | 35 / 108 ms |
+| Later 40 mm alignment capture | Legacy | 29/34 | 28/34 | 62 / 78 ms |
+| Later 40 mm alignment capture | Fast | 34/34 | 33/34 | 27 / 30 ms |
+
+The sweep images were used during tuning. All source JPEG hashes matched the capture logs. OpenCV used one thread, with detector order alternated by image. Fast gained 11 sweep geometry passes and lost one. Among 61 sweep images that passed both modes, the 95th-percentile absolute difference in estimated camera Z was 0.76 cm. The independent physical position is unknown. Sparse JPEG replay measures local processing and single-frame geometry. Live timing, temporal eligibility and stationary tracking coverage require a user-run capture. [Stationary detector check](../aruco-positioning/docs/camera_benches.md#stationary-detector-check)
+
+The clean positioning suite passed 159 tests with one sandbox skip.
+
 ## Camera-to-estimator latency bench
 
 Plan-only verified the 40 mm marker option and vertical-step schedule. A mocked feed verified timing stamps for delivered external positions and their absence on rejected frames. Synthetic logs verified matching camera frame IDs to send calls, independent reference crossings, and unavailable telemetry results. The clean positioning suite passed 156 tests with one sandbox skip. Physical reference timing, Crazyradio and EKF response are pending. [Latency procedure](../aruco-positioning/docs/estimator_bench.md#measure-camera-to-estimator-latency)

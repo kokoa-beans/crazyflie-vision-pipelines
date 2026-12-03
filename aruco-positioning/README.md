@@ -8,6 +8,8 @@ DroidCam sends JPEGs from a fixed iPhone to the laptop over USB. The laptop esti
 
 [Setup and commands](docs/camera_benches.md#upward-facing-aruco-height-test) for a continuous pose sweep with a downward-facing tag. The live preview shows position and angles, and the runner pairs periodic photos with rows in `pose_trace.csv`. Physical results are pending.
 
+Use the [stationary detector check](docs/camera_benches.md#stationary-detector-check) to compare tracking coverage and host processing time with a fixed tag before an estimator test.
+
 ## Markerless iPhone pose bench
 
 [Setup and commands](docs/camera_benches.md#markerless-iphone-pose-bench) for reviewing motor hubs in saved frames. Physical capture and labeling are pending.

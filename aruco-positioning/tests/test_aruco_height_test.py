@@ -65,6 +65,8 @@ class ArucoHeightTests(unittest.TestCase):
         self.assertEqual(summary['analyzed_frames'], 3)
         self.assertEqual(summary['detected_frames'], 2)
         self.assertEqual(summary['position_eligible_frames'], 1)
+        self.assertEqual(summary['screened_xyz_per_s'], .5)
+        self.assertEqual(summary['longest_screened_xyz_gap_s'], 1)
         self.assertEqual(summary['raw_median_depth_cm'], 35.5)
         self.assertEqual(summary['screened_median_depth_error_cm'], 1)
 
@@ -101,6 +103,15 @@ class ArucoHeightTests(unittest.TestCase):
         summary = report['trials'][0]['summary']
         self.assertEqual(summary['screened_depth_range_cm'], [30, 73])
         self.assertIsNone(summary['screened_median_depth_error_cm'])
+
+    def test_stationary_fast_plan_selects_one_camera_only_clip(self):
+        with tempfile.TemporaryDirectory() as directory:
+            code, report, calls = self.run_cli(Path(directory) / 'run', None, '--plan-only',
+                                               '--heights-cm', '60', '--corner-mode', 'fast')
+        self.assertEqual((code, calls, report['corner_mode']), (0, 0, 'fast'))
+        self.assertEqual(len(report['trials']), 1)
+        command = report['trials'][0]['command']
+        self.assertEqual(command[command.index('--corner-mode') + 1], 'fast')
 
     def test_downward_tag_body_angles_match_known_relative_motion(self):
         tag_rotation = cv2.Rodrigues(np.array([math.pi, 0., 0.]))[0]

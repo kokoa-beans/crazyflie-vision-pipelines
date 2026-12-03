@@ -18,6 +18,17 @@ The timestamped folder under `data/iphone-aruco-height-*` holds `height_report.j
 
 Use `--seconds` for a longer clip, `--photo-every-s` to change the image interval, or `--plan-only` to check the plan offline. For a separate stationary height check, `--heights-cm 30 50 75 30` records one clip per measured height and compares the screened median against each reference.
 
+### Stationary detector check
+
+Support the powered-off drone with the tag level at the intended hover height, centered above the fixed phone. Keep both still through the full clip. Measure the vertical distance from the lens to the tag. Run once with the example height replaced by your measured height:
+
+```bash
+/usr/bin/python3 -B tools/aruco_height_test.py --marker-mm 40 --heights-cm 60 \
+  --seconds 30 --corner-mode fast
+```
+
+`fast` searches at half resolution, then refines corners in the original image. It falls back to a full-resolution search for weak or ambiguous detections. The report includes detection and screened XYZ counts, the longest observed gap without screened XYZ, and p95 JPEG-arrival-to-pose time on the laptop. Run the same command with `--corner-mode legacy` for a baseline using the same fixed setup and lighting. These are camera-only checks.
+
 ## Markerless iPhone pose bench
 
 This first pass tests whether the phone can see enough detail to estimate the powered-off drone's pose. It uses the four motor hubs as manual image landmarks. The pose solver assumes a flat square and uses the measured distance between opposite motor shafts for scale. Keep the battery disconnected and all four propellers removed. No paper tag or radio connection is needed.
