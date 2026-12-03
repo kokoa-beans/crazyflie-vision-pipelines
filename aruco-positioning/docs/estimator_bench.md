@@ -110,12 +110,30 @@ python -B tools/external_position_bench.py \
 
 A separately readied radio bench additionally requires **all** of `--bench-radio --props-off --uri radio://YOUR_CONFIRMED_URI`, an interactive terminal, and typed `ready` followed by a five-second countdown. Input must be an actively growing same-host camera log; old data is not sent. The tool starts no camera. `q` plus Enter or Ctrl+C ends this feed; **it is not an integrated flight emergency stop**.
 
+## Short ArUco-assisted hover demo
+
+The experimental runner uses one Crazyradio connection to feed position and request takeoff, a two-second hold, and landing. Center the underside tag under the drone with the printed top toward the nose. Use a level, stable launch surface that exposes the tag to the upward-facing phone at launch and touchdown. Keep the phone level and fixed, clear the flight area, and close other radio clients.
+
+Run from `aruco-positioning/` with the existing cflib host Python. Replace `CHOSEN_RISE_CM` with the measured rise above your launch surface, within the demo's 8–25 cm envelope. Use the actual marker width and radio URI.
+
+```bash
+python -B tools/aruco_hover_demo.py --marker-mm 40 --rise-cm CHOSEN_RISE_CM
+python -B tools/aruco_hover_demo.py --marker-mm 40 --rise-cm CHOSEN_RISE_CM \
+  --fly --uri radio://YOUR_CONFIRMED_URI
+```
+
+The first command writes a plan offline. In flight mode, type `ready` to start preflight. The runner uses the level launch pose as the local origin and waits for external-position reception, a stable estimate, and a ready-to-fly supervisor. Press **T** only when the terminal reports the estimator is ready. Leave the terminal focused.
+
+**Enter, Space, Esc, Q, or Ctrl+C requests a latching motor cut.** The automatic cut triggers after 0.5 s without screened position or a fresh onboard external-position reception. The onboard watchdog also covers a host or link failure. A cut in the air drops the drone. The last camera sweep included a 1.43 s gap, so the cutoff would end the flight if that gap recurs. Normal completion waits for fresh supervisor telemetry showing that flight and the high-level trajectory have ended. The onboard watchdog can lock the supervisor after the program closes, so power-cycle before another run. [Bitcraze supervisor behavior](https://www.bitcraze.io/documentation/repository/crazyflie-firmware/master/functional-areas/supervisor/) · [High-level commander](https://www.bitcraze.io/documentation/repository/crazyflie-lib-python/master/api/cflib/crazyflie/high_level_commander/)
+
+The runner was tested with a fake radio. Camera exposure age, physical motor response through this runner, and actual flight remain unverified. The printed session contains the camera trace and a summary of position sends, phase reached, and any cutoff.
+
 ## Still required before takeoff
 
 - Physically check transformed movement signs and estimator response with propellers removed; inspect variance/drift against hand movement.
 - Align heading/gravity and handle marker-to-body offset, including attitude dependence. This bench deliberately feeds **marker center**, not a validated drone body position.
 - Characterize source delay/buffering; the 200 ms host-age limit is not full sensor freshness or a validated flight threshold.
-- Integrate/test keyboard stop, tracking-loss/expiry and onboard/link-loss watchdogs through the actual flight path. The separate AI-Deck stop harness is not automatically integrated here.
+- Physically verify keyboard stop, tracking-loss cutoff, and onboard link-loss watchdog behavior through the flight runner with the propellers removed.
 - Obtain separate readiness/authorization for a bounded hover, then small translations. External position reception alone does not establish autonomous navigation.
 
 References: [external-position API](https://www.bitcraze.io/documentation/repository/crazyflie-lib-python/master/api/cflib/crazyflie/extpos/), [coordinate frame](https://www.bitcraze.io/documentation/system/platform/cf2-coordinate-system/), [supervisor stop/watchdog API](https://www.bitcraze.io/documentation/repository/crazyflie-lib-python/master/api/cflib/crazyflie/supervisor/).
