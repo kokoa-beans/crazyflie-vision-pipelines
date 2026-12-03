@@ -27,6 +27,7 @@ from flight_emergency_stop import (SafetyGate, ShutdownRequested, StopLatched, i
 
 
 POSE_TOLERANCE_M = .04
+DEFAULT_RADIO_URI = 'radio://0/90/2M/E7E7E7E704'
 XY_LIMIT_M = .20
 MAX_RISE_CM = 25
 ASCENT_S = 2.5
@@ -542,7 +543,7 @@ def parse_args(argv=None):
     modes.add_argument('--bench', choices=('axes', 'manual', 'tracking', 'watchdog'),
                        help='run one propellers-off check')
     parser.add_argument('--props-off', action='store_true', help='confirm all four propellers are removed')
-    parser.add_argument('--uri', help='explicit Crazyradio URI')
+    parser.add_argument('--uri', default=DEFAULT_RADIO_URI, help='Crazyradio URI (default: %(default)s)')
     parser.add_argument('--host', default='172.20.10.1')
     parser.add_argument('--marker-mm', type=float, required=True, help='measured black-square side in mm')
     parser.add_argument('--rise-cm', type=float, help='chosen rise above the launch surface')
@@ -559,8 +560,8 @@ def parse_args(argv=None):
         parser.error(f'rise must be between 8 and {MAX_RISE_CM} cm for this low demo')
     if not .2 <= args.loss_seconds <= .8:
         parser.error('loss timeout must be between 0.2 and 0.8 seconds')
-    if (args.fly or args.bench) and (not sys.stdin.isatty() or not args.uri or not args.uri.startswith('radio://')):
-        parser.error('hardware modes require an interactive terminal and an explicit radio URI')
+    if (args.fly or args.bench) and (not sys.stdin.isatty() or not args.uri.startswith('radio://')):
+        parser.error('hardware modes require an interactive terminal and a radio:// URI')
     return args
 
 
@@ -573,6 +574,8 @@ def main():
                   parameter_writes=[], source_exposure_time_known=False, supervisor_lock_observed=False)
     if args.fly or args.bench:
         try:
+            report['radio_uri'] = args.uri
+            print(f'Crazyradio target {args.uri}')
             print('Use a level, stable launch surface with the underside tag visible from the upward-facing phone.')
             print('Center the tag under the body, printed top toward the nose. Keep the flight area clear.')
             if args.bench:

@@ -144,13 +144,16 @@ class PropsOffBenchTests(unittest.TestCase):
         self.demo = Demo(self.cf, ExtposBridge(config), .08, .5, clock=lambda: self.now)
 
     def test_bench_cli_requires_props_off_and_excludes_flight(self):
-        args = ['--marker-mm', '40', '--uri', 'radio://test', '--bench', 'tracking']
+        args = ['--marker-mm', '40', '--bench', 'tracking']
         with patch('sys.stdin.isatty', return_value=True), patch('sys.stderr'):
             with self.assertRaises(SystemExit):
                 parse_args(args)
             with self.assertRaises(SystemExit):
                 parse_args(args + ['--props-off', '--fly'])
-            self.assertEqual(parse_args(args + ['--props-off']).rise_cm, 8.)
+            bench = parse_args(args + ['--props-off'])
+            self.assertEqual(bench.rise_cm, 8.)
+            self.assertEqual(bench.uri, 'radio://0/90/2M/E7E7E7E704')
+            self.assertEqual(parse_args(args + ['--props-off', '--uri', 'radio://test']).uri, 'radio://test')
 
     def test_terminal_stop_wins_over_start_in_same_read(self):
         reader, writer = os.pipe()

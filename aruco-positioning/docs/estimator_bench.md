@@ -114,11 +114,10 @@ A separately readied radio bench additionally requires **all** of `--bench-radio
 
 Use the upward-facing phone and centered underside tag from the hover setup. With power disconnected, remove **all four propellers**. Keep the phone fixed, close other radio clients, and use a stable support that leaves the tag visible. Keep hands clear of the motor shafts during the motor checks. Cover the lens or block the view from the side for the tracking test.
 
-From `aruco-positioning/` with the existing cflib host Python, use your measured tag size and confirmed Crazyradio URI. Type `props removed` when asked.
+From `aruco-positioning/` with the existing cflib host Python, use your measured tag size. The runner displays the radio target before opening the connection. It defaults to `radio://0/90/2M/E7E7E7E704`. Pass `--uri` if your radio configuration changes. Type `props removed` when asked.
 
 ```bash
-python -B tools/aruco_hover_demo.py --bench axes --props-off --marker-mm 40 \
-  --uri radio://YOUR_CONFIRMED_URI
+python -B tools/aruco_hover_demo.py --bench axes --props-off --marker-mm 40
 ```
 
 Run `axes` first. Keep the drone level and follow the automatic **START → FORWARD → START → LEFT → START → UP → START** cues. The runner feeds ArUco XYZ to the onboard estimator and issues zero trajectory commands. Each position has six seconds, with samples taken during the last two. Both camera and onboard estimates must move at least 4 cm along the named positive axis, stay within 4 cm on the other axes, and return within 4 cm of START. These thresholds screen direction and return to origin using the 8–10 cm hand movements.
@@ -137,12 +136,11 @@ Power-cycle the Crazyflie after each motor check to clear the latch. Each run pr
 
 The experimental runner uses one Crazyradio connection to feed position and request takeoff, a two-second hold, and landing. Center the underside tag under the drone with the printed top toward the nose. Use a level, stable launch surface that exposes the tag to the upward-facing phone at launch and touchdown. Keep the phone level and fixed, clear the flight area, and close other radio clients.
 
-Run from `aruco-positioning/` with the existing cflib host Python. Replace `CHOSEN_RISE_CM` with the measured rise above your launch surface, within the demo's 8–25 cm envelope. Use the actual marker width and radio URI.
+Run from `aruco-positioning/` with the existing cflib host Python. Replace `CHOSEN_RISE_CM` with the measured rise above your launch surface, within the demo's 8–25 cm envelope. Use the actual marker width and pass `--uri` if the displayed default radio target differs from your configuration.
 
 ```bash
 python -B tools/aruco_hover_demo.py --marker-mm 40 --rise-cm CHOSEN_RISE_CM
-python -B tools/aruco_hover_demo.py --marker-mm 40 --rise-cm CHOSEN_RISE_CM \
-  --fly --uri radio://YOUR_CONFIRMED_URI
+python -B tools/aruco_hover_demo.py --marker-mm 40 --rise-cm CHOSEN_RISE_CM --fly
 ```
 
 The first command writes a plan offline. In flight mode, type `ready` to start preflight. The runner uses the level launch pose as the local origin and waits for external-position reception, a stable estimate, and a ready-to-fly supervisor. Press **T** only when the terminal reports the estimator is ready. Leave the terminal focused.
