@@ -120,6 +120,52 @@ class LatestReceiverTests(unittest.TestCase):
             response.close.assert_called_once()
             self.assertEqual((args.output/rows[0]['saved_frame']).read_bytes(),data.tobytes())
 
+    def test_underside_angles_in_preview_match_the_saved_photo_frame(self):
+        ok, jpeg = cv2.imencode('.jpg', np.full((32, 48, 3), 150, np.uint8))
+        self.assertTrue(ok)
+        reader = Mock()
+        reader.frame.return_value = jpeg.tobytes()
+        response = Mock(status=200)
+        connection = Mock()
+        connection.getresponse.return_value = response
+
+        def estimate(yaw_deg):
+            tag = np.diag([1., -1, -1])
+            yaw = cv2.Rodrigues(np.deg2rad([0, 0, yaw_deg]))[0]
+            candidate = dict(translation_m=[0, 0, .5], reprojection_rms_px=0.,
+                             rotation_vector_rad=cv2.Rodrigues(yaw @ tag)[0].flatten().tolist())
+            return dict(candidate, candidates=[candidate], orientation_ambiguous=False,
+                        status='provisional_estimate', warnings=[], range_m=.5)
+
+        estimator = Mock(size=(48, 32), metadata={})
+        estimator.estimate.side_effect = [estimate(yaw) for yaw in (0, 0, 0, 5)]
+        tracker = Mock()
+        tracker.observe.return_value = dict(detected=True, corners_px=None)
+        with tempfile.TemporaryDirectory() as temp:
+            args = argparse.Namespace(output=Path(temp)/'run', host='172.20.10.1', port=4747,
+                width=48, height=32, seconds=2, preview=True, rotate=0, track_marker=True,
+                save_first_frame=False, save_frame_every=1e-9, receive_mode='sequential',
+                calibration=Path('mock.json'), marker_mm=40, pose_min_edge_px=30,
+                pose_max_error_px=2, underside_angles=True)
+            with patch.dict('os.environ', {'DISPLAY': 'mock'}), \
+                    patch('webcam_bench.usb.usb_route', return_value={'source_address': '172.20.10.4'}), \
+                    patch('webcam_bench.usb.http.client.HTTPConnection', return_value=connection), \
+                    patch('webcam_bench.usb.MultipartJPEG', return_value=reader), \
+                    patch('webcam_bench.usb.marker_tracker', return_value=tracker), \
+                    patch('webcam_bench.pose.PoseEstimator', return_value=estimator), \
+                    patch('webcam_bench.pose.draw_pose_overlay') as draw, \
+                    patch.multiple(cv2, namedWindow=Mock(), resizeWindow=Mock(), imshow=Mock(),
+                                   destroyAllWindows=Mock(), getWindowProperty=Mock(return_value=1),
+                                   waitKey=Mock(side_effect=[-1, -1, -1, ord('q')])), patch('builtins.print'):
+                self.assertEqual(stream_usb(args), 0)
+            rows = [json.loads(line) for line in (args.output/'frames.jsonl').read_text().splitlines()]
+            report = json.loads((args.output/'summary.json').read_text())
+            self.assertEqual(report['underside_angle_reference_capture_index'], rows[2]['capture_index'])
+            self.assertIsNone(rows[1]['underside_angles_deg'])
+            self.assertAlmostEqual(rows[3]['underside_angles_deg']['yaw'], 5)
+            self.assertEqual(draw.call_args.args[1]['underside_angles_deg'], rows[3]['underside_angles_deg'])
+            self.assertEqual((args.output/rows[3]['saved_frame']).read_bytes(), jpeg.tobytes())
+
     def test_usb_loop_discards_host_stale_packet_before_decoding(self):
         reader=PushReader();reader.queue.put(b'not decoded')
         class OldLatest(LatestJPEG):

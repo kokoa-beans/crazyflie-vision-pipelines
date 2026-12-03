@@ -217,6 +217,8 @@ def main(argv=None):
     usb.add_argument("--rotate", type=int, choices=(0,90,180,270), default=0,
                      help="clockwise display rotation; records rotated dimensions")
     usb.add_argument("--calibration", type=Path, help="provisional camera calibration JSON; enables metric pose")
+    usb.add_argument("--underside-angles", action="store_true",
+                     help="log and display yaw/pitch/roll from the first unambiguous pose of a downward-facing tag")
     usb.add_argument("--marker-mm", type=float, help="measured BLACK square side; required with --calibration")
     usb.add_argument("--pose-min-edge-px", type=float, default=30)
     usb.add_argument("--pose-max-error-px", type=float, default=2)
@@ -267,6 +269,8 @@ def main(argv=None):
             parser.error("max-host-frame-age-ms must be finite and positive")
         if not 1 <= args.port <= 65535 or not 160 <= args.width <= 3840 or not 120 <= args.height <= 2160:
             parser.error("invalid port or requested frame dimensions")
+        if args.underside_angles and not args.calibration:
+            parser.error("underside-angles requires --calibration")
         if args.calibration:
             if args.marker_mm is None or args.rotate != 0:
                 parser.error("pose requires --marker-mm and --rotate 0; calibration is in original image coordinates")

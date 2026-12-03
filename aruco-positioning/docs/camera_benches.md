@@ -4,15 +4,19 @@ Run these commands from `aruco-positioning/` with system Python from a desktop t
 
 ## Upward-facing ArUco height test
 
-Fix the iPhone with its rear main camera pointed **straight up**, using the calibrated 1× lens and DroidCam stream settings. Hold a flat `DICT_4X4_50` ID 1 tag facing down above the lens, with the white margin visible. Use a support if possible. If the tag is on the Crazyflie, disconnect the battery and remove all four propellers. Measure vertically **from the camera lens to the tag plane**, and measure the side of the black square in millimetres.
+Fix the iPhone with its rear main camera pointed **straight up**. Use the calibrated 1× lens and DroidCam stream settings. Hold a flat `DICT_4X4_50` ID 1 tag facing down with its white margin visible. Point the printed top edge toward the drone's nose, or treat it as forward if testing the tag by hand. If the tag is on the Crazyflie, disconnect the battery and remove all four propellers. Measure the black square's side in millimetres.
 
 ```bash
-/usr/bin/python3 -B tools/aruco_height_test.py --marker-mm 30 --heights-cm 30 50 75 100 30
+/usr/bin/python3 -B tools/aruco_height_test.py --marker-mm 40
 ```
 
-Replace the example size and heights with your measurements. The repeated last height checks whether the depth estimate returns to the starting value. Each height has a 10-second positioning countdown followed by a 10-second hold. `--manual-stages` lets you take as long as needed to position the tag. `--seconds` changes hold duration, `--stage-delay` changes the countdown, and `--plan-only` writes the plan without opening the camera. Press Q or Escape in the preview to stop the run.
+The runner counts down once and records one continuous 60-second clip. The preview shows estimated XYZ, tag axes, and yaw, pitch and roll. Start level and hold until angle estimates appear. If the orientation stays unavailable, try shifting the level tag slightly off center. The first unambiguous orientation becomes the fixed zero for angles. Yaw is around the starting up axis, positive pitch is nose up, and positive roll drops the drone's right side. The preview labels estimates that rely on tracking history.
 
-The timestamped folder under `data/iphone-aruco-height-*` holds `height_report.json` and one capture folder per trial. Share the report for review. Per height it records detection and pose counts over processed frames after the first two seconds, marker size in pixels, planar ambiguity, raw and screened camera Z, and screened median error against the measured height. The error is interpretable when the camera points straight up and both phone and tag stay fixed during the clip. The current diagnostic pose screens apply. This test measures static performance at the selected heights. Flight coverage, latency, and estimator fusion require separate checks.
+Move one way at a time so the trace is easy to interpret. Start with a slow lift and descent, slide left and right at a fixed height, turn about 90° in yaw, then gently pitch nose up and down and roll left and right. Return to the starting pose and hold briefly. Leave a few seconds between motions so at least one photo captures each held pose. Press Q or Escape in the preview to end early.
+
+The timestamped folder under `data/iphone-aruco-height-*` holds `height_report.json` and `pose_trace.csv`. The trace has one row per processed frame. Rejected values are blank. A raw JPEG is saved about every two seconds, and its relative path appears alongside the estimate for that same frame. Send the report, CSV, and any sample images you want to compare. Height is camera Z above the lens, and the angle estimates are relative to the start. Use a ruler or angle reference if you need numerical error during a particular movement.
+
+Use `--seconds` for a longer clip, `--photo-every-s` to change the image interval, or `--plan-only` to check the plan offline. For a separate stationary height check, `--heights-cm 30 50 75 30` records one clip per measured height and compares the screened median against each reference.
 
 ## Markerless iPhone pose bench
 

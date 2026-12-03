@@ -8,7 +8,7 @@ In a clean checkout, the ArUco suite passed 150 tests with one skip and the AI-D
 
 ## Upward-facing ArUco height test
 
-Plan-only generated a five-height run without opening the camera. Mock captures verified repeated-height trials, startup exclusion, missed detections, screened depth error, and early preview stop. The clean-copy positioning suite ran 151 tests with one environment skip. Measured-height captures with the upward-facing iPhone are pending. [Bench procedure](../aruco-positioning/README.md#upward-facing-aruco-height-test)
+The default is now a continuous 60-second pose sweep. Plan-only generated one capture without opening the camera. A synthetic rotation verified combined yaw, pitch and roll about the starting pose. A mocked stream verified that the live overlay and the row linked to a saved JPEG carried the same angle estimate. Capture tests covered missing values in the CSV, separate stationary heights, and early preview stop. The clean-copy positioning suite passed 153 tests with one environment skip. Physical capture remains pending. [Bench procedure](../aruco-positioning/docs/camera_benches.md#upward-facing-aruco-height-test)
 
 ## Markerless iPhone pose bench
 

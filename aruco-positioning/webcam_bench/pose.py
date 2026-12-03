@@ -281,6 +281,25 @@ class PoseEstimator:
         return result
 
 
+def underside_body_in_camera(rotation_vector):
+    """Convert a printed face pointing down, with its top edge toward the nose."""
+    # Body forward = tag up, body left = tag right, body up = inward tag normal.
+    tag_from_body = np.array(((0, 1, 0), (1, 0, 0), (0, 0, -1)))
+    return cv2.Rodrigues(np.asarray(rotation_vector))[0] @ tag_from_body
+
+
+def relative_body_angles_deg(reference, current):
+    """ZYX angles from the fixed start pose, with positive pitch nose-up."""
+    rotation = reference.T @ current
+    horizontal = math.hypot(rotation[0, 0], rotation[1, 0])
+    pitch = math.degrees(math.atan2(rotation[2, 0], horizontal))
+    if horizontal < 1e-6:
+        return dict(yaw=None, pitch=pitch, roll=None)
+    return dict(yaw=math.degrees(math.atan2(rotation[1, 0], rotation[0, 0])),
+                pitch=pitch,
+                roll=math.degrees(math.atan2(rotation[2, 1], rotation[2, 2])))
+
+
 def draw_pose_overlay(image, pose, estimator):
     text = "Pose: "+pose["status"]
     if pose["translation_m"] is not None:
@@ -296,6 +315,14 @@ def draw_pose_overlay(image, pose, estimator):
         lines.append("Warning: "+", ".join(pose["warnings"]))
     if pose.get("orientation_quality_status"):
         lines.append("Orientation: "+pose["orientation_quality_status"])
+    if "underside_angles_deg" in pose:
+        angles = pose["underside_angles_deg"]
+        if angles is None:
+            lines.append("Yaw / pitch / roll relative to start: unavailable")
+        else:
+            values = [f"{angle.capitalize()} {value:+.1f} deg" if value is not None else f"{angle.capitalize()} n/a"
+                      for angle, value in angles.items()]
+            lines.append(" | ".join(values) + " | relative to start")
     for i, line in enumerate(lines):
         cv2.putText(image, line, (12, 66+32*i), cv2.FONT_HERSHEY_SIMPLEX, .75, (0, 0, 0), 4)
         cv2.putText(image, line, (12, 66+32*i), cv2.FONT_HERSHEY_SIMPLEX, .75, (0, 220, 255), 1)

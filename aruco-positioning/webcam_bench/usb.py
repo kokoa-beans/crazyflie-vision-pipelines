@@ -128,6 +128,8 @@ def stream_usb(args):
     mode = getattr(args, "receive_mode", "latest")
     max_host_age = getattr(args, "max_host_frame_age_ms", 200)
     corner_mode = getattr(args, "corner_mode", "legacy")
+    underside_angles = getattr(args, "underside_angles", False)
+    angle_reference = None
     report = {"schema_version": "iphone-usb-stream.v1", "status": "started",
               "created_utc": datetime.now(timezone.utc).isoformat(),
               "transport": "HTTP MJPEG over source-bound iPhone USB tether interface",
@@ -187,6 +189,11 @@ def stream_usb(args):
                 raise ValueError("requested image size must match calibration")
             report["pose_configuration"] = estimator.metadata
             report["pose_quality_configuration"] = quality_tracker.metadata()
+        if underside_angles:
+            if estimator is None:
+                raise ValueError("underside angles require a calibrated pose estimator")
+            from .pose import relative_body_angles_deg, underside_body_in_camera
+            report["underside_angle_reference_capture_index"] = None
         if args.preview and not (os.environ.get("DISPLAY") or os.environ.get("WAYLAND_DISPLAY")):
             raise RuntimeError("no desktop display; omit --preview for a receive-only benchmark")
         if args.preview:
@@ -278,6 +285,15 @@ def stream_usb(args):
                     quality_counts["position_eligible_frames"] += quality["position_eligible"]
                     quality_counts["orientation_eligible_frames"] += quality["orientation_eligible"]
                     quality_counts["orientation_continuity_only_frames"] += quality["orientation_status"] == "continuity_only"
+                angles = None
+                if underside_angles and quality["orientation_eligible"]:
+                    candidate = quality["orientation_candidate"]
+                    current = underside_body_in_camera(candidate["rotation_vector_rad"])
+                    if angle_reference is None and quality["orientation_status"] == "unambiguous_image":
+                        angle_reference = current
+                        report["underside_angle_reference_capture_index"] = capture_index
+                    if angle_reference is not None:
+                        angles = relative_body_angles_deg(angle_reference, current)
                 dimensions = [image.shape[1], image.shape[0]]
                 if report["frames"] == 0:
                     report["actual_decoded_dimensions"] = dimensions
@@ -312,6 +328,8 @@ def stream_usb(args):
                        "device_frame_id": None, "exposure_host_s": None}
                 if estimator:
                     row.update(pose=pose, pose_quality=quality)
+                if underside_angles:
+                    row["underside_angles_deg"] = angles
                 log.write(json.dumps(row, allow_nan=False)+"\n")
                 log.flush()
                 arrivals.append(received)
@@ -335,6 +353,8 @@ def stream_usb(args):
                         from .pose import draw_pose_overlay, render_pose_view
                         from .pose_quality import display_pose
                         display = display_pose(pose, quality)
+                        if underside_angles:
+                            display["underside_angles_deg"] = angles
                         draw_pose_overlay(canvas, display, estimator)
                         cv2.imshow(pose_window, render_pose_view(display))
                     cv2.imshow(window, canvas)

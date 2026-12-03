@@ -6,7 +6,7 @@ DroidCam sends JPEGs from a fixed iPhone to the laptop over USB. The laptop esti
 
 ## Upward-facing ArUco height test
 
-[Setup and commands](docs/camera_benches.md#upward-facing-aruco-height-test) for a downward-facing tag at measured heights above the phone. The runner generates `height_report.json`. Physical results are pending.
+[Setup and commands](docs/camera_benches.md#upward-facing-aruco-height-test) for a continuous pose sweep with a downward-facing tag. The live preview shows position and angles, and the runner pairs periodic photos with rows in `pose_trace.csv`. Physical results are pending.
 
 ## Markerless iPhone pose bench
 
