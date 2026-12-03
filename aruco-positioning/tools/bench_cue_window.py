@@ -36,7 +36,10 @@ def render(state, width=1280, height=800):
         instruction_y = height*.43
     text(instruction_y, state.get('instruction', ''), 31, 53)
     text(height*.86, state.get('feed', 'FEED OFF'), 25, 65, '#bdeaff')
-    text(height*.94, 'Esc / Q / close: stop feed     F11: fullscreen', 18, 75)
+    if state.get('stop_button'):
+        text(height*.94, 'Esc / Q: stop     F11: fullscreen', 18, 75)
+    else:
+        text(height*.94, 'Esc / Q / close: stop feed     F11: fullscreen', 18, 75)
     return canvas
 
 
@@ -68,12 +71,22 @@ def main():
         args.stop.touch()
         root.destroy()
 
+    def request_stop(unused=None):
+        if not current.get('stop_button') or current.get('finished'):
+            stop()
+            return
+        args.stop.touch()
+        stop_button.configure(text='Stopping…', state='disabled')
+
+    stop_button = tk.Button(root, text='Stop', command=request_stop, bg='#9b3039', fg='white', activebackground='#bd3a46',
+                            activeforeground='white', padx=14, pady=6, font=('DejaVu Sans', 13, 'bold'))
+
     def toggle(unused=None):
         fullscreen[0] = not fullscreen[0]
         root.attributes('-fullscreen', fullscreen[0])
 
     root.protocol('WM_DELETE_WINDOW', stop)
-    root.bind('<Escape>', stop); root.bind('<q>', stop); root.bind('<Q>', stop)
+    root.bind('<Escape>', request_stop); root.bind('<q>', request_stop); root.bind('<Q>', request_stop)
     root.bind('<F11>', toggle)
 
     def refresh():
@@ -93,6 +106,12 @@ def main():
         if key != previous:
             photo = ImageTk.PhotoImage(render(current, width, height))
             label.configure(image=photo); label.image = photo
+            if current.get('stop_button'):
+                if current.get('finished'):
+                    stop_button.configure(text='Close', state='normal')
+                stop_button.place(relx=.97, rely=.96, anchor='se')
+            else:
+                stop_button.place_forget()
             previous = key
         if not args.ready_file.exists():
             args.ready_file.touch()

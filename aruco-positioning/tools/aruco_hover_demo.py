@@ -17,6 +17,7 @@ import numpy as np
 
 from integrated_estimator_bench import LiveCamera, configure_estimator, fresh_position, reset_estimator
 from distance_test import CALIBRATION, CALIBRATION_HASH, ROOT
+from webcam_bench.bench_cues import StageGuide
 from webcam_bench.extpos_bridge import ExtposBridge, deliver_diagnostic
 from webcam_bench.files import safe_new_directory
 from webcam_bench.pose import underside_body_in_camera, write_json
@@ -40,6 +41,8 @@ LOCKED = (1 << 6)
 HIGH_LEVEL_ACTIVE = (1 << 8)
 FAULT_FLAGS = (1 << 5) | LOCKED | (1 << 7) | (1 << 11)
 MOTOR_FIELDS = tuple(f'motor.m{index}' for index in range(1, 5))
+BENCH_TITLES = {'axes': 'Position direction check', 'manual': 'Manual stop check',
+                'tracking': 'Tracking-loss check', 'watchdog': 'Onboard watchdog check'}
 
 
 class KeyboardCut(KeyboardInterrupt):
@@ -48,6 +51,55 @@ class KeyboardCut(KeyboardInterrupt):
 
 class TrackingLost(RuntimeError):
     pass
+
+
+class HoverGuide(StageGuide):
+    def __init__(self, output, bench):
+        super().__init__(output)
+        self.title = BENCH_TITLES[bench]
+
+    def cue(self, action, instruction, *, stage='', color='blue', number='',
+            feed='POSITION FEED OFF', finished=False):
+        self.show(action, instruction, stage=stage or self.title, color=color,
+                  number=number, feed=feed, finished=finished, stop_button=True)
+
+    def check(self):
+        if self.stop.exists():
+            raise KeyboardCut('cue window stop')
+        super().check()
+
+    def finish_bench(self, report):
+        passed = report['status'] == 'bench_passed'
+        stopped = report['status'] == 'operator_stopped'
+        action = 'CHECK PASSED' if passed else 'CHECK STOPPED' if stopped else 'CHECK FAILED'
+        instruction = 'The session report is ready.'
+        if report.get('axis_results'):
+            axes = [f"{axis['direction']} {'passed' if axis['passed'] else 'failed'}" for axis in report['axis_results']]
+            instruction = ' · '.join(axes)
+        elif report.get('zero_motor_pwm_observed'):
+            instruction = 'The Crazyflie reported zero motor output and a locked supervisor.'
+        if report.get('error'):
+            instruction = report['error'].split(': ', 1)[-1]
+        self.cue(action, instruction, color='green' if passed else 'red',
+                 feed='Summary path printed in the terminal', finished=True)
+
+
+def read_controls(fd, guide):
+    if guide is not None:
+        guide.check()
+    return read_key(fd)
+
+
+def tracking_status(demo, values):
+    state_s, _ = values['state']
+    camera = 'tracking' if demo.fresh(demo.last_pose_s, .2) else 'waiting for tag'
+    if demo.fresh(values['input_s'], .25):
+        radio = 'receiving positions'
+    elif demo.fresh(state_s, .3):
+        radio = 'connected, waiting for positions'
+    else:
+        radio = 'waiting for telemetry'
+    return f'Camera {camera}  •  Crazyflie {radio}'
 
 
 def start_frame(rows, rise_m):
@@ -95,11 +147,11 @@ def read_key(fd):
     return b't' in data.lower()
 
 
-def collect_start(camera, fd, rise_m):
+def collect_start(camera, fd, rise_m, guide=None):
     deadline = time.monotonic() + 15
     rows = deque()
     while time.monotonic() < deadline:
-        read_key(fd)
+        read_controls(fd, guide)
         row = camera.next()
         now = time.monotonic()
         if row is not None:
@@ -111,6 +163,10 @@ def collect_start(camera, fd, rise_m):
                 rows.append(row)
         while rows and now - rows[0]['host_payload_received_s'] > 1.5:
             rows.popleft()
+        if guide is not None:
+            guide.cue('HOLD AT START', 'Keep the drone level and still with the underside tag visible.',
+                      number=math.ceil(deadline - now) if now < deadline else '',
+                      feed='Camera finding the start position' if rows else 'Camera waiting for a usable tag')
         if len(rows) >= 8 and rows[-1]['host_payload_received_s'] - rows[0]['host_payload_received_s'] >= 1:
             return start_frame(rows, rise_m)
         if row is None:
@@ -306,18 +362,25 @@ def settled_positions(samples):
     return center
 
 
-def axis_hold(demo, camera, radio, values, fd, cue, seconds):
+def axis_hold(demo, camera, radio, values, fd, cue, seconds, *, guide=None, step=''):
     print(cue, flush=True)
     end = time.monotonic() + seconds
     samples = []
     last_pose = None
     while time.monotonic() < end:
-        read_key(fd)
+        read_controls(fd, guide)
         check_link(radio, values)
         state_s, state = values['state']
         if state.get('supervisor.info', 0) & (IN_FLIGHT | HIGH_LEVEL_ACTIVE):
             raise RuntimeError('supervisor reported motion during the hand-movement test')
         demo.tick(camera.next(), (state_s, state), values['variance'], values['input_s'])
+        if guide is not None:
+            action, instruction = cue.split(': ', 1)
+            remaining = end - time.monotonic()
+            if remaining <= 2:
+                action, instruction = 'HOLD STILL', 'Sampling this position. Wait for the next cue.'
+            guide.cue(action, instruction, stage=f'Position check • {step}',
+                      number=max(1, math.ceil(remaining)), feed=tracking_status(demo, values))
         if (time.monotonic() >= end - 2 and demo.fresh(state_s, .2)
                 and demo.fresh(values['input_s'], .25) and demo.fresh(demo.last_pose_s, .2)
                 and demo.last_pose_s != last_pose and (not samples or state_s > samples[-1][0])):
@@ -328,15 +391,16 @@ def axis_hold(demo, camera, radio, values, fd, cue, seconds):
     return settled_positions(samples)
 
 
-def run_axis_bench(demo, camera, radio, values, fd, report):
-    def hold(cue):
-        return axis_hold(demo, camera, radio, values, fd, cue, seconds=6)
+def run_axis_bench(demo, camera, radio, values, fd, report, guide=None):
+    def hold(cue, step):
+        return axis_hold(demo, camera, radio, values, fd, cue, seconds=6, guide=guide, step=f'{step} of 7')
 
-    start = hold('START: keep the drone level and still at the launch point.')
+    start = hold('START: Keep the drone level and still at the launch point.', 1)
     report['axis_results'] = []
     for axis, direction in enumerate(('FORWARD', 'LEFT', 'UP')):
-        endpoint = hold(f'{direction}: move 8–10 cm, then hold. Keep the original heading.')
-        returned = hold('RETURN to START, then hold.')
+        endpoint = hold(f'MOVE {direction}: Move 8–10 cm, then hold. Keep the drone level and facing the same way.',
+                        2 + 2 * axis)
+        returned = hold('RETURN TO START: Put the drone back at its starting position, then hold.', 3 + 2 * axis)
         delta = endpoint - start
         return_delta = returned - start
         off_axis = np.delete(delta, axis, axis=1)
@@ -350,11 +414,11 @@ def run_axis_bench(demo, camera, radio, values, fd, report):
     return all(axis['passed'] for axis in report['axis_results'])
 
 
-def observe_bench_stop(demo, camera, radio, values, fd, report, trigger_s, *, uncover=False):
+def observe_bench_stop(demo, camera, radio, values, fd, report, trigger_s, *, uncover=False, guide=None):
     deadline = trigger_s + 1.6
     confirmed_s = None
     while time.monotonic() < deadline:
-        read_key(fd)
+        read_controls(fd, guide)
         check_link(radio, values)
         state_s, state = values['state']
         motor_s, motors = values['motors']
@@ -370,6 +434,10 @@ def observe_bench_stop(demo, camera, radio, values, fd, report, trigger_s, *, un
                     return True
                 print('Motor output is zero. UNCOVER the tag to check that the stop stays latched.', flush=True)
                 deadline = time.monotonic() + 6
+            if guide is not None:
+                guide.cue('UNCOVER THE TAG', 'Clear the phone’s view. We’ll check that the motors stay stopped.',
+                          number=max(1, math.ceil(deadline - time.monotonic())), color='green',
+                          feed='Crazyflie locked  •  Motor output zero')
             row = camera.next()
             if (row and row.get('marker', {}).get('detected') is True
                     and row['host_payload_received_s'] > confirmed_s
@@ -382,7 +450,7 @@ def observe_bench_stop(demo, camera, radio, values, fd, report, trigger_s, *, un
     return False
 
 
-def run_motor_bench(demo, camera, radio, values, fd, test, report):
+def run_motor_bench(demo, camera, radio, values, fd, test, report, guide=None):
     cues = dict(manual='Press Q now.', tracking='COVER the tag and keep it covered.',
                 watchdog='Withholding watchdog keepalives. Keep the tag visible.')
     preflight_deadline = time.monotonic() + 30
@@ -391,7 +459,7 @@ def run_motor_bench(demo, camera, radio, values, fd, test, report):
     motor_started = False
     try:
         while True:
-            start = read_key(fd)
+            start = read_controls(fd, guide)
             check_link(radio, values)
             motor_s, motors = values['motors']
             state_s, state = values['state']
@@ -403,6 +471,11 @@ def run_motor_bench(demo, camera, radio, values, fd, test, report):
                 ready = (idle and demo.healthy_since is not None and now - demo.healthy_since >= 2)
                 if ready and not ready_shown:
                     print('Bench ready. Press T once for the short motor test.', flush=True)
+                if guide is not None:
+                    guide.cue('READY' if ready else 'HOLD STILL',
+                              'Switch to the terminal and press T once.' if ready else
+                              'Leave the drone level on its support while the readings settle.',
+                              color='green' if ready else 'blue', feed=tracking_status(demo, values))
                 ready_shown = ready
                 start = start and ready
             elif (not motor_started and demo.fresh(state_s, .2) and state_s > demo.phase_s
@@ -411,6 +484,13 @@ def run_motor_bench(demo, camera, radio, values, fd, test, report):
                 motor_started = True
                 report['motor_pwm_before_cut'] = list(motors)
                 print(cues[test], flush=True)
+                if guide is not None:
+                    action, instruction = {
+                        'manual': ('STOP THE MOTORS', 'Click Stop, or press Q in the window or terminal.'),
+                        'tracking': ('COVER THE TAG', 'Block the camera’s view from the side until UNCOVER appears.'),
+                        'watchdog': ('WATCHDOG CHECK', 'Keep the tag visible while the Crazyflie stops on its own.'),
+                    }[test]
+                    guide.cue(action, instruction, color='amber', feed='Motor output detected')
                 if test == 'watchdog':
                     trigger_s = time.monotonic()
                     report['cut_trigger'] = 'watchdog_keepalives_withheld'
@@ -423,6 +503,9 @@ def run_motor_bench(demo, camera, radio, values, fd, test, report):
     except (KeyboardCut, TrackingLost) as error:
         trigger_s = time.monotonic()
         report['cut'] = demo.abort(str(error))
+        window_requested_stop = guide is not None and guide.stop.exists()
+        if guide is not None:
+            guide.cue('CHECKING STOP', 'Waiting for the Crazyflie to report that motor output is zero.', color='amber')
         is_manual = test == 'manual' and isinstance(error, KeyboardCut)
         is_cover = (test == 'tracking' and isinstance(error, TrackingLost)
                     and last_miss_s is not None and last_miss_s > demo.last_pose_s
@@ -432,17 +515,18 @@ def run_motor_bench(demo, camera, radio, values, fd, test, report):
             report['last_screened_position_age_at_cut_s'] = trigger_s - demo.last_pose_s
         report['cut_trigger'] = 'keyboard' if is_manual else 'tracking_loss' if is_cover else 'unexpected_trigger'
         observed = observe_bench_stop(demo, camera, radio, values, fd, report, trigger_s,
-                                      uncover=motor_started and is_cover)
+                                      uncover=motor_started and is_cover,
+                                      guide=None if window_requested_stop else guide)
         return motor_started and (is_manual or is_cover) and observed
 
-    observed = observe_bench_stop(demo, camera, radio, values, fd, report, trigger_s)
+    observed = observe_bench_stop(demo, camera, radio, values, fd, report, trigger_s, guide=guide)
     if not observed:
         raise RuntimeError('watchdog stop was not confirmed by telemetry')
     demo.phase = 'killed'
     return True
 
 
-def run_demo(args, output, report):
+def run_demo(args, output, report, guide=None):
     import cflib.crtp
     from cflib.crazyflie import Crazyflie
     from cflib.crazyflie.syncCrazyflie import SyncCrazyflie
@@ -455,15 +539,21 @@ def run_demo(args, output, report):
     bench_samples = [] if args.bench else None
     try:
         with keyboard_mode(fd), shutdown_signals():
+            if guide is not None:
+                guide.check()
+                guide.cue('STARTING CAMERA', 'Leave the phone facing up with DroidCam open. Keep the tag visible.')
             camera.start()
-            config = collect_start(camera, fd, args.rise_cm / 100)
+            config = collect_start(camera, fd, args.rise_cm / 100, guide)
             report['frame'] = config
+            if guide is not None:
+                guide.cue('CONNECTING RADIO', 'Keep the drone still at START while Crazyradio connects.',
+                          feed=f'Camera tracked the start position  •  {args.uri}')
             cflib.crtp.init_drivers()
             with SyncCrazyflie(args.uri, cf=Crazyflie(rw_cache=str(output / 'cf_cache'))) as radio:
                 cf = radio.cf
                 deadline = time.monotonic() + 15
                 while not radio.is_params_updated():
-                    read_key(fd)
+                    read_controls(fd, guide)
                     if not radio.is_link_open() or time.monotonic() >= deadline:
                         raise TimeoutError('radio or parameter download timed out')
                     time.sleep(.05)
@@ -472,6 +562,10 @@ def run_demo(args, output, report):
                     raise RuntimeError('start with an idle Crazyflie without supervisor faults')
                 if args.bench != 'axes' and not status & CAN_FLY:
                     raise RuntimeError('the Crazyflie supervisor must be ready for the motor test or flight')
+                if guide is not None:
+                    guide.check()
+                    guide.cue('SETTING UP ESTIMATOR', 'Keep the drone level and still at START.',
+                              feed='Camera ready  •  Crazyradio connected')
                 configure_estimator(cf, True, report['parameter_writes'])
                 for name in ('kalman.initialX', 'kalman.initialY', 'kalman.initialZ', 'kalman.initialYaw'):
                     if float(cf.param.get_value(name)) != 0:
@@ -482,10 +576,10 @@ def run_demo(args, output, report):
                     with telemetry(cf, bench_samples=bench_samples) as values:
                         try:
                             if args.bench == 'axes':
-                                report['bench_passed'] = run_axis_bench(demo, camera, radio, values, fd, report)
+                                report['bench_passed'] = run_axis_bench(demo, camera, radio, values, fd, report, guide)
                             elif args.bench:
                                 report['bench_passed'] = run_motor_bench(demo, camera, radio, values, fd,
-                                                                       args.bench, report)
+                                                                       args.bench, report, guide)
                             else:
                                 run_loop(demo, camera, radio, values, fd)
                         except BaseException as error:
@@ -543,6 +637,7 @@ def parse_args(argv=None):
     modes.add_argument('--bench', choices=('axes', 'manual', 'tracking', 'watchdog'),
                        help='run one propellers-off check')
     parser.add_argument('--props-off', action='store_true', help='confirm all four propellers are removed')
+    parser.add_argument('--no-cue-window', action='store_true', help='show bench instructions in the terminal only')
     parser.add_argument('--uri', default=DEFAULT_RADIO_URI, help='Crazyradio URI (default: %(default)s)')
     parser.add_argument('--host', default='172.20.10.1')
     parser.add_argument('--marker-mm', type=float, required=True, help='measured black-square side in mm')
@@ -572,6 +667,7 @@ def main():
     output = safe_new_directory(args.output or ROOT / 'data' / f'{session}-{stamp}')
     report = dict(status='planned', rise_cm=args.rise_cm, loss_seconds=args.loss_seconds,
                   parameter_writes=[], source_exposure_time_known=False, supervisor_lock_observed=False)
+    guide = HoverGuide(output, args.bench) if args.bench and not args.no_cue_window else None
     if args.fly or args.bench:
         try:
             report['radio_uri'] = args.uri
@@ -582,12 +678,27 @@ def main():
                 report.update(bench=args.bench, bench_passed=False)
                 print('Remove all four propellers with power disconnected. Keep them off throughout the test.')
                 confirmation = 'props removed'
+                if guide is not None:
+                    guide.cue('SET UP THE BENCH',
+                              'Remove all four propellers. Point the phone up at the tag. Type “props removed” in the terminal.',
+                              feed=f'Crazyradio target {args.uri}')
+                    try:
+                        guide.start()
+                    except RuntimeError as error:
+                        raise RuntimeError(f'{error} Use --no-cue-window for terminal-only mode.') from error
             else:
                 print('A tracking-loss or keyboard kill cuts motor power. Normal completion lands first.')
                 confirmation = 'ready'
-            if input(f'Type {confirmation} to continue, or anything else to cancel: ').strip().lower() != confirmation:
+            prompt = f'Type {confirmation} to continue, or anything else to cancel: '
+            if guide is not None:
+                print(prompt, end='', flush=True)
+                while not select.select([sys.stdin], [], [], .1)[0]:
+                    guide.check()
+                guide.check()
+                prompt = ''
+            if input(prompt).strip().lower() != confirmation:
                 raise KeyboardInterrupt
-            run_demo(args, output, report)
+            run_demo(args, output, report, guide)
             if args.bench:
                 report['status'] = 'bench_passed' if report['bench_passed'] else 'bench_failed'
             else:
@@ -598,6 +709,11 @@ def main():
             report.update(status='failed', error=f'{type(error).__name__}: {error}')
             print(report['error'], file=sys.stderr)
     write_json(output / 'summary.json', report)
+    if guide is not None:
+        try:
+            guide.finish_bench(report)
+        finally:
+            guide.close()
     print(f"Demo {report['status']}: {output}")
     return 0 if report['status'] in ('planned', 'completed', 'bench_passed') else 1
 

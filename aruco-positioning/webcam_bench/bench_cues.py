@@ -15,15 +15,20 @@ class StageGuide:
         self.process = self.log = None
         self.current = {}
 
-    def show(self, action, instruction='', stage='', color='blue', number='', feed='FEED OFF', finished=False):
-        self.current = dict(action=action, instruction=instruction, stage=stage, color=color,
-                            number=str(number), feed=feed, finished=finished)
+    def show(self, action, instruction='', stage='', color='blue', number='', feed='FEED OFF', finished=False,
+             stop_button=False):
+        current = dict(action=action, instruction=instruction, stage=stage, color=color,
+                       number=str(number), feed=feed, finished=finished, stop_button=stop_button)
+        if self.current == current:
+            return
         temp = self.state.with_suffix('.tmp')
-        temp.write_text(json.dumps(self.current)+'\n')
+        temp.write_text(json.dumps(current)+'\n')
         temp.replace(self.state)
+        self.current = current
 
     def start(self):
-        self.show('SETUP', 'Follow the terminal setup instructions. This window will show each next action.')
+        if not self.current:
+            self.show('SETUP', 'Follow the terminal setup instructions. This window will show each next action.')
         if not self.window:
             return
         import os

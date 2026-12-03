@@ -122,11 +122,13 @@ python -B tools/aruco_hover_demo.py --bench axes --props-off --marker-mm 40
 
 Run `axes` first. Keep the drone level and follow the automatic **START → FORWARD → START → LEFT → START → UP → START** cues. The runner feeds ArUco XYZ to the onboard estimator and issues zero trajectory commands. Each position has six seconds, with samples taken during the last two. Both camera and onboard estimates must move at least 4 cm along the named positive axis, stay within 4 cm on the other axes, and return within 4 cm of START. These thresholds screen direction and return to origin using the 8–10 cm hand movements.
 
-Use the same command with each mode below in place of `axes`. Keep the drone on the stand and press **T** once when prompted. These tests send the same takeoff command as the hover demo to briefly spin the bare motors. The bench defaults to an 8 cm command and cuts on a six-second motor-test deadline if the expected trigger hasn't occurred. Visually confirm that the motors turn and stop. The script checks motor output telemetry and the supervisor lock. Keep the terminal focused. [Bitcraze motor PWM logs](https://www.bitcraze.io/documentation/repository/crazyflie-firmware/master/api/logs/#motor)
+The desktop window shows the current step, time remaining, whether the camera is tracking the tag, whether the Crazyflie is receiving positions, and the final result. Confirm `props removed` in the terminal, then follow the window. Click **Stop**, press **Esc** or **Q** in the window, or close it to stop the check. **F11** toggles fullscreen. Add `--no-cue-window` for terminal-only use.
+
+Use the same command with each mode below in place of `axes`. Keep the drone on the stand and press **T** in the terminal once when prompted. These tests send the same takeoff command as the hover demo to briefly spin the bare motors. The bench defaults to an 8 cm command and cuts on a six-second motor-test deadline if the expected trigger hasn't occurred. Visually confirm that the motors turn and stop. The script checks motor output telemetry and the supervisor lock. [Bitcraze motor PWM logs](https://www.bitcraze.io/documentation/repository/crazyflie-firmware/master/api/logs/#motor)
 
 | Mode | Action and expected evidence |
 | --- | --- |
-| `manual` | Press **Q** when prompted. Fresh telemetry must show all four motor PWM values at zero and the supervisor locked. |
+| `manual` | Click **Stop** or press **Q** when prompted. Fresh telemetry must show all four motor PWM values at zero and the supervisor locked. |
 | `tracking` | Block the view when **COVER** appears. Wait for the zero-output prompt, then **UNCOVER**. The host should cut after roughly 0.5 seconds without a usable position under the default settings. The tag must reappear while the supervisor remains locked and all four PWM values stay at zero. |
 | `watchdog` | Keep the view clear. The runner stops sending keepalives as soon as all four motors show positive PWM and continues receiving telemetry. The onboard watchdog should lock and cut output without a host stop command. A missing confirmation triggers a fallback stop and a failed check. |
 

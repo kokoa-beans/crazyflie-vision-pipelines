@@ -4,6 +4,7 @@ import math
 import os
 from pathlib import Path
 import sys
+from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import Mock, patch
 
@@ -11,7 +12,7 @@ import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'tools'))
 from aruco_hover_demo import (ASCENT_S, CAN_FLY, DESCENT_S, HIGH_LEVEL_ACTIVE, HOLD_S, IN_FLIGHT,
-                              LOCKED, STOP_CONFIRM_S, Demo, KeyboardCut, axis_hold, parse_args, read_key,
+                              LOCKED, STOP_CONFIRM_S, Demo, HoverGuide, KeyboardCut, axis_hold, parse_args, read_controls, read_key,
                               run_axis_bench, run_motor_bench, start_frame)
 from webcam_bench.extpos_bridge import ExtposBridge
 
@@ -165,6 +166,19 @@ class PropsOffBenchTests(unittest.TestCase):
             os.close(writer)
             os.close(reader)
 
+    def test_cue_window_stop_wins_over_terminal_start(self):
+        with TemporaryDirectory() as output, patch('aruco_hover_demo.read_key', return_value=True) as terminal:
+            guide = HoverGuide(output, 'manual')
+            guide.cue('READY', 'Press T in the terminal.')
+            self.assertTrue(guide.current['stop_button'])
+            guide.stop.touch()
+            with self.assertRaisesRegex(KeyboardCut, 'cue window stop'):
+                read_controls(None, guide)
+            terminal.assert_not_called()
+            guide.finish_bench({'status': 'bench_passed', 'zero_motor_pwm_observed': True})
+            self.assertTrue(guide.current['finished'])
+            self.assertEqual(guide.current['action'], 'CHECK PASSED')
+
     def test_axis_bench_rejects_reversed_onboard_direction_without_motion_commands(self):
         for reversed_axis in (False, True):
             with self.subTest(reversed_axis=reversed_axis):
@@ -188,15 +202,20 @@ class PropsOffBenchTests(unittest.TestCase):
 
         cam = Mock(next=lambda: frame(round(self.now * 100), self.now))
         sleep(0.)
+        guide = Mock()
         with (patch('aruco_hover_demo.time.monotonic', side_effect=lambda: self.now),
               patch('aruco_hover_demo.time.sleep', side_effect=sleep),
               patch('aruco_hover_demo.read_key', return_value=True)):
             with self.assertRaisesRegex(RuntimeError, 'insufficient fresh camera and onboard positions'):
                 axis_hold(self.demo, cam, self.radio, self.values, None, 'HOLD', 2.)
             self.cf.extpos.send_extpos.side_effect = lambda *unused: self.values.update(input_s=self.now)
-            positions = axis_hold(self.demo, cam, self.radio, self.values, None, 'HOLD', 2.)
+            positions = axis_hold(self.demo, cam, self.radio, self.values, None, 'HOLD: Keep still.', 2.,
+                                  guide=guide, step='3 of 7')
         np.testing.assert_allclose(positions, np.zeros((2, 3)))
         self.cf.high_level_commander.takeoff.assert_not_called()
+        self.assertEqual(guide.cue.call_args.args[0], 'HOLD STILL')
+        self.assertEqual(guide.cue.call_args.kwargs['stage'], 'Position check • 3 of 7')
+        self.assertIn('receiving positions', guide.cue.call_args.kwargs['feed'])
 
     def exercise_motor_bench(self, test, *, watchdog_works=True):
         last_heartbeat = None
