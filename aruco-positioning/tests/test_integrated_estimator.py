@@ -153,6 +153,20 @@ class SessionTests(unittest.TestCase):
                              'test', 1, io.StringIO())
         sink.assert_not_called(); camera.next.assert_not_called()
 
+    def test_latency_phase_logs_send_call_only_for_delivered_frames(self):
+        config = fit_diagnostic_frame(**POINTS); config['alignment_confirmed'] = True
+        camera = Mock()
+        camera.next.side_effect = [frame(.02), frame(.10, 2, False)]
+        events = io.StringIO()
+        ticks = [0., .025, .03, .031, .033, .105, .11, .111, .6]
+        with patch.object(bench.time, 'monotonic', side_effect=ticks), \
+                patch('select.select', return_value=([], [], [])), contextlib.redirect_stdout(io.StringIO()):
+            bench.feed_phase(camera, ExtposBridge(config), Mock(), {}, Mock(), 'latency_steps', .5, events)
+        delivered, blocked = map(json.loads, events.getvalue().splitlines())
+        self.assertEqual(delivered['host_send_call_started_s'], .031)
+        self.assertEqual(delivered['host_send_call_finished_s'], .033)
+        self.assertNotIn('host_send_call_started_s', blocked)
+
     def test_combined_phase_suppresses_command_on_marker_rejection_and_both_timeouts(self):
         config = fit_diagnostic_frame(**POINTS); config['alignment_confirmed'] = True
         camera = Mock()

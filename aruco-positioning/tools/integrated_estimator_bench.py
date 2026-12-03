@@ -75,11 +75,12 @@ def fresh_position(row, now):
 
 
 class LiveCamera:
-    def __init__(self, output, host):
+    def __init__(self, output, host, marker_mm=80, corner_mode='scale-aware-v2'):
         self.folder = output/'camera'
         self.frames = self.folder/'frames.jsonl'
-        self.cmd = command(self.folder, host)+['--corner-mode', 'scale-aware-v2']
+        self.cmd = command(self.folder, host)+['--corner-mode', corner_mode]
         self.cmd[0] = '/usr/bin/python3'
+        self.cmd[self.cmd.index('--marker-mm')+1] = str(marker_mm)
         self.cmd[self.cmd.index('--seconds')+1] = '900'
         self.cmd[self.cmd.index('--save-frame-every')+1] = '5'
         self.process = self.stream = self.transcript = None
@@ -316,6 +317,10 @@ def feed_phase(camera, bridge, send, state, check_radio, label, seconds, events,
     cue_shown = None
     position = PositionFeed(bridge.max_host_age_ms/1000) if follower else None
     cues = PHASE_CUES.get(label, [])
+    if label == 'latency_steps':
+        cues = [(0, 'HOLD LOW at START.'), (seconds/6, 'MOVE TO HIGH and hold.'),
+                (seconds/3, 'MOVE TO LOW and hold.'), (seconds/2, 'MOVE TO HIGH and hold.'),
+                (2*seconds/3, 'MOVE TO LOW and hold.'), (5*seconds/6, 'HOLD LOW until the test ends.')]
     if follower:
         counts.update(proposal_rows=0, both_current_rows=0, nonzero_proposal_rows=0,
                       model_status_counts={}, position_status_counts={})
@@ -343,6 +348,8 @@ def feed_phase(camera, bridge, send, state, check_radio, label, seconds, events,
                           'MOVE UP AND BACK' if 'UP and BACK' in due[-1][1] else
                           'MOVE FORWARD AND BACK' if 'FORWARD and BACK' in due[-1][1] else
                           'MOVE LEFT AND BACK' if 'LEFT and BACK' in due[-1][1] else
+                          'MOVE TO HIGH' if 'MOVE TO HIGH' in due[-1][1] else
+                          'MOVE TO LOW' if 'MOVE TO LOW' in due[-1][1] else
                           'STEP OUT' if 'STEP OUT' in due[-1][1] else
                           'ENTER VIEW' if 'ENTER' in due[-1][1] else 'HOLD STILL')
                 guide.show(action, due[-1][1], stage=label,
@@ -353,8 +360,11 @@ def feed_phase(camera, bridge, send, state, check_radio, label, seconds, events,
         else:
             result = bridge.update(row, now)
             # No stale sample is resent, extrapolated or held through a rejection.
+            send_started = time.monotonic() if label == 'latency_steps' else None
             sent = deliver_diagnostic(result, send)
             if sent:
+                if send_started is not None:
+                    result.update(host_send_call_started_s=send_started, host_send_call_finished_s=time.monotonic())
                 counts['positions_sent'] += 1
                 last_sent = now
                 last_target = result['world_marker_m']
@@ -431,7 +441,8 @@ def run_hardware_session(args, output, report, guide):
     from cflib.crazyflie.syncCrazyflie import SyncCrazyflie
     from cflib.crazyflie.log import LogConfig
     cflib.crtp.init_drivers()
-    camera = LiveCamera(output, args.host)
+    camera = LiveCamera(output, args.host, getattr(args, 'marker_mm', 80),
+                        getattr(args, 'corner_mode', 'scale-aware-v2'))
     try:
         with SyncCrazyflie(args.uri, cf=Crazyflie(rw_cache=str(output/'cf_cache'))) as scf:
             deadline = time.monotonic()+15
@@ -449,11 +460,14 @@ def run_hardware_session(args, output, report, guide):
                 if not math.isfinite(float(value)) or abs(float(value)) > 1e-6:
                     raise ValueError(f'{name} is nonzero; cannot assume the diagnostic zero-origin/heading setup.')
             state, errors, lock = {}, [], threading.Lock()
-            cfg = LogConfig('ArUco integration', 100)
+            latency_log = getattr(args, 'latency_log', False)
+            cfg = LogConfig('ArUco integration', 50 if latency_log else 100)
             for name in ('stateEstimate.x', 'stateEstimate.y', 'stateEstimate.z'):
                 cfg.add_variable(name, 'float')
-            # Position plus attitude fits in one 24-byte log packet when available.
-            for name in ('stabilizer.roll', 'stabilizer.pitch', 'stabilizer.yaw'):
+            # Use the same onboard sample for incoming XYZ and estimated XYZ during timing runs.
+            optional = (('locSrv.x', 'locSrv.y', 'locSrv.z') if latency_log else
+                        ('stabilizer.roll', 'stabilizer.pitch', 'stabilizer.yaw'))
+            for name in optional:
                 group, key = name.split('.')
                 if key in cf.log.toc.toc.get(group, {}):
                     cfg.add_variable(name, 'float')
@@ -531,12 +545,14 @@ def run_hardware_session(args, output, report, guide):
                         ]
                         if args.with_follower:
                             phases = [('combined_follower', 'Set the level drone down securely at START. Follow cues for entering view, covering only the marker, uncovering, and stepping out.')]
+                        if latency_log:
+                            phases = [('latency_steps', 'Hold at LOW (START). Follow the HIGH and LOW cues using your marked heights.')]
                         for label, instruction in phases:
                             print('\n'+instruction+' Feed is OFF while waiting.', flush=True)
                             report['current_stage'] = 'test_'+label
                             ready('Estimator test '+label, guide, 'Return to START during countdown. '+instruction)
                             check_radio()
-                            if label in ('stationary', 'combined_follower'):
+                            if label in ('stationary', 'combined_follower', 'latency_steps'):
                                 print('Keep holding START: preparing the estimator before the timed test.', flush=True)
                                 reset_estimator(cf, args.configure_ekf, report['parameter_writes'])
                                 check_radio()
@@ -588,6 +604,9 @@ def main():
     parser.add_argument('--motor-safety', choices=['props-removed', 'mixed-two-two'])
     parser.add_argument('--configure-ekf', action='store_true')
     parser.add_argument('--with-follower', action='store_true', help='single combined feed and logged AI Deck proposal phase')
+    parser.add_argument('--latency-log', action='store_true', help='measure repeated vertical steps with onboard input and estimate telemetry')
+    parser.add_argument('--marker-mm', type=float, default=80, help='measured side of the black square')
+    parser.add_argument('--corner-mode', choices=['legacy', 'scale-aware-v2'], default='scale-aware-v2')
     parser.add_argument('--follower-host', default='192.168.4.1')
     parser.add_argument('--follower-interface', default='wlp0s20f3')
     parser.add_argument('--phase-seconds', type=float, default=30)
@@ -599,6 +618,10 @@ def main():
         parser.error('phase-seconds must be in [20,60]')
     if not 5 <= args.stage_delay <= 60:
         parser.error('stage-delay must be in [5,60]')
+    if not math.isfinite(args.marker_mm) or args.marker_mm <= 0:
+        parser.error('marker-mm must be finite and positive')
+    if args.latency_log and args.with_follower:
+        parser.error('choose one of --latency-log or --with-follower')
     live = args.bench_radio and not args.plan_only
     if live and (not args.uri or not args.uri.startswith('radio://') or not args.motor_safety):
         parser.error('live bench requires explicit radio:// URI and --motor-safety arrangement')
@@ -608,6 +631,8 @@ def main():
         parser.error('Reviewed calibration hash differs.')
     output = safe_new_directory(args.output or ROOT/'data'/('iphone-estimator-integration-'+datetime.now().strftime('%Y%m%d-%H%M%S-%f')))
     test_stages = ['combined_follower'] if args.with_follower else ['stationary', 'hand_movement', 'cover_recovery']
+    if args.latency_log:
+        test_stages = ['latency_steps']
     report = dict(schema_version='integrated-estimator-bench.v1', status='planned',
                   created_utc=datetime.now(timezone.utc).isoformat(), uri=args.uri,
                   mode='live_user_run' if live else 'plan_only', motor_safety=args.motor_safety,
@@ -615,7 +640,8 @@ def main():
                   estimator_samples=0, operator_notes={}, phase_seconds=args.phase_seconds,
                   planned_stages=['radio_log_only', 'camera_start', 'align_origin', 'align_up',
                                   'align_forward', 'align_left', 'confirm_alignment', *test_stages],
-                  with_follower=args.with_follower, motor_commands_sent=0,
+                  with_follower=args.with_follower, latency_log=args.latency_log, marker_mm=args.marker_mm,
+                  corner_mode=args.corner_mode, motor_commands_sent=0,
                   start_delay_seconds=args.stage_delay, automatic_stages=not args.manual_stages,
                   visual_cue_window=not args.no_cue_window,
                   calibration_sha256=CALIBRATION_HASH, valid_for_control=False, flight_ready=False,

@@ -35,6 +35,30 @@ First attempt (2026-11-17): radio logging worked (624 onboard samples), START al
 
 Second attempt (2026-11-17): 784 onboard samples,689/694 camera frames XYZ-eligible and four accepted endpoints, but initial-origin UP/FORWARD angle73.8337deg failed the unchanged abs-dot<=0.25 check before sending any positions. The operator confirmed START/heading return; estimated pre-cue starts differed from the first origin. This does not independently identify placement error versus vision bias. Fresh local START sampling and immediate same-direction geometry retries are now software-tested; the old session's transform is not approved and no fusion/flight pass is claimed. [Aggregate evidence and hashes](../../docs/evidence/integration_directions_20261117.json).
 
+## Measure camera-to-estimator latency
+
+Use the integrated bench in timing mode to measure repeated vertical steps. Fix the phone straight up for the underside tag and keep the drone level at the original heading throughout alignment and the steps. Measure the printed black square. Mark LOW (START), HIGH 20 cm above it, and the physical midpoint 10 cm above START. The midpoint should be visible from the side.
+
+Remove all four propellers, then run this yourself from `aruco-positioning/` in the cflib host environment. Replace the radio URI and marker size with your actual values.
+
+```bash
+python -B tools/integrated_estimator_bench.py --bench-radio --latency-log \
+  --uri radio://YOUR_CONFIRMED_URI --motor-safety props-removed --configure-ekf \
+  --marker-mm 40 --corner-mode legacy
+```
+
+Follow the usual alignment and confirm the displayed directions. The timed phase starts at LOW, then cues two trips to HIGH and back. Move vertically through the midpoint and hold at each endpoint. The camera log records the received JPEG and ready pose, and the bridge records the submission of each external-position update. Where firmware exposes `locSrv.z`, the requested 50 ms telemetry log samples the last external input alongside `stateEstimate.z`. Radio submission is host-side. Onboard telemetry times include log sampling and the return link. [Bitcraze localization log variables](https://www.bitcraze.io/documentation/repository/crazyflie-firmware/master/api/logs/#locsrv)
+
+For an independent movement reference, open the following in a second terminal on the laptop. Use another camera to film the physical midpoint and this clock together. For each crossing, enter the visible seconds and direction in a CSV with header `host_s,direction` and directions `up` or `down`. If you lack a second camera, run the bench and review the host timing without the reference file. The clock display and reference video add timing uncertainty.
+
+```bash
+/usr/bin/python3 -B tools/review_aruco_latency.py --show-clock
+/usr/bin/python3 -B tools/review_aruco_latency.py --session data/YOUR_RUN \
+  --reference /path/to/crossings.csv --midpoint-cm 10
+```
+
+The review prints host timing percentiles and observed times from the physical midpoint crossing to the forwarded pose, host send call, and onboard telemetry crossing. Each crossing includes the time between the last sample on one side and the first sample on the other. Omit `--reference` for the host timing alone. This diagnostic ends at estimator telemetry. Motor commands and flight response are outside its scope.
+
 ## Implemented
 
 `webcam_bench/extpos_bridge.py` converts quality-accepted marker-center XYZ using a supplied camera/world transform, rejects stale/future/duplicate/rejected/gapped/out-of-bounds samples, and calls an injected diagnostic position sink. It never holds the last pose through rejection. All flight-eligibility flags remain false.

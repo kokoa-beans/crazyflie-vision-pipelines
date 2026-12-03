@@ -2,6 +2,10 @@
 
 This record includes software checks, simulator results, and user-run physical benches. [Evidence index](evidence/README.md)
 
+## Camera-to-estimator latency bench
+
+Plan-only verified the 40 mm marker option and vertical-step schedule. A mocked feed verified timing stamps for delivered external positions and their absence on rejected frames. Synthetic logs verified matching camera frame IDs to send calls, independent reference crossings, and unavailable telemetry results. The clean positioning suite passed 156 tests with one sandbox skip. Physical reference timing, Crazyradio and EKF response are pending. [Latency procedure](../aruco-positioning/docs/estimator_bench.md#measure-camera-to-estimator-latency)
+
 ## Repository cleanup — 2026-12-03
 
 In a clean checkout, the ArUco suite passed 150 tests with one skip and the AI-Deck suite passed 47 with one skip. The archived handoff checksums, packaged application integrity, and all 13 C/Pillow preprocessing fixtures passed. Repository-relative documentation links and Bash examples passed static checks. The tracked tree had no byte-identical files after removing the redundant archived HybridFollow ONNX file.

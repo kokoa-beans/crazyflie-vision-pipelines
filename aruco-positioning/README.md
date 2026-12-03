@@ -16,6 +16,8 @@ DroidCam sends JPEGs from a fixed iPhone to the laptop over USB. The laptop esti
 
 Run the [propulsion-disabled estimator bench](docs/estimator_bench.md) for the upright-marker configuration. Two physical attempts stopped before sending positions. The alignment retry fix is software-tested and awaits a physical retest. The [medium-range issue](../docs/issues/001-medium-tracking.md) remains deferred.
 
+The [latency bench](docs/estimator_bench.md#measure-camera-to-estimator-latency) uses marked vertical steps to time external positioning and the onboard estimate. It supports the 40 mm underside tag.
+
 ## Data flow
 
 ```mermaid
