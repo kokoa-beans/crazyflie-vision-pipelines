@@ -2,10 +2,8 @@
 from __future__ import annotations
 
 import argparse
-import json
 import math
 import random
-import re
 import sys
 from pathlib import Path
 from typing import Any
@@ -14,11 +12,18 @@ import numpy as np
 import torch
 from PIL import Image
 
+if __package__:
+    from .artifact_io import write_json
+else:
+    from artifact_io import write_json
+
+
 SCRIPT_DIR = Path(__file__).resolve().parent
 PROJECT_DIR = SCRIPT_DIR.parent
 if str(PROJECT_DIR) not in sys.path:
     sys.path.insert(0, str(PROJECT_DIR))
 
+from utils.coco_export_annotations import AnnotationIndex, extract_image_id  # noqa: E402
 from utils.coco_follow_regression import compute_follow_target  # noqa: E402
 from utils.follow_task import (  # noqa: E402
     FOLLOW_MODEL_TYPES,
@@ -72,11 +77,6 @@ def parse_args() -> argparse.Namespace:
     return parser.parse_args()
 
 
-def write_json(path: Path, payload: Any) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")
-
-
 def write_markdown(path: Path, content: str) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(content.rstrip() + "\n", encoding="utf-8")
@@ -84,46 +84,6 @@ def write_markdown(path: Path, content: str) -> None:
 
 def discover_images(path: Path) -> list[Path]:
     return sorted(item for item in path.iterdir() if item.is_file() and item.suffix.lower() in IMAGE_EXTS)
-
-
-def extract_image_id(image_path: Path) -> int:
-    match = re.search(r"(\d{12})", image_path.stem)
-    if match:
-        return int(match.group(1))
-    digits = re.sub(r"\D+", "", image_path.stem)
-    if digits:
-        return int(digits)
-    raise ValueError(f"Could not extract COCO image id from {image_path.name}")
-
-
-class AnnotationIndex:
-    def __init__(self, path: Path) -> None:
-        payload = json.loads(path.read_text(encoding="utf-8"))
-        person_cat_ids = {
-            int(category["id"])
-            for category in payload.get("categories", [])
-            if category.get("name") == "person"
-        }
-        if not person_cat_ids:
-            person_cat_ids = {int(category["id"]) for category in payload.get("categories", [])}
-
-        self.person_annotations: dict[int, list[dict[str, Any]]] = {}
-        for ann in payload.get("annotations", []):
-            if int(ann.get("category_id", -1)) not in person_cat_ids:
-                continue
-            self.person_annotations.setdefault(int(ann["image_id"]), []).append(ann)
-
-    def boxes_for_image(self, image_id: int) -> torch.Tensor:
-        anns = self.person_annotations.get(int(image_id), [])
-        boxes = []
-        for ann in anns:
-            x, y, w, h = ann["bbox"]
-            if w <= 0 or h <= 0:
-                continue
-            boxes.append([x, y, x + w, y + h])
-        if not boxes:
-            return torch.zeros((0, 4), dtype=torch.float32)
-        return torch.tensor(boxes, dtype=torch.float32)
 
 
 def largest_valid_box(boxes: torch.Tensor) -> torch.Tensor | None:

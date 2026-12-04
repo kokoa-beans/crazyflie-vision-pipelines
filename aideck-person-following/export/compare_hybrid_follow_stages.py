@@ -4,8 +4,6 @@ from __future__ import annotations
 import argparse
 import json
 import math
-import re
-import shutil
 import sys
 import traceback
 from copy import deepcopy
@@ -19,6 +17,12 @@ import onnx
 import onnxruntime as ort
 import torch
 from PIL import Image
+
+if __package__:
+    from .artifact_io import ensure_output_dir, resolve_repo_path, write_json
+else:
+    from artifact_io import ensure_output_dir, resolve_repo_path, write_json
+
 
 SCRIPT_DIR = Path(__file__).resolve().parent
 PROJECT_DIR = SCRIPT_DIR.parent
@@ -54,6 +58,11 @@ from hybrid_follow_image_artifacts import (  # noqa: E402
     _get_model_input_meta,
 )
 from utils.transforms import get_val_transforms  # noqa: E402
+
+if __package__:
+    from .compare_gap8_layer_bytes import decode_runtime_layer_values, parse_gvsoc_layer_bytes, parse_numeric_artifact
+else:
+    from compare_gap8_layer_bytes import decode_runtime_layer_values, parse_gvsoc_layer_bytes, parse_numeric_artifact
 
 
 DEFAULT_IMAGE = PROJECT_DIR / "training" / "hybrid_follow" / "eval_epoch_015" / "top_fn" / "01_p0.0114_000000132408.jpg"
@@ -195,36 +204,6 @@ def parse_args() -> argparse.Namespace:
     return parser.parse_args()
 
 
-def resolve_repo_path(path_value: str | Path | None) -> Path | None:
-    if path_value is None:
-        return None
-
-    raw = str(path_value)
-    candidate = Path(raw).expanduser()
-    if candidate.exists():
-        return candidate.resolve()
-
-    if raw.startswith("/mnt/") and len(raw) > 6:
-        drive = raw[5].upper()
-        translated_rest = raw[7:].replace("/", "\\")
-        translated = Path(f"{drive}:\\{translated_rest}")
-        if translated.exists():
-            return translated.resolve()
-
-    relative = (PROJECT_DIR / candidate).resolve()
-    if relative.exists():
-        return relative
-    return candidate
-
-
-def ensure_output_dir(path: Path, overwrite: bool) -> None:
-    if path.exists():
-        if not overwrite:
-            raise FileExistsError(f"Output directory already exists: {path}. Use --overwrite to replace it.")
-        shutil.rmtree(path)
-    path.mkdir(parents=True, exist_ok=True)
-
-
 def _to_python_number(value: Any) -> int | float:
     if isinstance(value, np.generic):
         value = value.item()
@@ -233,94 +212,12 @@ def _to_python_number(value: Any) -> int | float:
     return float(value)
 
 
-def write_json(path: Path, payload: Any) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")
-
-
 def write_values_txt(path: Path, values: list[int], header: str) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     with path.open("w", encoding="utf-8") as f:
         f.write(f"# {header},\n")
         for value in values:
             f.write(f"{int(value)},\n")
-
-
-def parse_numeric_artifact(path: Path) -> list[int]:
-    if path.suffix.lower() == ".json":
-        payload = json.loads(path.read_text(encoding="utf-8"))
-        if isinstance(payload, dict) and "values" in payload:
-            payload = payload["values"]
-        return [int(value) for value in payload]
-
-    values: list[int] = []
-    for raw_line in path.read_text(encoding="utf-8", errors="replace").splitlines():
-        line = raw_line.split("#", 1)[0].strip()
-        if not line:
-            continue
-        for token in line.replace(",", " ").split():
-            values.append(int(token))
-    return values
-
-
-LAYER_BEGIN_RE = re.compile(
-    r"^LAYER_BYTES_BEGIN\s+(\d+)\s+(\S+)\s+bytes=(\d+)\s+sum_mod32=(\d+)\s+hash32=(\d+)$"
-)
-LAYER_LINE_RE = re.compile(r"^LAYER_BYTES\s+(\d+)\s+(\S+)\s+offset=(\d+)(.*)$")
-LAYER_END_RE = re.compile(r"^LAYER_BYTES_END\s+(\d+)\s+(\S+)$")
-
-
-def parse_gvsoc_layer_bytes(log_path: Path) -> dict[int, dict[str, Any]]:
-    layers: dict[int, dict[str, Any]] = {}
-    current_index: int | None = None
-    for raw_line in log_path.read_text(encoding="utf-8", errors="replace").splitlines():
-        line = raw_line.strip()
-        begin_match = LAYER_BEGIN_RE.match(line)
-        if begin_match:
-            current_index = int(begin_match.group(1))
-            layers[current_index] = {
-                "index": current_index,
-                "layer_name": begin_match.group(2),
-                "byte_count": int(begin_match.group(3)),
-                "sum_mod32": int(begin_match.group(4)),
-                "hash32": int(begin_match.group(5)),
-                "raw_bytes": [],
-            }
-            continue
-
-        end_match = LAYER_END_RE.match(line)
-        if end_match:
-            current_index = None
-            continue
-
-        line_match = LAYER_LINE_RE.match(line)
-        if line_match:
-            index = int(line_match.group(1))
-            payload = line_match.group(4).strip()
-            if index not in layers:
-                raise RuntimeError(f"Found LAYER_BYTES payload for missing layer index {index} in {log_path}")
-            if payload:
-                layers[index]["raw_bytes"].extend(int(token) for token in payload.split())
-
-    for index, payload in layers.items():
-        expected = int(payload["byte_count"])
-        actual = len(payload["raw_bytes"])
-        if actual != expected:
-            raise RuntimeError(
-                f"GVSOC layer dump size mismatch for layer {index}: expected {expected}, got {actual}"
-            )
-    return layers
-
-
-def decode_runtime_layer_values(raw_bytes: list[int], element_width_bytes: int) -> np.ndarray:
-    data = bytes(int(value) & 0xFF for value in raw_bytes)
-    if element_width_bytes == 1:
-        return np.frombuffer(data, dtype=np.uint8).astype(np.int64)
-    if element_width_bytes == 4:
-        return np.frombuffer(data, dtype="<i4").astype(np.int64)
-    if element_width_bytes == 2:
-        return np.frombuffer(data, dtype="<i2").astype(np.int64)
-    raise ValueError(f"Unsupported runtime element width: {element_width_bytes}")
 
 
 def compare_runtime_layers(

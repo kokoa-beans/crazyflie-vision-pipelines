@@ -4,7 +4,6 @@ from __future__ import annotations
 import argparse
 import json
 import os
-import shutil
 import sys
 from copy import deepcopy
 from dataclasses import dataclass, field
@@ -12,6 +11,14 @@ from pathlib import Path
 from statistics import median
 from types import SimpleNamespace
 from typing import Any, Optional
+
+if __package__:
+    from .artifact_io import ensure_output_dir, resolve_repo_path, write_json
+    from .compare_hybrid_follow_export_runs import x_sign
+else:
+    from artifact_io import ensure_output_dir, resolve_repo_path, write_json
+    from compare_hybrid_follow_export_runs import x_sign
+
 
 os.environ.setdefault("CUDA_VISIBLE_DEVICES", "")
 
@@ -182,41 +189,6 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--score-weight-size", type=float, default=1.0)
     parser.add_argument("--score-weight-vis", type=float, default=1.0)
     return parser.parse_args()
-
-
-def resolve_repo_path(path_value: str | Path | None) -> Path | None:
-    if path_value is None:
-        return None
-
-    raw = str(path_value)
-    candidate = Path(raw).expanduser()
-    if candidate.exists():
-        return candidate.resolve()
-
-    if raw.startswith("/mnt/") and len(raw) > 6:
-        drive = raw[5].upper()
-        translated_rest = raw[7:].replace("/", "\\")
-        translated = Path(f"{drive}:\\{translated_rest}")
-        if translated.exists():
-            return translated.resolve()
-
-    relative = (PROJECT_DIR / candidate).resolve()
-    if relative.exists():
-        return relative
-    return candidate
-
-
-def ensure_output_dir(path: Path, overwrite: bool) -> None:
-    if path.exists():
-        if not overwrite:
-            raise FileExistsError(f"Output directory already exists: {path}. Use --overwrite to replace it.")
-        shutil.rmtree(path)
-    path.mkdir(parents=True, exist_ok=True)
-
-
-def write_json(path: Path, payload: Any) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")
 
 
 def write_markdown(path: Path, content: str) -> None:
@@ -562,14 +534,6 @@ def final_output_score(drift: dict[str, Any] | None, weights: dict[str, float]) 
         + weights["size"] * float(drift["size_abs_diff"])
         + weights["vis"] * float(drift["vis_conf_abs_diff"])
     )
-
-
-def x_sign(value: float) -> int:
-    if value > 0.0:
-        return 1
-    if value < 0.0:
-        return -1
-    return 0
 
 
 def ordering_agreement(fp_values: np.ndarray, quant_values: np.ndarray) -> float | None:

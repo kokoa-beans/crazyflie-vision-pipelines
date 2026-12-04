@@ -186,10 +186,48 @@ class QuantNativeFollowBase(nn.Module):
             head_type=self.follow_head_type,
         )
 
+    def _init_straight_stages(
+        self, stem_channels: int, stage_channels: Tuple[int, int, int], stem_mode: str
+    ) -> None:
+        self.stem_channels = int(stem_channels)
+        self.stage_channels = tuple(int(value) for value in stage_channels)
+        self.stem_mode = normalize_quant_native_follow_stem_mode(stem_mode)
+
+        if self.stem_mode == DEFAULT_QUANT_NATIVE_FOLLOW_STEM_MODE:
+            self.stem = ConvBNReLU(self.input_channels, self.stem_channels, stride=2)
+        elif self.stem_mode == "delayed_relu":
+            self.stem = DelayedActivationStem(self.input_channels, self.stem_channels, stride=2)
+        else:
+            raise AssertionError(f"Unhandled stem_mode: {self.stem_mode}")
+        self.stage1 = StraightStage(self.stem_channels, self.stage_channels[0])
+        self.stage2 = StraightStage(self.stage_channels[0], self.stage_channels[1])
+        self.stage3 = StraightStage(self.stage_channels[1], self.stage_channels[2])
+        self.global_pool = nn.AvgPool2d(kernel_size=self.pool_kernel, stride=self.pool_kernel, count_include_pad=False)
+        self._init_output_head(self.stage_channels[-1])
+
     def _pool_and_project(self, x: torch.Tensor) -> torch.Tensor:
         x = self.global_pool(x)
         x = torch.flatten(x, 1)
         return self.output_head(x)
+
+    def forward_features(self, x: torch.Tensor) -> Dict[str, torch.Tensor]:
+        features: Dict[str, torch.Tensor] = {}
+        x = self.stem(x)
+        features["stem"] = x
+        x = self.stage1(x)
+        features["stage1"] = x
+        x = self.stage2(x)
+        features["stage2"] = x
+        x = self.stage3(x)
+        features["stage3"] = x
+        return features
+
+    def forward(self, x: torch.Tensor) -> torch.Tensor:
+        x = self.stem(x)
+        x = self.stage1(x)
+        x = self.stage2(x)
+        x = self.stage3(x)
+        return self._pool_and_project(x)
 
 
 class PlainFollowNet(QuantNativeFollowBase):
@@ -210,40 +248,7 @@ class PlainFollowNet(QuantNativeFollowBase):
             follow_head_type=follow_head_type,
             pool_kernel=8,
         )
-        self.stem_channels = int(stem_channels)
-        self.stage_channels = tuple(int(value) for value in stage_channels)
-        self.stem_mode = normalize_quant_native_follow_stem_mode(stem_mode)
-
-        if self.stem_mode == DEFAULT_QUANT_NATIVE_FOLLOW_STEM_MODE:
-            self.stem = ConvBNReLU(self.input_channels, self.stem_channels, stride=2)
-        elif self.stem_mode == "delayed_relu":
-            self.stem = DelayedActivationStem(self.input_channels, self.stem_channels, stride=2)
-        else:
-            raise AssertionError(f"Unhandled stem_mode: {self.stem_mode}")
-        self.stage1 = StraightStage(self.stem_channels, self.stage_channels[0])
-        self.stage2 = StraightStage(self.stage_channels[0], self.stage_channels[1])
-        self.stage3 = StraightStage(self.stage_channels[1], self.stage_channels[2])
-        self.global_pool = nn.AvgPool2d(kernel_size=self.pool_kernel, stride=self.pool_kernel, count_include_pad=False)
-        self._init_output_head(self.stage_channels[-1])
-
-    def forward_features(self, x: torch.Tensor) -> Dict[str, torch.Tensor]:
-        features: Dict[str, torch.Tensor] = {}
-        x = self.stem(x)
-        features["stem"] = x
-        x = self.stage1(x)
-        features["stage1"] = x
-        x = self.stage2(x)
-        features["stage2"] = x
-        x = self.stage3(x)
-        features["stage3"] = x
-        return features
-
-    def forward(self, x: torch.Tensor) -> torch.Tensor:
-        x = self.stem(x)
-        x = self.stage1(x)
-        x = self.stage2(x)
-        x = self.stage3(x)
-        return self._pool_and_project(x)
+        self._init_straight_stages(stem_channels, stage_channels, stem_mode)
 
 
 class PlainFollowBinNet(QuantNativeFollowBase):
@@ -264,40 +269,7 @@ class PlainFollowBinNet(QuantNativeFollowBase):
             follow_head_type=follow_head_type,
             pool_kernel=8,
         )
-        self.stem_channels = int(stem_channels)
-        self.stage_channels = tuple(int(value) for value in stage_channels)
-        self.stem_mode = normalize_quant_native_follow_stem_mode(stem_mode)
-
-        if self.stem_mode == DEFAULT_QUANT_NATIVE_FOLLOW_STEM_MODE:
-            self.stem = ConvBNReLU(self.input_channels, self.stem_channels, stride=2)
-        elif self.stem_mode == "delayed_relu":
-            self.stem = DelayedActivationStem(self.input_channels, self.stem_channels, stride=2)
-        else:
-            raise AssertionError(f"Unhandled stem_mode: {self.stem_mode}")
-        self.stage1 = StraightStage(self.stem_channels, self.stage_channels[0])
-        self.stage2 = StraightStage(self.stage_channels[0], self.stage_channels[1])
-        self.stage3 = StraightStage(self.stage_channels[1], self.stage_channels[2])
-        self.global_pool = nn.AvgPool2d(kernel_size=self.pool_kernel, stride=self.pool_kernel, count_include_pad=False)
-        self._init_output_head(self.stage_channels[-1])
-
-    def forward_features(self, x: torch.Tensor) -> Dict[str, torch.Tensor]:
-        features: Dict[str, torch.Tensor] = {}
-        x = self.stem(x)
-        features["stem"] = x
-        x = self.stage1(x)
-        features["stage1"] = x
-        x = self.stage2(x)
-        features["stage2"] = x
-        x = self.stage3(x)
-        features["stage3"] = x
-        return features
-
-    def forward(self, x: torch.Tensor) -> torch.Tensor:
-        x = self.stem(x)
-        x = self.stage1(x)
-        x = self.stage2(x)
-        x = self.stage3(x)
-        return self._pool_and_project(x)
+        self._init_straight_stages(stem_channels, stage_channels, stem_mode)
 
 
 class PlainFollowV2Net(QuantNativeFollowBase):
@@ -318,40 +290,7 @@ class PlainFollowV2Net(QuantNativeFollowBase):
             follow_head_type=follow_head_type,
             pool_kernel=8,
         )
-        self.stem_channels = int(stem_channels)
-        self.stage_channels = tuple(int(value) for value in stage_channels)
-        self.stem_mode = normalize_quant_native_follow_stem_mode(stem_mode)
-
-        if self.stem_mode == DEFAULT_QUANT_NATIVE_FOLLOW_STEM_MODE:
-            self.stem = ConvBNReLU(self.input_channels, self.stem_channels, stride=2)
-        elif self.stem_mode == "delayed_relu":
-            self.stem = DelayedActivationStem(self.input_channels, self.stem_channels, stride=2)
-        else:
-            raise AssertionError(f"Unhandled stem_mode: {self.stem_mode}")
-        self.stage1 = StraightStage(self.stem_channels, self.stage_channels[0])
-        self.stage2 = StraightStage(self.stage_channels[0], self.stage_channels[1])
-        self.stage3 = StraightStage(self.stage_channels[1], self.stage_channels[2])
-        self.global_pool = nn.AvgPool2d(kernel_size=self.pool_kernel, stride=self.pool_kernel, count_include_pad=False)
-        self._init_output_head(self.stage_channels[-1])
-
-    def forward_features(self, x: torch.Tensor) -> Dict[str, torch.Tensor]:
-        features: Dict[str, torch.Tensor] = {}
-        x = self.stem(x)
-        features["stem"] = x
-        x = self.stage1(x)
-        features["stage1"] = x
-        x = self.stage2(x)
-        features["stage2"] = x
-        x = self.stage3(x)
-        features["stage3"] = x
-        return features
-
-    def forward(self, x: torch.Tensor) -> torch.Tensor:
-        x = self.stem(x)
-        x = self.stage1(x)
-        x = self.stage2(x)
-        x = self.stage3(x)
-        return self._pool_and_project(x)
+        self._init_straight_stages(stem_channels, stage_channels, stem_mode)
 
 
 class PlainFollowTinyNet(QuantNativeFollowBase):
@@ -396,25 +335,6 @@ class PlainFollowTinyNet(QuantNativeFollowBase):
         self.stage3 = SingleConvStage(self.stage_channels[1], self.stage_channels[2])
         self.global_pool = nn.AvgPool2d(kernel_size=self.pool_kernel, stride=self.pool_kernel, count_include_pad=False)
         self._init_output_head(self.stage_channels[-1])
-
-    def forward_features(self, x: torch.Tensor) -> Dict[str, torch.Tensor]:
-        features: Dict[str, torch.Tensor] = {}
-        x = self.stem(x)
-        features["stem"] = x
-        x = self.stage1(x)
-        features["stage1"] = x
-        x = self.stage2(x)
-        features["stage2"] = x
-        x = self.stage3(x)
-        features["stage3"] = x
-        return features
-
-    def forward(self, x: torch.Tensor) -> torch.Tensor:
-        x = self.stem(x)
-        x = self.stage1(x)
-        x = self.stage2(x)
-        x = self.stage3(x)
-        return self._pool_and_project(x)
 
 
 class DroNetLiteFollowNet(QuantNativeFollowBase):

@@ -21,6 +21,12 @@ from visualize_hybrid_follow_prediction import (
 )
 
 
+if __package__:
+    from .artifact_io import parse_int_text_file as parse_int_file
+else:
+    from artifact_io import parse_int_text_file as parse_int_file
+
+
 FINAL_BEGIN_RE = re.compile(r"^FINAL_TENSOR_I32_BEGIN\s+(\w+)\s+count=(\d+)$")
 FINAL_LINE_RE = re.compile(r"^FINAL_TENSOR_I32\s+(\w+)(.*)$")
 FINAL_END_RE = re.compile(r"^FINAL_TENSOR_I32_END\s+(\w+)$")
@@ -163,17 +169,6 @@ def ensure_results_dir(results_dir: Path, overwrite: bool) -> None:
             )
         shutil.rmtree(results_dir)
     results_dir.mkdir(parents=True, exist_ok=True)
-
-
-def parse_int_file(path: Path) -> list[int]:
-    values: list[int] = []
-    for raw_line in path.read_text(encoding="utf-8", errors="replace").splitlines():
-        line = raw_line.split("#", 1)[0].strip()
-        if not line:
-            continue
-        for token in line.replace(",", " ").split():
-            values.append(int(token))
-    return values
 
 
 def parse_tensor_from_log(path: Path, label: str = "final") -> tuple[int, list[int]]:

@@ -25,7 +25,11 @@ if str(PROJECT_DIR) not in sys.path:
 if str(DORY_DIR) not in sys.path:
     sys.path.insert(0, str(DORY_DIR))
 
-from hybrid_follow_image_artifacts import preprocess_image_uint8  # noqa: E402
+from hybrid_follow_image_artifacts import (  # noqa: E402
+    _convert_input_for_model,
+    _onnx_type_to_numpy,
+    preprocess_image_uint8,
+)
 from dory_semantic_follow_inference import build_dory_graph, simulate_dory_graph_trace  # noqa: E402
 
 
@@ -44,34 +48,6 @@ def _write_values_txt(path: Path, values: np.ndarray, header: str, as_int: bool)
         else:
             for v in values:
                 f.write(f"{float(v):.8f},\n")
-
-
-def _onnx_type_to_numpy(elem_type: int):
-    if elem_type == TensorProto.FLOAT:
-        return np.float32
-    if elem_type == TensorProto.FLOAT16:
-        return np.float16
-    if elem_type == TensorProto.DOUBLE:
-        return np.float64
-    if elem_type == TensorProto.UINT8:
-        return np.uint8
-    if elem_type == TensorProto.INT8:
-        return np.int8
-    if elem_type == TensorProto.UINT16:
-        return np.uint16
-    if elem_type == TensorProto.INT16:
-        return np.int16
-    if elem_type == TensorProto.UINT32:
-        return np.uint32
-    if elem_type == TensorProto.INT32:
-        return np.int32
-    if elem_type == TensorProto.UINT64:
-        return np.uint64
-    if elem_type == TensorProto.INT64:
-        return np.int64
-    if elem_type == TensorProto.BOOL:
-        return np.bool_
-    return np.float32
 
 
 def _value_info_shape(value_info) -> List[int]:
@@ -100,16 +76,6 @@ def _get_model_input_meta(
     if not shape:
         shape = [1, 3, fallback_height, fallback_width]
     return input_name, elem_type, shape
-
-
-def _convert_input_for_model(x_uint8: np.ndarray, input_shape: Sequence[int], elem_type: int) -> np.ndarray:
-    x = x_uint8.reshape(input_shape)
-    if elem_type == TensorProto.INT8:
-        return (x.astype(np.int16) - 128).astype(np.int8)
-    if elem_type == TensorProto.BOOL:
-        return x.astype(np.uint8) > 127
-    dtype = _onnx_type_to_numpy(elem_type)
-    return x.astype(dtype)
 
 
 def _collect_tensor_meta(model: onnx.ModelProto) -> Dict[str, Tuple[int, List[object]]]:

@@ -17,6 +17,14 @@ import numpy as np
 import torch
 from PIL import Image, ImageDraw, ImageFont
 
+if __package__:
+    from .artifact_io import ensure_output_dir, resolve_repo_path, write_json
+    from .compare_hybrid_follow_export_runs import x_sign
+else:
+    from artifact_io import ensure_output_dir, resolve_repo_path, write_json
+    from compare_hybrid_follow_export_runs import x_sign
+
+
 SCRIPT_DIR = Path(__file__).resolve().parent
 PROJECT_DIR = SCRIPT_DIR.parent
 if str(PROJECT_DIR) not in sys.path:
@@ -135,28 +143,6 @@ def parse_args() -> argparse.Namespace:
     return parser.parse_args()
 
 
-def resolve_repo_path(path_value: str | Path | None) -> Path | None:
-    if path_value is None:
-        return None
-
-    raw = str(path_value)
-    candidate = Path(raw).expanduser()
-    if candidate.exists():
-        return candidate.resolve()
-
-    if raw.startswith("/mnt/") and len(raw) > 6:
-        drive = raw[5].upper()
-        translated_rest = raw[7:].replace("/", "\\")
-        translated = Path(f"{drive}:\\{translated_rest}")
-        if translated.exists():
-            return translated.resolve()
-
-    relative = (PROJECT_DIR / candidate).resolve()
-    if relative.exists():
-        return relative
-    return candidate
-
-
 def to_wsl_path(path: Path) -> str:
     resolved = path.resolve()
     raw = str(resolved)
@@ -168,24 +154,9 @@ def to_wsl_path(path: Path) -> str:
     return f"/mnt/{drive}/{tail}"
 
 
-def ensure_output_dir(path: Path, overwrite: bool) -> None:
-    if path.exists():
-        if not overwrite:
-            raise FileExistsError(f"Output directory already exists: {path}. Use --overwrite to replace it.")
-        import shutil
-
-        shutil.rmtree(path)
-    path.mkdir(parents=True, exist_ok=True)
-
-
 def discover_images(images_dir: Path) -> list[Path]:
     images = [path for path in images_dir.rglob("*") if path.is_file() and path.suffix.lower() in IMAGE_EXTS]
     return sorted(images)
-
-
-def write_json(path: Path, payload: Any) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")
 
 
 def sanitize_name(name: str) -> str:
@@ -559,14 +530,6 @@ def summarize_metric(values: list[float]) -> dict[str, Any]:
         "count_gt_0_10": sum(value > 0.10 for value in values),
         "count_gt_0_25": sum(value > 0.25 for value in values),
     }
-
-
-def x_sign(value: float) -> int:
-    if value > 0.0:
-        return 1
-    if value < 0.0:
-        return -1
-    return 0
 
 
 def ordering_agreement(fp_values: np.ndarray, quantized_values: np.ndarray) -> float | None:

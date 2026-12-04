@@ -6,10 +6,14 @@ import csv
 import json
 import math
 import os
-import shutil
 import sys
 from pathlib import Path
 from typing import Any
+
+if __package__:
+    from .artifact_io import ensure_output_dir
+else:
+    from artifact_io import ensure_output_dir
 
 os.environ["CUDA_VISIBLE_DEVICES"] = ""
 
@@ -21,6 +25,7 @@ PROJECT_DIR = SCRIPT_DIR.parent
 if str(PROJECT_DIR) not in sys.path:
     sys.path.insert(0, str(PROJECT_DIR))
 
+from utils.coco_export_annotations import AnnotationIndex  # noqa: E402
 from models.follow_model_factory import build_follow_model_from_checkpoint, load_checkpoint_payload  # noqa: E402
 from utils.coco_follow_regression import compute_follow_target  # noqa: E402
 from utils.follow_task import (  # noqa: E402
@@ -30,6 +35,7 @@ from utils.follow_task import (  # noqa: E402
 )
 from utils.transforms import get_val_transforms  # noqa: E402
 from visualize_hybrid_follow_prediction import (  # noqa: E402
+    _draw_vertical_line,
     BG_COLOR,
     CENTER_COLOR,
     CROP_COLOR,
@@ -67,36 +73,6 @@ SIZE_RULER_COLOR = (46, 117, 182)
 GT_SIZE_RULER_COLOR = (35, 138, 65)
 
 
-class AnnotationIndex:
-    def __init__(self, path: Path) -> None:
-        payload = json.loads(path.read_text(encoding="utf-8"))
-        person_cat_ids = {
-            int(category["id"])
-            for category in payload.get("categories", [])
-            if category.get("name") == "person"
-        }
-        if not person_cat_ids:
-            person_cat_ids = {int(category["id"]) for category in payload.get("categories", [])}
-
-        self.person_annotations: dict[int, list[dict[str, Any]]] = {}
-        for ann in payload.get("annotations", []):
-            if int(ann.get("category_id", -1)) not in person_cat_ids:
-                continue
-            self.person_annotations.setdefault(int(ann["image_id"]), []).append(ann)
-
-    def boxes_for_image(self, image_id: int) -> torch.Tensor:
-        anns = self.person_annotations.get(int(image_id), [])
-        boxes = []
-        for ann in anns:
-            x, y, w, h = ann["bbox"]
-            if w <= 0 or h <= 0:
-                continue
-            boxes.append([x, y, x + w, y + h])
-        if not boxes:
-            return torch.zeros((0, 4), dtype=torch.float32)
-        return torch.tensor(boxes, dtype=torch.float32)
-
-
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(
         description="Validate a follow checkpoint on rep16 and write prediction overlays."
@@ -113,14 +89,6 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--vis-thresh", type=float, default=0.5)
     parser.add_argument("--overwrite", action="store_true")
     return parser.parse_args()
-
-
-def ensure_output_dir(path: Path, overwrite: bool) -> None:
-    if path.exists():
-        if not overwrite:
-            raise FileExistsError(f"Output directory already exists: {path}")
-        shutil.rmtree(path)
-    path.mkdir(parents=True, exist_ok=True)
 
 
 def discover_images(path: Path) -> list[Path]:
@@ -154,18 +122,6 @@ def write_predictions_csv(path: Path, rows: list[dict[str, Any]]) -> None:
         writer.writeheader()
         for row in rows:
             writer.writerow({key: row.get(key) for key in fieldnames})
-
-
-def _draw_vertical_line(
-    draw: ImageDraw.ImageDraw,
-    x: float,
-    y1: float,
-    y2: float,
-    color: tuple[int, int, int],
-    *,
-    width: int,
-) -> None:
-    draw.line([(x, y1), (x, y2)], fill=color, width=width)
 
 
 def _draw_size_ruler(

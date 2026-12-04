@@ -4,7 +4,6 @@ from __future__ import annotations
 import argparse
 import json
 import os
-import shutil
 import sys
 from copy import deepcopy
 from dataclasses import asdict
@@ -36,6 +35,8 @@ if str(EXPORTER_DIR) not in sys.path:
 if str(SCRIPT_DIR) not in sys.path:
     sys.path.insert(0, str(SCRIPT_DIR))
 
+from compare_hybrid_follow_export_runs import x_sign  # noqa: E402
+from artifact_io import ensure_output_dir  # noqa: E402
 from compare_hybrid_follow_stages import (  # noqa: E402
     Thresholds,
     compare_stage_pair,
@@ -141,14 +142,6 @@ def parse_args() -> argparse.Namespace:
     return parser.parse_args()
 
 
-def ensure_output_dir(path: Path, overwrite: bool) -> None:
-    if path.exists():
-        if not overwrite:
-            raise FileExistsError(f"Output directory already exists: {path}. Use --overwrite to replace it.")
-        shutil.rmtree(path)
-    path.mkdir(parents=True, exist_ok=True)
-
-
 def _json_default(value: Any):
     if isinstance(value, Path):
         return str(value)
@@ -172,14 +165,6 @@ def pair_score(report: dict[str, Any] | None) -> float | None:
         return None
     decoded = report.get("decoded_abs_diff") or {}
     return float(decoded.get("x_offset", 0.0) + decoded.get("size_proxy", 0.0) + decoded.get("visibility_confidence", 0.0))
-
-
-def x_sign(value: float) -> int:
-    if value > 0.0:
-        return 1
-    if value < 0.0:
-        return -1
-    return 0
 
 
 def summarize_anti_collapse(fp_values: list[float], quantized_values: list[float]) -> dict[str, Any]:

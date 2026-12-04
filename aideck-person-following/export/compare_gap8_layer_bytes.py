@@ -10,6 +10,12 @@ from typing import Any
 import numpy as np
 
 
+if __package__:
+    from .artifact_io import parse_int_text_file, write_json
+else:
+    from artifact_io import parse_int_text_file, write_json
+
+
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(
         description=(
@@ -23,11 +29,6 @@ def parse_args() -> argparse.Namespace:
     return parser.parse_args()
 
 
-def write_json(path: Path, payload: Any) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")
-
-
 def parse_numeric_artifact(path: Path) -> list[int]:
     if path.suffix.lower() == ".json":
         payload = json.loads(path.read_text(encoding="utf-8"))
@@ -35,26 +36,17 @@ def parse_numeric_artifact(path: Path) -> list[int]:
             payload = payload["values"]
         return [int(value) for value in payload]
 
-    values: list[int] = []
-    for raw_line in path.read_text(encoding="utf-8", errors="replace").splitlines():
-        line = raw_line.split("#", 1)[0].strip()
-        if not line:
-            continue
-        for token in line.replace(",", " ").split():
-            values.append(int(token))
-    return values
+    return parse_int_text_file(path)
 
 
 LAYER_BEGIN_RE = re.compile(
     r"^LAYER_BYTES_BEGIN\s+(\d+)\s+(\S+)\s+bytes=(\d+)\s+sum_mod32=(\d+)\s+hash32=(\d+)$"
 )
 LAYER_LINE_RE = re.compile(r"^LAYER_BYTES\s+(\d+)\s+(\S+)\s+offset=(\d+)(.*)$")
-LAYER_END_RE = re.compile(r"^LAYER_BYTES_END\s+(\d+)\s+(\S+)$")
 
 
 def parse_gvsoc_layer_bytes(log_path: Path) -> dict[int, dict[str, Any]]:
     layers: dict[int, dict[str, Any]] = {}
-    current_index: int | None = None
     for raw_line in log_path.read_text(encoding="utf-8", errors="replace").splitlines():
         line = raw_line.strip()
         begin_match = LAYER_BEGIN_RE.match(line)
@@ -68,11 +60,6 @@ def parse_gvsoc_layer_bytes(log_path: Path) -> dict[int, dict[str, Any]]:
                 "hash32": int(begin_match.group(5)),
                 "raw_bytes": [],
             }
-            continue
-
-        end_match = LAYER_END_RE.match(line)
-        if end_match:
-            current_index = None
             continue
 
         line_match = LAYER_LINE_RE.match(line)

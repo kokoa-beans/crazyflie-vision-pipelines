@@ -8,6 +8,12 @@ from pathlib import Path
 from typing import Any
 
 
+if __package__:
+    from .artifact_io import write_json
+else:
+    from artifact_io import write_json
+
+
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(
         description=(
@@ -23,11 +29,6 @@ def parse_args() -> argparse.Namespace:
 
 def read_json(path: Path) -> Any:
     return json.loads(path.read_text(encoding="utf-8"))
-
-
-def write_json(path: Path, payload: Any) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")
 
 
 def parse_string_array(text: str, name: str) -> list[str]:

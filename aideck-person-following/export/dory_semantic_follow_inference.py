@@ -12,6 +12,12 @@ import numpy as np
 from numpy.lib.stride_tricks import sliding_window_view
 
 
+if __package__:
+    from .artifact_io import write_json
+else:
+    from artifact_io import write_json
+
+
 SCRIPT_DIR = Path(__file__).resolve().parent
 PROJECT_DIR = SCRIPT_DIR.parent
 REPO_DIR = PROJECT_DIR.parent
@@ -47,11 +53,6 @@ def parse_args() -> argparse.Namespace:
 
 def read_json(path: Path) -> dict[str, Any]:
     return json.loads(path.read_text(encoding="utf-8"))
-
-
-def write_json(path: Path, payload: Any) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")
 
 
 def normalize_staged_input(raw_value: Any) -> np.ndarray:

@@ -21,6 +21,7 @@ The `xbin9_size_bucket4` head contains nine horizontal-bin logits, one visibilit
 | --- | --- |
 | `models/`, `utils/follow_task.py`, `train.py` | Network, task contract and training |
 | `nemo/`, `export/`, `dory_configs/` | Quantization, export and DORY release tooling |
+| `export/artifact_io.py`, `utils/coco_export_annotations.py`, `tools/checksums.py` | Shared export files, COCO annotations and integrity checks |
 | `application/` | Generated GAP8 application, weights and golden input/output |
 | `hardware/plain_follow_aideck/` | Separate GAP8 diagnostic and stationary camera entry points |
 | `tools/capture_aideck_follow.py` | Receive frames/tensors, verify preprocessing and log proposals; no flight API |
@@ -28,12 +29,13 @@ The `xbin9_size_bucket4` head contains nine horizontal-bin logits, one visibilit
 | `tools/follow_runtime.py`, `tools/monitor_aideck_follow.py` | Expiring, capped GAP8 proposals; user-run receive-only bench, plan-only by default |
 | `hardware/plain_follow_aideck/yaw_intent.h`, `tools/capture_aideck_console.py --mode yaw` | Onboard yaw decisions and propellers-off verification over the STM32 console |
 | `tools/gvsoc_follow_runner.py`, `tools/run_crazysim_follow.py` | Optional camera → GVSOC → Crazyflie SITL bridge |
-| `tools/flight_emergency_stop.py` | Separate stop/watchdog bench harness; not integrated flight protection |
+| `tools/flight_emergency_stop.py` | Shared keyboard stop and watchdog logic used by the ArUco hover runner |
 | `tools/yaw_assist_bench.py` | Laptop keyboard hover practice and propeller-free AI Deck yaw and Enter-stop test |
 | `tools/hover_height_bench.py` | Read-only propeller-free measurement of height estimate and barometer stability |
 
 ## Bench entry points
 
+- [Combined diagnostics](../docs/model_driven_mvp.md#combined-follower-and-aruco-bench) for recording follow proposals alongside the ArUco estimator feed.
 - [Follower stream and framing](../docs/model_driven_mvp.md#follower-only-streaming-bench) for prediction cadence, coverage and target loss.
 - [Pilot yaw assist](../docs/model_driven_mvp.md#yaw-only-pilot-assist-bench) for keyboard practice and propellers-off radio checks.
 - [Onboard yaw intent](../docs/model_driven_mvp.md#onboard-yaw-intent-bench) for GAP8 decisions reported through the STM32 console.
@@ -58,7 +60,13 @@ From this directory, with Python 3 and Pillow plus a C compiler:
 
 The first command verifies checkpoint/application hashes and the output contract. The second compares portable C preprocessing with Pillow on 13 synthetic fixtures. Neither connects to hardware.
 
-Host logging/tests use `requirements_host.txt` (cflib 0.1.34, Pillow 12.2.0). In that environment, run `python -B -m unittest discover -s tests -q`. The release-promotion test requires the additional export environment and is explicitly skipped if ONNX Runtime is absent.
+The host environment uses `requirements_host.txt` (cflib 0.1.34, Pillow 12.2.0). Run the host tests from this directory:
+
+```bash
+python -B -m unittest discover -s tests -q
+```
+
+The release-promotion test also requires ONNX Runtime from the export environment.
 
 With Docker and the pinned AI-Deck SDK image available, the separate GVSOC check is:
 

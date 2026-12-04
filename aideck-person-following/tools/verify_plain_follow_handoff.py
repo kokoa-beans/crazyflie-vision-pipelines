@@ -1,10 +1,15 @@
 #!/usr/bin/env python3
 from __future__ import annotations
 
-import hashlib
 import json
 from pathlib import Path
 from typing import Any
+
+
+if __package__:
+    from .checksums import sha256_file
+else:
+    from checksums import sha256_file
 
 
 PROJECT_DIR = Path(__file__).resolve().parents[1]
@@ -16,14 +21,6 @@ REQUIRED_CONTRACT = {
     "output_count": 14,
     "result": "exact_match",
 }
-
-
-def sha256_file(path: Path) -> str:
-    digest = hashlib.sha256()
-    with path.open("rb") as handle:
-        for chunk in iter(lambda: handle.read(1024 * 1024), b""):
-            digest.update(chunk)
-    return digest.hexdigest()
 
 
 def load_manifest(path: Path) -> dict[str, Any]:

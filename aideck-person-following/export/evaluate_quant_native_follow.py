@@ -5,13 +5,18 @@ import argparse
 import json
 import math
 import os
-import re
 import shutil
 import subprocess
 import sys
 from copy import deepcopy
 from pathlib import Path
 from typing import Any
+
+if __package__:
+    from .artifact_io import ensure_output_dir, write_json
+else:
+    from artifact_io import ensure_output_dir, write_json
+
 
 os.environ.setdefault("CUDA_VISIBLE_DEVICES", "")
 
@@ -30,6 +35,8 @@ EXPORTER_DIR = PROJECT_DIR / "nemo"
 if str(EXPORTER_DIR) not in sys.path:
     sys.path.insert(0, str(EXPORTER_DIR))
 
+from utils.coco_export_annotations import AnnotationIndex as CocoAnnotationIndex
+from utils.coco_export_annotations import extract_image_id  # noqa: E402
 from models.follow_model_factory import build_follow_model_from_checkpoint, load_checkpoint_payload  # noqa: E402
 from models.quant_native_follow_net import (  # noqa: E402
     ConvBN,
@@ -181,69 +188,18 @@ def parse_args() -> argparse.Namespace:
     return parser.parse_args()
 
 
-def write_json(path: Path, payload: Any) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")
-
-
 def write_markdown(path: Path, content: str) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(content.rstrip() + "\n", encoding="utf-8")
-
-
-def ensure_output_dir(path: Path, overwrite: bool) -> None:
-    if path.exists():
-        if not overwrite:
-            raise FileExistsError(f"Output directory already exists: {path}")
-        import shutil
-
-        shutil.rmtree(path)
-    path.mkdir(parents=True, exist_ok=True)
 
 
 def discover_images(path: Path) -> list[Path]:
     return sorted(item for item in path.iterdir() if item.is_file() and item.suffix.lower() in IMAGE_EXTS)
 
 
-def extract_image_id(image_path: Path) -> int:
-    match = re.search(r"(\d{12})", image_path.stem)
-    if match:
-        return int(match.group(1))
-    digits = re.sub(r"\D+", "", image_path.stem)
-    if digits:
-        return int(digits)
-    raise ValueError(f"Could not extract COCO image id from {image_path.name}")
-
-
-class AnnotationIndex:
+class AnnotationIndex(CocoAnnotationIndex):
     def __init__(self, path: Path) -> None:
-        payload = json.loads(path.read_text(encoding="utf-8"))
-        person_cat_ids = {
-            int(category["id"])
-            for category in payload.get("categories", [])
-            if category.get("name") == "person"
-        }
-        if not person_cat_ids:
-            person_cat_ids = {int(category["id"]) for category in payload.get("categories", [])}
-
-        self.images = {int(item["id"]): item for item in payload.get("images", [])}
-        self.person_annotations: dict[int, list[dict[str, Any]]] = {}
-        for ann in payload.get("annotations", []):
-            if int(ann.get("category_id", -1)) not in person_cat_ids:
-                continue
-            self.person_annotations.setdefault(int(ann["image_id"]), []).append(ann)
-
-    def boxes_for_image(self, image_id: int) -> torch.Tensor:
-        anns = self.person_annotations.get(int(image_id), [])
-        boxes = []
-        for ann in anns:
-            x, y, w, h = ann["bbox"]
-            if w <= 0 or h <= 0:
-                continue
-            boxes.append([x, y, x + w, y + h])
-        if not boxes:
-            return torch.zeros((0, 4), dtype=torch.float32)
-        return torch.tensor(boxes, dtype=torch.float32)
+        super().__init__(path, include_images=True)
 
 
 def make_eval_sample(

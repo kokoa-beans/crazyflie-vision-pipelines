@@ -17,6 +17,12 @@ import numpy as np
 import torch
 
 
+if __package__:
+    from .artifact_io import ensure_output_dir, parse_int_text_file, write_json
+else:
+    from artifact_io import ensure_output_dir, parse_int_text_file, write_json
+
+
 SCRIPT_DIR = Path(__file__).resolve().parent
 PROJECT_DIR = SCRIPT_DIR.parent
 REPO_DIR = PROJECT_DIR.parent
@@ -195,11 +201,6 @@ def parse_args() -> argparse.Namespace:
     return parser.parse_args()
 
 
-def write_json(path: Path, payload: Any) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")
-
-
 def write_markdown(path: Path, content: str) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(content.rstrip() + "\n", encoding="utf-8")
@@ -207,14 +208,6 @@ def write_markdown(path: Path, content: str) -> None:
 
 def read_json(path: Path) -> dict[str, Any]:
     return json.loads(path.read_text(encoding="utf-8"))
-
-
-def ensure_output_dir(path: Path, overwrite: bool) -> None:
-    if path.exists():
-        if not overwrite:
-            raise FileExistsError(f"Output directory already exists: {path}")
-        shutil.rmtree(path)
-    path.mkdir(parents=True, exist_ok=True)
 
 
 def resolve_python(user_value: str | None) -> str:
@@ -916,17 +909,6 @@ def build_threshold_sweep_markdown(
             )
         )
     return "\n".join(lines)
-
-
-def parse_int_text_file(path: Path) -> list[int]:
-    values: list[int] = []
-    for raw_line in path.read_text(encoding="utf-8", errors="replace").splitlines():
-        line = raw_line.split("#", 1)[0].strip()
-        if not line:
-            continue
-        for token in line.replace(",", " ").split():
-            values.append(int(token))
-    return values
 
 
 def decode_id_tensor_summary(

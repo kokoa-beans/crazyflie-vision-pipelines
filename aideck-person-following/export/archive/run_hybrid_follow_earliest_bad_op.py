@@ -4,7 +4,6 @@ from __future__ import annotations
 import argparse
 import json
 import os
-import shutil
 import subprocess
 import sys
 from copy import deepcopy
@@ -34,10 +33,13 @@ if str(EXPORTER_DIR) not in sys.path:
 if str(SCRIPT_DIR) not in sys.path:
     sys.path.insert(0, str(SCRIPT_DIR))
 
+from artifact_io import ensure_output_dir  # noqa: E402
 from batch_localize_hybrid_follow_stages import (  # noqa: E402
     TAP_LABELS,
     build_onnx_context,
     build_onnx_probe_context,
+    make_stage_result,
+    pair_score,
     run_onnx_probe,
     semantic_tolerance_for_alias,
     semanticize_focus_taps,
@@ -47,7 +49,6 @@ from compare_hybrid_follow_stages import (  # noqa: E402
     compare_runtime_layers,
     compare_stage_pair,
     parse_numeric_artifact,
-    to_stage_result,
 )
 from export_nemo_quant import (  # noqa: E402
     collect_calib_samples,
@@ -95,7 +96,6 @@ DEFAULT_APPLICATION_SUMMARY = (
     / "summary.json"
 )
 DEFAULT_OUTPUT_DIR = PROJECT_DIR / "export" / "hybrid_follow" / "earliest_bad_op_loop"
-FINAL_OUTPUT_SCALE = 32768.0
 LOCAL_MEAN_ABS_DIFF_THRESHOLD = 0.01
 LOCAL_TAP_PRIORITY = [
     "stage4_1_conv1",
@@ -182,14 +182,6 @@ def parse_args() -> argparse.Namespace:
         help="Run the strict earliest-bad-op localization/report stack only and skip local patch/QAT sweeps.",
     )
     return parser.parse_args()
-
-
-def ensure_output_dir(path: Path, overwrite: bool) -> None:
-    if path.exists():
-        if not overwrite:
-            raise FileExistsError(f"Output directory already exists: {path}. Use --overwrite to replace it.")
-        shutil.rmtree(path)
-    path.mkdir(parents=True, exist_ok=True)
 
 
 def _json_default(value: Any):
@@ -1279,40 +1271,8 @@ def run_stage41_architecture_ablation_trial(
     return trial
 
 
-def pair_score(report: dict[str, Any] | None) -> float | None:
-    if not isinstance(report, dict) or report.get("status") == "skipped":
-        return None
-    decoded = report.get("decoded_abs_diff") or {}
-    return float(
-        decoded.get("x_offset", 0.0)
-        + decoded.get("size_proxy", 0.0)
-        + decoded.get("visibility_confidence", 0.0)
-    )
-
-
 def stage_result_dict(stage_result) -> dict[str, Any]:
     return stage_result.to_dict()
-
-
-def make_stage_result(
-    *,
-    key: str,
-    label: str,
-    stage_tag: str,
-    representation: str,
-    raw_native: np.ndarray | list[int] | list[float],
-    integer_output_scale: float = FINAL_OUTPUT_SCALE,
-):
-    return to_stage_result(
-        key=key,
-        label=label,
-        status="ok",
-        stage_tag=stage_tag,
-        representation=representation,
-        raw_native=raw_native,
-        integer_output_scale=integer_output_scale,
-        metadata={},
-    )
 
 
 def boundary_label(boundary_key: str | None) -> str | None:

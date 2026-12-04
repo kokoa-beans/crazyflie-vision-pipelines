@@ -3,7 +3,14 @@ from __future__ import annotations
 
 import argparse
 import re
+import sys
 from pathlib import Path
+
+EXPORT_DIR = Path(__file__).resolve().parent.parent
+if str(EXPORT_DIR) not in sys.path:
+    sys.path.insert(0, str(EXPORT_DIR))
+
+from artifact_io import parse_int_text_file as parse_int_file  # noqa: E402
 
 
 FINAL_BEGIN_RE = re.compile(r"^FINAL_TENSOR_I32_BEGIN\s+(\w+)\s+count=(\d+)$")
@@ -20,17 +27,6 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--label", default="final", help="Tensor label to compare.")
     parser.add_argument("--count", type=int, default=3, help="Expected int32 element count.")
     return parser.parse_args()
-
-
-def parse_int_file(path: Path) -> list[int]:
-    values: list[int] = []
-    for raw_line in path.read_text(encoding="utf-8", errors="replace").splitlines():
-        line = raw_line.split("#", 1)[0].strip()
-        if not line:
-            continue
-        for token in line.replace(",", " ").split():
-            values.append(int(token))
-    return values
 
 
 def parse_tensor_from_log(path: Path, label: str) -> tuple[int, list[int]]:

@@ -12,22 +12,17 @@ from pathlib import Path
 
 from PIL import Image
 if __package__:
+    from .checksums import fnv1a32
     from .crazysim_frame import stage_grayscale_frame
     from .follow_policy import decode, command_for_detection
 else:
+    from checksums import fnv1a32
     from crazysim_frame import stage_grayscale_frame
     from follow_policy import decode, command_for_detection
 
 HEADER = struct.Struct("<8I")
 MAGIC = 0x31564650
 SIZES = {1: 324 * 244, 2: 128 * 128, 3: 14 * 4}
-
-
-def fnv1a32(data: bytes) -> int:
-    value = 2166136261
-    for byte in data:
-        value = ((value ^ byte) * 16777619) & 0xffffffff
-    return value
 
 
 class Receiver:

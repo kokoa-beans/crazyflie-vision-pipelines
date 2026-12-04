@@ -9,6 +9,12 @@ from statistics import mean, median
 from typing import Any
 
 
+if __package__:
+    from .artifact_io import write_json
+else:
+    from artifact_io import write_json
+
+
 TARGET_KEY_MAP = {
     "onnx": "onnx",
     "application": "gvsoc",
@@ -45,11 +51,6 @@ def sigmoid(value: float) -> float:
 
 def read_json(path: Path) -> Any:
     return json.loads(path.read_text(encoding="utf-8"))
-
-
-def write_json(path: Path, payload: Any) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")
 
 
 def ensure_summary_path(path_value: str | Path) -> Path:

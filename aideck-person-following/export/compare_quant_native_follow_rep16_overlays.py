@@ -37,6 +37,7 @@ from validate_follow_rep16_overlays import (  # noqa: E402
     discover_images,
 )
 from visualize_hybrid_follow_prediction import (  # noqa: E402
+    _draw_vertical_line,
     BG_COLOR,
     CENTER_COLOR,
     CROP_COLOR,
@@ -167,18 +168,6 @@ def load_post_prediction_map(path: Path) -> dict[tuple[str, str], dict[str, Any]
         image_path = str(row.get("image_path") or "")
         mapping[(image_name, image_path)] = row
     return mapping
-
-
-def _draw_vertical_line(
-    draw: ImageDraw.ImageDraw,
-    x: float,
-    y1: float,
-    y2: float,
-    color: tuple[int, int, int],
-    *,
-    width: int,
-) -> None:
-    draw.line([(x, y1), (x, y2)], fill=color, width=width)
 
 
 def _draw_size_ruler(

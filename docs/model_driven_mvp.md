@@ -99,7 +99,7 @@ The current pilot input plan is laptop keyboard only. Add `--practice --seconds 
 
 ## Combined follower and ArUco bench
 
-Use the [propulsion-disabled estimator command](../aruco-positioning/docs/estimator_bench.md#current-step-combined-estimator-integration) with `--with-follower`. Fix the iPhone on USB tethering with DroidCam open and the upright 80 mm marker facing it. For the AI-Deck stream, connect the laptop’s Wi-Fi to **WiFi streaming example**, check power saving, and close other stream clients. If needed, set `--follower-interface` to the interface connected to the deck.
+Use the [propulsion-disabled estimator command](../aruco-positioning/docs/estimator_bench.md#upright-marker-estimator-bench) with `--with-follower`. Fix the iPhone on USB tethering with DroidCam open and the upright 80 mm marker facing it. For the AI-Deck stream, connect the laptop’s Wi-Fi to **WiFi streaming example**, check power saving, and close other stream clients. If needed, set `--follower-interface` to the interface connected to the deck.
 
 Follow the [alignment cues](../aruco-positioning/docs/estimator_bench.md). After the alignment confirmation, this mode runs a single 30-second test in place of the three ArUco-only phases. Set the drone down securely at START. Enter the AI Deck camera’s view, cover and uncover only the drone marker on cue, then step fully out of the AI Deck view. A helper can cover the marker while you stay in view. If you are alone, prioritize the cover and recovery cues and report when you were out of view.
 
@@ -153,11 +153,8 @@ Rebuild offline from `aideck-person-following/` with an available local pinned S
 
 After deliberate installation, use a fresh monitor capture of about 240 s to check sustained IDs beyond 120, per-inference timing, sampled preprocessing and gaps. New continuous firmware is not needed for the first 60 s baseline check, provided the existing application starts and still has frames available. A cold power-up starts a fresh diagnostic sequence.
 
-## Remaining route to flight
+## Combined pipeline status
 
-1. Review the baseline follower capture, then install/verify the continuous variant if needed for the test duration. Verify actual command semantics and delay, including target absence. Do not infer a physical improvement from reduced telemetry volume.
-2. Complete the [corrected propulsion-disabled estimator bench](../aruco-positioning/docs/estimator_bench.md). The last physical attempt sent zero positions because alignment failed. The local-START fix is tested but awaits physical retest. Check scale, source delay, camera/world/body alignment and estimator response in the intended close region.
-3. Implement and propulsion-disabled-test the shared live command owner, keyboard motor cut, stale model/position rejection, bounded flight region and onboard/link-loss behavior. Slow predictions must not block stabilization, keyboard input or watchdog service. Holding/zeroing intent must still use healthy localization. ArUco pose loss is not a guarantee of hover. Marker yaw/tilt/occlusion and body offset must be handled; a single upright marker may disappear during model-requested turns.
-4. Conduct a separately readied low stationary hover, then a few slow model-driven forward/backward movements inside the reliable camera-visible area. Medium-range tracking remains an open deferred issue. No unrestricted following or obstacle avoidance is claimed.
-
-Model inference has historical physical evidence. ArUco fusion, integrated command execution, integrated stops and following flight remain unvalidated. This checkpoint does not arm, take off, flash, connect to the aircraft or start either camera automatically.
+- **AI-Deck** recorded physical inference, stream cadence, and props-off yaw telemetry. The continuous camera firmware was built locally and remains uninstalled.
+- **ArUco** recorded onboard XYZ response and passed manual, tracking-loss, and watchdog checks with propellers removed. The experimental hover runner uses this position feed and its stop logic. Powered hover, absolute position accuracy, and camera-to-estimator delay remain unmeasured. [ArUco bench results](validation.md#propellers-off-aruco-cutoff-checks--2026-12-04)
+- **Combined bench** exercises both streams without executing follower proposals. Its gates have offline coverage. A physical combined bench run and model-driven flight remain pending. [Combined bench preparation](validation.md#combined-model-and-aruco-bench-preparation--2026-12-01)

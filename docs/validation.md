@@ -53,6 +53,12 @@ The follow-up hand-carried sweep recorded 600 matched camera and onboard samples
 
 Plan-only verified a continuous vertical sweep with the 40 mm marker option. A mocked feed verified timing stamps for delivered external positions and their absence on rejected frames. Synthetic logs verified matching camera frame IDs to send calls, reference crossings at different measured heights, and unavailable telemetry results. Physical reference timing, Crazyradio and EKF response are pending. [Latency procedure](../aruco-positioning/docs/estimator_bench.md#measure-camera-to-estimator-latency)
 
+## Repository cleanup — 2026-12-04
+
+The clean-copy checks passed 182 ArUco tests and 47 AI-Deck tests. One AI-Deck release test was skipped because ONNX Runtime was unavailable. Packaged application integrity and all 13 C/Pillow preprocessing fixtures passed. Eight model configurations retained the same checkpoint keys, intermediate tensors, outputs, and traced graphs. Synthetic fixtures covered the shared annotations, integer files, output directory handling, and GVSOC log readers.
+
+Local Markdown links, shell examples, and changed Python syntax passed static checks. The tracked tree had no byte-identical files. Full ONNX/DORY regeneration remains unverified for this cleanup.
+
 ## Repository cleanup — 2026-12-03
 
 In a clean checkout, the ArUco suite passed 150 tests with one skip and the AI-Deck suite passed 47 with one skip. The archived handoff checksums, packaged application integrity, and all 13 C/Pillow preprocessing fixtures passed. Repository-relative documentation links and Bash examples passed static checks. The tracked tree had no byte-identical files after removing the redundant archived HybridFollow ONNX file.
@@ -63,7 +69,7 @@ The bench records one continuous pose sweep across a user-selected range. Plan-o
 
 ## Markerless iPhone pose bench
 
-The offline phone bench reconstructs a square motor-hub layout from four hand-labeled image points using the existing provisional intrinsics. It reports unusable images, ambiguous solutions, XYZ, and rotation relative to the first usable pose. Synthetic projections recovered all eight yaw steps with negligible numerical residual. A synthetic saved-JPEG session exercised the JSON output, missing-feature accounting, and stationary summary with mocked user input. All 148 existing positioning tests passed in a clean source copy with the bench changes. The working tree's pre-existing camera-relative alignment edits caused four integration-test errors in the local copy. No real phone capture or interactive labeling session was exercised. [Bench procedure](../aruco-positioning/README.md#markerless-iphone-pose-bench)
+The offline phone bench reconstructs a square motor-hub layout from four hand-labeled image points using the existing provisional intrinsics. It reports unusable images, ambiguous solutions, XYZ, and rotation relative to the first usable pose. Synthetic projections recovered all eight yaw steps with negligible numerical residual. A synthetic saved-JPEG session exercised the JSON output, missing-feature accounting, and stationary summary with mocked user input. All 148 existing positioning tests passed in a clean source copy with the bench changes. The working tree's pre-existing camera-relative alignment edits caused four integration-test errors in the local copy. No real phone capture or interactive labeling session was exercised. [Bench procedure](../aruco-positioning/docs/camera_benches.md#markerless-iphone-pose-bench)
 
 
 ## Onboard yaw intent bench
@@ -100,7 +106,7 @@ The keyboard-only practice mode uses the bench key mapping and yaw mixer with si
 
 ## Combined model and ArUco bench preparation — 2026-12-01
 
-The optional `--with-follower` bench runs the model stream and estimator feed together after alignment. The model lease and position bridge retain their existing host-age limits. A mocked combined phase verified that camera rejection, camera silence and model expiry each suppress logged motion. A synthetic PFV1 packet passed through the live reader code with a fake socket, then through the proposal and position gates. Plan-only mode opened no hardware. The ArUco suite ran 148 tests with one existing sandbox skip. The follower suite ran 39 tests with one optional export test skipped. The user-run physical combination, estimator response and flight remain to be measured. [Combined bench procedure](model_driven_mvp.md#next-physical-checkpoint-combined-follower-and-aruco-bench).
+The optional `--with-follower` bench runs the model stream and estimator feed together after alignment. The model lease and position bridge retain their existing host-age limits. A mocked combined phase verified that camera rejection, camera silence and model expiry each suppress logged motion. A synthetic PFV1 packet passed through the live reader code with a fake socket, then through the proposal and position gates. Plan-only mode opened no hardware. The ArUco suite ran 148 tests with one existing sandbox skip. The follower suite ran 39 tests with one optional export test skipped. The user-run physical combination, estimator response and flight remain to be measured. [Combined bench procedure](model_driven_mvp.md#combined-follower-and-aruco-bench).
 
 ## Follower visibility follow-up — 2026-12-01
 

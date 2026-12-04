@@ -17,6 +17,12 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 
+if __package__:
+    from .checksums import fnv1a32
+else:
+    from checksums import fnv1a32
+
+
 ROOT = Path(__file__).resolve().parents[1]
 MANIFEST = ROOT / "application/validation/manifest.json"
 INPUT_BYTES = 128 * 128
@@ -324,13 +330,6 @@ def main() -> None:
         print(f"Built {dst} ({dst.stat().st_size} bytes)")
         print(f"Input SHA256: {report['input_sha256']}")
         print("No board was flashed.")
-
-
-def fnv1a32(data: bytes) -> int:
-    value = 2166136261
-    for byte in data:
-        value = ((value ^ byte) * 16777619) & 0xFFFFFFFF
-    return value
 
 
 if __name__ == "__main__":
