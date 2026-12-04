@@ -1,0 +1,47 @@
+{
+  "schema_version": "readme-evidence.v1",
+  "source": {
+    "revision": "baf7b1d02903209e7a971fdd33b73e1a35e6ac37",
+    "path": "docs/validation.md",
+    "section": "Fast ArUco detector replay"
+  },
+  "scope": "Paired offline replay of the same saved 1920x1080 JPEGs per dataset. One OpenCV thread; detector order alternated by image.",
+  "rows": [
+    {
+      "dataset": "Motion sweeps",
+      "mode": "Legacy",
+      "frames": 87,
+      "detected": 63,
+      "passed_position_geometry": 62,
+      "median_decode_and_pose_ms": 89,
+      "p95_decode_and_pose_ms": 116
+    },
+    {
+      "dataset": "Motion sweeps",
+      "mode": "Fast",
+      "frames": 87,
+      "detected": 73,
+      "passed_position_geometry": 72,
+      "median_decode_and_pose_ms": 35,
+      "p95_decode_and_pose_ms": 108
+    },
+    {
+      "dataset": "Alignment capture",
+      "mode": "Legacy",
+      "frames": 34,
+      "detected": 29,
+      "passed_position_geometry": 28,
+      "median_decode_and_pose_ms": 62,
+      "p95_decode_and_pose_ms": 78
+    },
+    {
+      "dataset": "Alignment capture",
+      "mode": "Fast",
+      "frames": 34,
+      "detected": 34,
+      "passed_position_geometry": 33,
+      "median_decode_and_pose_ms": 27,
+      "p95_decode_and_pose_ms": 30
+    }
+  ]
+}

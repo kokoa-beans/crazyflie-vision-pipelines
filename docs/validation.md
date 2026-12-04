@@ -13,6 +13,10 @@ Compared the same saved 1920×1080 JPEGs with the legacy detector and the opt-in
 | Later 40 mm alignment capture | Legacy | 29/34 | 28/34 | 62 / 78 ms |
 | Later 40 mm alignment capture | Fast | 34/34 | 33/34 | 27 / 30 ms |
 
+![Paired bar charts compare ArUco replay processing time and frame acceptance on the same JPEGs](figures/aruco_detector_replay.png)
+
+Fast reduced median decode and pose time from 89 to 35 ms on the motion sweeps and from 62 to 27 ms on the alignment capture. [Figure data](evidence/aruco_detector_replay.json)
+
 The sweep images were used during tuning. All source JPEG hashes matched the capture logs. OpenCV used one thread, with detector order alternated by image. Fast gained 11 sweep geometry passes and lost one. Among 61 sweep images that passed both modes, the 95th-percentile absolute difference in estimated camera Z was 0.76 cm. The independent physical position is unknown. Sparse JPEG replay measures local processing and single-frame geometry. Live timing and temporal eligibility require a user-run capture. [Continuous detector sweep](../aruco-positioning/docs/camera_benches.md#compare-detector-modes-during-a-sweep)
 
 The clean positioning suite passed 159 tests with one sandbox skip.
@@ -39,15 +43,23 @@ The user-run `axes` bench found a steady start and submitted 884 ArUco positions
 
 A subsequent user-run continuous sweep passed with 600 paired height samples. The central 90% spanned 56.65 cm in the camera trace and 56.55 cm in the onboard trace, with a median absolute paired difference of 0.18 cm and correlation of 0.9998. All 603 motor-output samples were zero. The live run used the position-only START check. Replaying the saved camera trace offline also found a five-second window that passed the restored orientation check before the first onboard log. The height figures measure agreement between the two readings on a shared host timeline. Absolute accuracy and exposure-to-estimator latency remain unmeasured.
 
+The follow-up hand-carried sweep recorded 600 matched camera and onboard samples. Transforming the logged tag positions into the START frame, median absolute differences were 3.3 mm in X, 3.7 mm in Y, and 1.8 mm in Z. The middle 90% of camera samples spanned 13.2 cm in X and 11.8 cm in Y. The longest gap was 69 ms between screened camera positions and 101 ms between observed changes to the onboard receipt timestamp within the sweep. All 603 motor-output samples were zero. The logs show agreement and continuity in this setup during hand movement. A powered hover and absolute position accuracy remain unmeasured.
+
+![Camera versus onboard position for X, Y, and Z, with eight grouped medians close to the equal-reading line in each panel](figures/aruco_position_agreement.png)
+
+Each dot shows the camera and onboard medians for 75 pairs grouped by camera position. The reported differences use all 600 individual pairs. [Figure data](evidence/aruco_props_off_20261204.json)
+
 ## Propellers-off ArUco cutoff checks — 2026-12-04
 
 The user-run manual check recorded positive motor output on all four channels, then zero on all four and a supervisor lock about 95 ms after the host requested a stop. In the tracking-loss check, the last usable position was about 0.51 s old at the cutoff request. The host observed zero motor output and a lock about 66 ms later. The tag was seen again while the lock and zero output persisted. These times are measured on the laptop and include telemetry sampling and return delay. The two runs retained eight original stream JPEGs each at a five-second interval. [Bench instructions](../aruco-positioning/docs/estimator_bench.md#propellers-off-hover-checks)
 
 The watchdog check recorded positive PWM on all four channels before the host withheld keepalives. Zero PWM and the supervisor lock were observed 1.05 s later, with no explicit host stop request recorded in the run. The camera retained 88 original JPEGs at about one per second. The radio remained connected for telemetry readback.
 
-In the orientation-checked vertical sweep, four intervals between screened camera positions exceeded the hover runner's 0.5 s cutoff. The longest interval was 0.97 s. All four were bracketed by estimated camera depths of 25–31 cm near the bottom of that sweep. The camera continued processing frames through these gaps, with tag misses, fit rejections, and reacquisition. This locates the gaps in that recorded path. Tracking continuity at the planned hover setup still needs a check.
+![Three stop-test timelines show zero motor output and supervisor lock observed after 95 ms for manual stop, 66 ms for tracking loss, and 1,049 ms for the onboard watchdog](figures/aruco_stop_checks.png)
 
-The follow-up hand-carried sweep recorded 600 matched camera and onboard samples. Transforming the logged tag positions into the START frame, median absolute differences were 3.3 mm in X, 3.7 mm in Y, and 1.8 mm in Z. The middle 90% of camera samples spanned 13.2 cm in X and 11.8 cm in Y. The longest gap was 69 ms between screened camera positions and 101 ms between observed changes to the onboard receipt timestamp within the sweep. All 603 motor-output samples were zero. The logs show agreement and continuity in this setup during hand movement. A powered hover and absolute position accuracy remain unmeasured.
+Each elapsed time starts at the trigger named on that row. The tracking-loss row also shows the 510 ms between the last usable position and the cutoff request. The photo sampling interval was longer than the interruption, so the timeline uses the telemetry. [Figure data](evidence/aruco_props_off_20261204.json)
+
+In the orientation-checked vertical sweep, four intervals between screened camera positions exceeded the hover runner's 0.5 s cutoff. The longest interval was 0.97 s. All four were bracketed by estimated camera depths of 25–31 cm near the bottom of that sweep. The camera continued processing frames through these gaps, with tag misses, fit rejections, and reacquisition. This locates the gaps in that recorded path. Tracking continuity at the planned hover setup still needs a check.
 
 ## Camera-to-estimator latency bench
 

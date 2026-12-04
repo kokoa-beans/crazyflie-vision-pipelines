@@ -1,0 +1,158 @@
+{
+  "schema_version": "readme-evidence.v1",
+  "recorded_local_date": "2026-12-04",
+  "position_agreement": {
+    "paired_samples": 600,
+    "samples_per_bin": 75,
+    "aggregation": "Join the logged sweep pairs to camera and telemetry by their host timestamps. Apply the saved START translation and rotation to the tag estimate. For each axis independently, sort pairs by camera position and report both medians in eight equal-count bins. Median absolute differences use all individual pairs.",
+    "axes": {
+      "X": {
+        "median_absolute_pair_difference_mm": 3.3,
+        "bins": [
+          {
+            "camera_median_mm": -44.9,
+            "onboard_median_mm": -39.6
+          },
+          {
+            "camera_median_mm": -20.1,
+            "onboard_median_mm": -22.2
+          },
+          {
+            "camera_median_mm": -5.1,
+            "onboard_median_mm": -6.3
+          },
+          {
+            "camera_median_mm": 3.9,
+            "onboard_median_mm": 2.8
+          },
+          {
+            "camera_median_mm": 9.2,
+            "onboard_median_mm": 6.9
+          },
+          {
+            "camera_median_mm": 14.6,
+            "onboard_median_mm": 15.1
+          },
+          {
+            "camera_median_mm": 49.3,
+            "onboard_median_mm": 49.6
+          },
+          {
+            "camera_median_mm": 81.7,
+            "onboard_median_mm": 79.7
+          }
+        ]
+      },
+      "Y": {
+        "median_absolute_pair_difference_mm": 3.7,
+        "bins": [
+          {
+            "camera_median_mm": -20.0,
+            "onboard_median_mm": -26.5
+          },
+          {
+            "camera_median_mm": -3.8,
+            "onboard_median_mm": -5.1
+          },
+          {
+            "camera_median_mm": 4.6,
+            "onboard_median_mm": 5.4
+          },
+          {
+            "camera_median_mm": 9.7,
+            "onboard_median_mm": 8.6
+          },
+          {
+            "camera_median_mm": 24.0,
+            "onboard_median_mm": 22.8
+          },
+          {
+            "camera_median_mm": 41.3,
+            "onboard_median_mm": 41.0
+          },
+          {
+            "camera_median_mm": 66.4,
+            "onboard_median_mm": 69.6
+          },
+          {
+            "camera_median_mm": 92.9,
+            "onboard_median_mm": 90.6
+          }
+        ]
+      },
+      "Z": {
+        "median_absolute_pair_difference_mm": 1.8,
+        "bins": [
+          {
+            "camera_median_mm": -65.2,
+            "onboard_median_mm": -65.5
+          },
+          {
+            "camera_median_mm": -24.2,
+            "onboard_median_mm": -22.7
+          },
+          {
+            "camera_median_mm": 8.7,
+            "onboard_median_mm": 5.4
+          },
+          {
+            "camera_median_mm": 29.0,
+            "onboard_median_mm": 27.4
+          },
+          {
+            "camera_median_mm": 65.1,
+            "onboard_median_mm": 65.5
+          },
+          {
+            "camera_median_mm": 143.3,
+            "onboard_median_mm": 141.3
+          },
+          {
+            "camera_median_mm": 239.0,
+            "onboard_median_mm": 237.5
+          },
+          {
+            "camera_median_mm": 347.8,
+            "onboard_median_mm": 344.9
+          }
+        ]
+      }
+    },
+    "source_sha256": {
+      "aruco-props-off-axes-20261204-023100-524655/summary.json": "0b7a0c7b0b498ece12a7e90dadcb8ba507c95eead33fe65ef11cb69fb20dbb8e",
+      "aruco-props-off-axes-20261204-023100-524655/vertical_sweep.jsonl": "00a4bdf6ccb80a9a8ead82a9f45e22cd41b2eb83233b79b2607893ac933ea01d",
+      "aruco-props-off-axes-20261204-023100-524655/camera/frames.jsonl": "d2664f1ebf777490bf167d8137bd635ac124b1579cd58c9506827a60f6c87911",
+      "aruco-props-off-axes-20261204-023100-524655/bench_telemetry.jsonl": "f754794a15a3f8aa397c08ad09ab23f3c127042f2727387ad7996c20117639f6"
+    }
+  },
+  "stop_checks": {
+    "timing": "Host time from each trigger to observation of both zero PWM on all four motors and a supervisor lock. Includes telemetry sampling and return delay. The tracking-loss row also reports time from the last usable position to the host cut request.",
+    "runs": [
+      {
+        "label": "Manual stop",
+        "trigger": "Stop requested",
+        "report_elapsed_ms": 95,
+        "source_sha256": {
+          "aruco-props-off-manual-20261204-021820-572452/summary.json": "974c2f7afe24fbc98dcb015148dfa0fb09dcd4dadfe1d2e04472a2ab726516e7"
+        }
+      },
+      {
+        "label": "Tracking loss",
+        "trigger": "Host cutoff requested",
+        "report_elapsed_ms": 66,
+        "source_sha256": {
+          "aruco-props-off-tracking-20261204-022140-830804/summary.json": "6813a556d9f1c12431179154a05bb2bbd2522061bae8d8e3ac66910239fc668d"
+        },
+        "last_usable_position_before_trigger_ms": 510
+      },
+      {
+        "label": "Onboard watchdog",
+        "trigger": "Keepalives withheld",
+        "report_elapsed_ms": 1049,
+        "source_sha256": {
+          "aruco-props-off-watchdog-20261204-022651-742179/summary.json": "968aedb756f2dca156bda77260845e5c1cef8c4dae6dcdc30a40d21bd36c327c"
+        }
+      }
+    ]
+  }
+}
