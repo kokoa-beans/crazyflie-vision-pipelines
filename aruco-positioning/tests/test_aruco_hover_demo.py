@@ -13,7 +13,8 @@ import numpy as np
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'tools'))
 from aruco_hover_demo import (ASCENT_S, CAN_FLY, DESCENT_S, HIGH_LEVEL_ACTIVE, HOLD_S, IN_FLIGHT,
                               LOCKED, STOP_CONFIRM_S, Demo, HoverGuide, KeyboardCut, axis_hold, collect_start,
-                              parse_args, read_controls, read_key, run_axis_bench, run_motor_bench, start_frame)
+                              parse_args, read_controls, read_key, run_axis_bench, run_motor_bench, start_frame,
+                              wait_for_axis_startup)
 from webcam_bench.extpos_bridge import ExtposBridge
 
 
@@ -254,6 +255,42 @@ class PropsOffBenchTests(unittest.TestCase):
                 self.assertEqual(report['axis_results'][0]['passed'], not reversed_axis)
                 self.cf.high_level_commander.takeoff.assert_not_called()
 
+    def test_axis_check_stops_when_the_camera_moves_and_the_onboard_estimate_is_fixed(self):
+        start = np.zeros((2, 3))
+        forward = np.array([[.08, 0., 0.], [0., 0., 0.]])
+        with patch('aruco_hover_demo.axis_hold', side_effect=[start, forward, start]) as hold:
+            report = {}
+            with self.assertRaisesRegex(RuntimeError, 'own position reading barely changed'):
+                run_axis_bench(self.demo, Mock(), self.radio, self.values, None, report)
+        self.assertEqual(hold.call_count, 3)
+        self.assertTrue(np.allclose(report['axis_results'][0]['estimator_delta_m'], 0))
+
+    def test_axis_startup_requires_a_fresh_nonzero_stabilizer_rate(self):
+        for rate_after_delay in (0., 1000.):
+            with self.subTest(rate_after_delay=rate_after_delay):
+                self.now = 1.
+                self.values.update(reports_stabilizer_rate=True, axes_startup=(0., {'stabilizer.rtStab': 1000.}))
+                report = {'axes_startup': {}}
+
+                def advance(seconds):
+                    self.now += seconds
+                    rate = rate_after_delay if self.now >= 2. else 0.
+                    self.values['axes_startup'] = (self.now, {'stabilizer.rtStab': rate})
+
+                with (patch('aruco_hover_demo.time.monotonic', side_effect=lambda: self.now),
+                      patch('aruco_hover_demo.time.sleep', side_effect=advance),
+                      patch('aruco_hover_demo.read_key', return_value=False)):
+                    if rate_after_delay:
+                        wait_for_axis_startup(self.demo, self.radio, self.values, None, Mock(), report)
+                        self.assertGreaterEqual(self.now, 2.)
+                        self.assertEqual(report['axes_startup']['stabilizer_rate_hz'], 1000.)
+                    else:
+                        with self.assertRaisesRegex(TimeoutError, 'has not started measuring its position'):
+                            wait_for_axis_startup(self.demo, self.radio, self.values, None, Mock(), report)
+                        self.assertEqual(report['axes_startup']['last_reading']['stabilizer.rtStab'], 0.)
+        self.cf.extpos.send_extpos.assert_not_called()
+        self.cf.high_level_commander.takeoff.assert_not_called()
+
     def test_axis_hold_requires_onboard_reception(self):
         def sleep(seconds):
             self.now += seconds
@@ -267,7 +304,7 @@ class PropsOffBenchTests(unittest.TestCase):
         with (patch('aruco_hover_demo.time.monotonic', side_effect=lambda: self.now),
               patch('aruco_hover_demo.time.sleep', side_effect=sleep),
               patch('aruco_hover_demo.read_key', return_value=True)):
-            with self.assertRaisesRegex(RuntimeError, 'insufficient fresh camera and onboard positions'):
+            with self.assertRaisesRegex(RuntimeError, 'Too few matching camera and drone readings'):
                 axis_hold(self.demo, cam, self.radio, self.values, None, 'HOLD', 2.)
             self.cf.extpos.send_extpos.side_effect = lambda *unused: self.values.update(input_s=self.now)
             positions = axis_hold(self.demo, cam, self.radio, self.values, None, 'HOLD: Keep still.', 2.,

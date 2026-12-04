@@ -371,13 +371,21 @@ class Demo:
 
 
 @contextmanager
-def telemetry(cf, *, bench_samples=None):
+def telemetry(cf, *, bench_samples=None, axes_diagnostics=False):
     from cflib.crazyflie.log import LogConfig
 
     state_names = ('stateEstimate.x', 'stateEstimate.y', 'stateEstimate.z', 'stateEstimate.vz',
                    'stabilizer.yaw', 'supervisor.info', 'locSrvZ.tick')
     variance_names = ('kalman.varPX', 'kalman.varPY', 'kalman.varPZ')
     values = dict(state=(None, {}), variance=(None, ()), motors=(None, ()), input_s=None, tick=None)
+    if axes_diagnostics:
+        available = cf.log.toc.get_element_by_complete_name
+        diagnostic_names = tuple(name for name in ('stabilizer.rtStab', 'kalman.rtUpdate',
+                                                    'kalman.stateX', 'kalman.stateY', 'kalman.stateZ') if available(name))
+    else:
+        diagnostic_names = ()
+    values['axes_startup'] = (None, {})
+    values['reports_stabilizer_rate'] = 'stabilizer.rtStab' in diagnostic_names
 
     def on_state(stamp, data, config):
         now = time.monotonic()
@@ -397,12 +405,20 @@ def telemetry(cf, *, bench_samples=None):
         values['motors'] = now, tuple(data[name] for name in MOTOR_FIELDS)
         bench_samples.append(dict(host_s=now, onboard_ms=stamp, **data))
 
+    def on_diagnostics(stamp, data, config):
+        now = time.monotonic()
+        values['axes_startup'] = now, data
+        if bench_samples is not None:
+            bench_samples.append(dict(host_s=now, onboard_ms=stamp, **data))
+
     configs = []
     try:
         blocks = [('ArUco demo state', 50, state_names, on_state),
                   ('ArUco demo variance', 100, variance_names, on_variance)]
         if bench_samples is not None:
             blocks.append(('ArUco bench PWM', 50, MOTOR_FIELDS, on_motors))
+        if diagnostic_names:
+            blocks.append(('ArUco estimator diagnostics', 100, diagnostic_names, on_diagnostics))
         for name, period, data, callback in blocks:
             config = LogConfig(name, period)
             for field in data:
@@ -423,9 +439,30 @@ def check_link(radio, values):
         raise RuntimeError('radio link or onboard logging failed')
 
 
+def wait_for_axis_startup(demo, radio, values, fd, guide, report):
+    if not values['reports_stabilizer_rate']:
+        return
+    if guide is not None:
+        guide.cue('LET THE DRONE SETTLE', 'Leave the drone still while it starts measuring its position.',
+                  feed='Radio connected  •  Waiting for the drone’s sensors')
+    deadline = time.monotonic() + 8
+    while time.monotonic() < deadline:
+        read_controls(fd, guide)
+        check_link(radio, values)
+        received, diagnostic = values['axes_startup']
+        rate = diagnostic.get('stabilizer.rtStab', 0.)
+        if demo.fresh(received, .4) and math.isfinite(rate) and rate > 0:
+            report['axes_startup']['stabilizer_rate_hz'] = rate
+            return
+        time.sleep(.05)
+    report['axes_startup']['last_reading'] = values['axes_startup'][1]
+    raise TimeoutError('The radio connected, but the drone has not started measuring its position. '
+                       'With the propellers off, restart it on a level surface and leave it still as it powers up.')
+
+
 def settled_positions(samples):
     if len(samples) < 8 or samples[-1][0] - samples[0][0] < 1.2:
-        raise RuntimeError('insufficient fresh camera and onboard positions during the hold')
+        raise RuntimeError('Too few matching camera and drone readings. Move only 8–10 cm and keep the tag in view.')
     positions = np.array([sample[1] for sample in samples])
     center = np.median(positions, axis=0)
     if np.max(np.linalg.norm(positions - center, axis=2)) > .03:
@@ -482,6 +519,9 @@ def run_axis_bench(demo, camera, radio, values, fd, report, guide=None):
                                            camera_return_error_m=return_delta[0].tolist(),
                                            estimator_return_error_m=return_delta[1].tolist()))
         print(f'{direction}: {"PASS" if passed else "FAIL"}', flush=True)
+        if np.linalg.norm(delta[0]) >= .04 and np.linalg.norm(delta[1]) < .01:
+            raise RuntimeError('The camera saw the drone move, but the drone’s own position reading barely changed. '
+                               'Keep the propellers off and share the session report.')
     return all(axis['passed'] for axis in report['axis_results'])
 
 
@@ -630,6 +670,16 @@ def run_demo(args, output, report, guide=None):
                     if not radio.is_link_open() or time.monotonic() >= deadline:
                         raise TimeoutError('radio or parameter download timed out')
                     time.sleep(.05)
+                if args.bench == 'axes':
+                    self_test = 'system.selftestPassed'
+                    report['axes_startup'] = {}
+                    if cf.param.toc.get_element_by_complete_name(self_test):
+                        passed = bool(int(cf.param.get_value(self_test)))
+                        report['axes_startup']['self_test_passed'] = passed
+                        if not passed:
+                            raise RuntimeError('The drone reported a failed startup check. '
+                                               'With the propellers off, restart it on a level surface. '
+                                               'If it repeats, check the Crazyflie console for the failed check.')
                 status = cf.supervisor.read_bitfield()
                 if status & (FAULT_FLAGS | IN_FLIGHT | HIGH_LEVEL_ACTIVE):
                     raise RuntimeError('start with an idle Crazyflie without supervisor faults')
@@ -646,9 +696,11 @@ def run_demo(args, output, report, guide=None):
                 reset_estimator(cf, True, report['parameter_writes'])
                 demo = Demo(cf, ExtposBridge(config), args.rise_cm / 100, args.loss_seconds)
                 try:
-                    with telemetry(cf, bench_samples=bench_samples) as values:
+                    with telemetry(cf, bench_samples=bench_samples, axes_diagnostics=args.bench == 'axes') as values:
                         try:
                             if args.bench == 'axes':
+                                wait_for_axis_startup(demo, radio, values, fd, guide, report)
+                                camera.reset_tail()
                                 report['bench_passed'] = run_axis_bench(demo, camera, radio, values, fd, report, guide)
                             elif args.bench:
                                 report['bench_passed'] = run_motor_bench(demo, camera, radio, values, fd,
