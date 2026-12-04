@@ -32,6 +32,7 @@ POSE_TOLERANCE_M = .04
 DEFAULT_RADIO_URI = 'radio://0/90/2M/E7E7E7E704'
 START_TRACKING_S = 1.
 BENCH_START_TRACKING_S = 5.
+VERTICAL_SWEEP_S = 30.
 START_RADIUS_M = .02
 START_TILT_DEG = 12
 XY_LIMIT_M = .20
@@ -46,7 +47,7 @@ LOCKED = (1 << 6)
 HIGH_LEVEL_ACTIVE = (1 << 8)
 FAULT_FLAGS = (1 << 5) | LOCKED | (1 << 7) | (1 << 11)
 MOTOR_FIELDS = tuple(f'motor.m{index}' for index in range(1, 5))
-BENCH_TITLES = {'axes': 'Position direction check', 'manual': 'Manual stop check',
+BENCH_TITLES = {'axes': 'Vertical position check', 'manual': 'Manual stop check',
                 'tracking': 'Tracking-loss check', 'watchdog': 'Onboard watchdog check'}
 
 
@@ -85,9 +86,8 @@ class HoverGuide(StageGuide):
         stopped = report['status'] == 'operator_stopped'
         action = 'CHECK PASSED' if passed else 'CHECK STOPPED' if stopped else 'CHECK FAILED'
         instruction = 'The session report is ready.'
-        if report.get('axis_results'):
-            axes = [f"{axis['direction']} {'passed' if axis['passed'] else 'failed'}" for axis in report['axis_results']]
-            instruction = ' · '.join(axes)
+        if passed and 'vertical_sweep' in report:
+            instruction = 'The drone’s height estimate followed the camera through the sweep.'
         elif report.get('zero_motor_pwm_observed'):
             instruction = 'The Crazyflie reported zero motor output and a locked supervisor.'
         if report.get('error'):
@@ -127,15 +127,7 @@ def tracking_status(demo, values):
     return f'Camera {camera}  •  Crazyflie {radio}'
 
 
-def start_frame(rows, rise_m):
-    """Use the upward lens axis and the initial body heading as the local frame."""
-    xyz = np.array([row['pose_quality']['translation_m'] for row in rows])
-    origin = np.median(xyz, axis=0)
-    radius = np.max(np.linalg.norm(xyz - origin, axis=1))
-    if radius > START_RADIUS_M:
-        raise StartReferenceError(f'Estimated position shifted {radius * 100:.1f} cm from its center.',
-                                  'KEEP THE DRONE STILL',
-                                  'The camera thinks the drone moved. Rest it on a support and keep the phone still.')
+def tag_heading(rows):
     headings = []
     for row in rows:
         candidates = row['pose']['candidates']
@@ -161,12 +153,32 @@ def start_frame(rows, rise_m):
     forward /= length
     if np.min(np.asarray(headings) @ forward) < math.cos(math.radians(8)):
         raise StartReferenceError('The initial tag heading is inconsistent.', 'DRONE DIRECTION UNCLEAR', unclear_direction)
-    x, y = forward
+    return forward
+
+
+def start_frame(rows, rise_m, *, position_only=False):
+    """Use the upward lens axis and the initial body heading as the local frame."""
+    xyz = np.array([row['pose_quality']['translation_m'] for row in rows])
+    origin = np.median(xyz, axis=0)
+    radius = np.max(np.linalg.norm(xyz - origin, axis=1))
+    if radius > START_RADIUS_M:
+        raise StartReferenceError(f'Estimated position shifted {radius * 100:.1f} cm from its center.',
+                                  'KEEP THE DRONE STILL',
+                                  'The camera thinks the drone moved. Rest it on a support and keep the phone still.')
+    if position_only:
+        # The setup prompt specifies nose toward image-up. Use the same
+        # translation bounds as the hand-carried estimator diagnostic.
+        x, y = 0., -1.
+        limits = [.75, .75, .75]
+        notes = 'Manual setup: level phone aimed up, level drone with its nose toward the top of the preview.'
+    else:
+        x, y = tag_heading(rows)
+        limits = [XY_LIMIT_M, XY_LIMIT_M, rise_m + .10]
+        notes = 'User-confirmed level phone facing straight up and level centered tag with printed top forward.'
     return dict(origin_marker_camera_m=origin.tolist(),
                 camera_to_world_rotation=[[float(x), float(y), 0], [-float(y), float(x), 0], [0, 0, 1]],
-                max_abs_world_position_m=[XY_LIMIT_M, XY_LIMIT_M, rise_m + .10],
-                alignment_confirmed=True,
-                alignment_notes='User-confirmed level phone facing straight up and level centered tag with printed top forward.')
+                max_abs_world_position_m=limits, alignment_confirmed=True, alignment_notes=notes,
+                start_z_span_m=float(np.ptp(xyz[:, 2])))
 
 
 def read_key(fd):
@@ -180,7 +192,7 @@ def read_key(fd):
     return b't' in data.lower()
 
 
-def collect_start(camera, fd, rise_m, guide=None, reference=None, *, bench=False):
+def collect_start(camera, fd, rise_m, guide=None, reference=None, *, bench=False, position_only=False):
     steady_s = BENCH_START_TRACKING_S if bench else START_TRACKING_S
     deadline = None if bench else time.monotonic() + 15
     rows = deque()
@@ -199,7 +211,7 @@ def collect_start(camera, fd, rise_m, guide=None, reference=None, *, bench=False
             detected = row.get('marker', {}).get('detected') is True
             detected_frames += detected
             last_received = row['host_payload_received_s']
-            if fresh_position(row, now) is None or not row.get('pose', {}).get('candidates'):
+            if fresh_position(row, now) is None or (not position_only and not row.get('pose', {}).get('candidates')):
                 rows.clear()
                 if bench:
                     last_rejection = None
@@ -217,7 +229,7 @@ def collect_start(camera, fd, rise_m, guide=None, reference=None, *, bench=False
         ready = len(rows) >= 8 and span >= steady_s
         if row is not None and rows and (bench or ready):
             try:
-                config = start_frame(rows, rise_m)
+                config = start_frame(rows, rise_m, position_only=position_only)
             except StartReferenceError as error:
                 last_rejection = error
                 if bench:
@@ -238,6 +250,8 @@ def collect_start(camera, fd, rise_m, guide=None, reference=None, *, bench=False
                 action, instruction = last_rejection.title, last_rejection.hint
             elif rows and now - rows[-1]['host_payload_received_s'] <= .2:
                 action, instruction = 'HOLD STILL', 'Keep the tag level and in the same spot until tracking is confirmed.'
+                if position_only:
+                    instruction = 'Keep the drone level and still, with its nose toward the top of the camera image.'
             elif detected:
                 action = 'CHECK THE TAG'
                 instruction = 'The camera can see the tag but cannot tell where it is. Show all four corners and move away from glare.'
@@ -482,69 +496,48 @@ def wait_for_axis_startup(demo, radio, values, fd, guide, report):
                        'With the propellers off, restart it on a level surface and leave it still as it powers up.')
 
 
-def settled_positions(samples):
-    if len(samples) < 8 or samples[-1][0] - samples[0][0] < 1.2:
-        raise RuntimeError('Too few matching camera and drone readings. Move only 8–10 cm and keep the tag in view.')
-    positions = np.array([sample[1] for sample in samples])
-    center = np.median(positions, axis=0)
-    if np.max(np.linalg.norm(positions - center, axis=2)) > .03:
-        raise RuntimeError('camera or onboard position moved during the hold')
-    return center
-
-
-def axis_hold(demo, camera, radio, values, fd, cue, seconds, *, guide=None, step=''):
-    print(cue, flush=True)
-    end = time.monotonic() + seconds
+def run_vertical_sweep(demo, camera, radio, values, fd, report, sample_log, guide=None):
+    instruction = 'Lift and lower the level drone smoothly. Choose your own range and keep the tag in view.'
+    print(f'SWEEP UP AND DOWN | {instruction}', flush=True)
+    began = time.monotonic()
     samples = []
-    last_pose = None
-    while time.monotonic() < end:
+    last_camera_s = last_state_s = -math.inf
+    while time.monotonic() - began < VERTICAL_SWEEP_S:
         read_controls(fd, guide)
         check_link(radio, values)
         state_s, state = values['state']
         if state.get('supervisor.info', 0) & (IN_FLIGHT | HIGH_LEVEL_ACTIVE):
             raise RuntimeError('supervisor reported motion during the hand-movement test')
         demo.tick(camera.next(), (state_s, state), values['variance'], values['input_s'])
+        current = (demo.fresh(state_s, .2) and demo.fresh(values['input_s'], .25)
+                   and demo.fresh(demo.last_pose_s, .2))
+        if current and state_s > last_state_s and demo.last_pose_s > last_camera_s:
+            camera_z, estimator_z = demo.pose[2], state['stateEstimate.z']
+            sample_log.write(json.dumps(dict(camera_host_s=demo.last_pose_s, state_host_s=state_s,
+                                            camera_z_m=camera_z, estimator_z_m=estimator_z)) + '\n')
+            samples.append((camera_z, estimator_z))
+            last_camera_s, last_state_s = demo.last_pose_s, state_s
         if guide is not None:
-            action, instruction = cue.split(': ', 1)
-            remaining = end - time.monotonic()
-            if remaining <= 2:
-                action, instruction = 'HOLD STILL', 'Sampling this position. Wait for the next cue.'
-            guide.cue(action, instruction, stage=f'Position check • {step}',
-                      number=max(1, math.ceil(remaining)), feed=tracking_status(demo, values))
-        if (time.monotonic() >= end - 2 and demo.fresh(state_s, .2)
-                and demo.fresh(values['input_s'], .25) and demo.fresh(demo.last_pose_s, .2)
-                and demo.last_pose_s != last_pose and (not samples or state_s > samples[-1][0])):
-            estimate = [state[f'stateEstimate.{axis}'] for axis in 'xyz']
-            samples.append((state_s, (demo.pose, estimate)))
-            last_pose = demo.last_pose_s
+            feed = (f'Height change: camera {demo.pose[2] * 100:+.0f} cm  •  '
+                    f'drone {state["stateEstimate.z"] * 100:+.0f} cm' if current else tracking_status(demo, values))
+            guide.cue('SWEEP UP AND DOWN', instruction, feed=feed)
         time.sleep(.02)
-    return settled_positions(samples)
 
-
-def run_axis_bench(demo, camera, radio, values, fd, report, guide=None):
-    def hold(cue, step):
-        return axis_hold(demo, camera, radio, values, fd, cue, seconds=6, guide=guide, step=f'{step} of 7')
-
-    start = hold('START: Keep the drone level and still at the launch point.', 1)
-    report['axis_results'] = []
-    for axis, direction in enumerate(('FORWARD', 'LEFT', 'UP')):
-        endpoint = hold(f'MOVE {direction}: Move 8–10 cm, then hold. Keep the drone level and facing the same way.',
-                        2 + 2 * axis)
-        returned = hold('RETURN TO START: Put the drone back at its starting position, then hold.', 3 + 2 * axis)
-        delta = endpoint - start
-        return_delta = returned - start
-        off_axis = np.delete(delta, axis, axis=1)
-        passed = bool(np.all(delta[:, axis] >= .04) and np.all(np.abs(off_axis) <= .04)
-                      and np.all(np.linalg.norm(return_delta, axis=1) <= .04))
-        report['axis_results'].append(dict(direction=direction, passed=passed,
-                                           camera_delta_m=delta[0].tolist(), estimator_delta_m=delta[1].tolist(),
-                                           camera_return_error_m=return_delta[0].tolist(),
-                                           estimator_return_error_m=return_delta[1].tolist()))
-        print(f'{direction}: {"PASS" if passed else "FAIL"}', flush=True)
-        if np.linalg.norm(delta[0]) >= .04 and np.linalg.norm(delta[1]) < .01:
-            raise RuntimeError('The camera saw the drone move, but the drone’s own position reading barely changed. '
-                               'Keep the propellers off and share the session report.')
-    return all(axis['passed'] for axis in report['axis_results'])
+    sweep = report['vertical_sweep'] = dict(paired_samples=len(samples))
+    if len(samples) < 8:
+        raise RuntimeError('Too few matching height readings. Keep the tag in view through the sweep.')
+    camera_z, estimator_z = np.asarray(samples).T
+    spans = np.diff(np.percentile(samples, [5, 95], axis=0), axis=0)[0]
+    sweep.update(camera_span_m=float(spans[0]), estimator_span_m=float(spans[1]))
+    if spans[0] <= report['frame']['start_z_span_m']:
+        raise RuntimeError('The camera could not distinguish the sweep from its normal variation at START.')
+    if spans[1] == 0.:
+        raise RuntimeError('The camera saw the drone move, but the drone’s own height reading stayed steady.')
+    correlation = float(np.corrcoef(camera_z, estimator_z)[0, 1])
+    sweep['height_correlation'] = correlation
+    if not correlation > .5:
+        raise RuntimeError('The camera and drone height readings did not move together consistently.')
+    return True
 
 
 def observe_bench_stop(demo, camera, radio, values, fd, report, trigger_s, *, uncover=False, guide=None):
@@ -679,7 +672,8 @@ def run_demo(args, output, report, guide=None):
                 guide.cue('STARTING CAMERA', 'Leave the phone facing up with DroidCam open. Keep the tag visible.')
             camera.start()
             config = collect_start(camera, fd, args.rise_cm / 100, guide,
-                                   report.setdefault('start_reference', {}), bench=bool(args.bench))
+                                   report.setdefault('start_reference', {}), bench=bool(args.bench),
+                                   position_only=args.bench == 'axes')
             report['frame'] = config
             if guide is not None:
                 guide.cue('CONNECTING RADIO', 'Keep the drone still at START while Crazyradio connects.',
@@ -724,7 +718,9 @@ def run_demo(args, output, report, guide=None):
                             if args.bench == 'axes':
                                 wait_for_axis_startup(demo, radio, values, fd, guide, report)
                                 camera.reset_tail()
-                                report['bench_passed'] = run_axis_bench(demo, camera, radio, values, fd, report, guide)
+                                with (output / 'vertical_sweep.jsonl').open('x') as sweep_log:
+                                    report['bench_passed'] = run_vertical_sweep(demo, camera, radio, values, fd,
+                                                                                report, sweep_log, guide)
                             elif args.bench:
                                 report['bench_passed'] = run_motor_bench(demo, camera, radio, values, fd,
                                                                        args.bench, report, guide)
@@ -825,6 +821,8 @@ def main():
             if args.bench:
                 report.update(bench=args.bench, bench_passed=False)
                 print('Remove all four propellers with power disconnected. Keep them off throughout the test.')
+                if args.bench == 'axes':
+                    print('At START, point the drone’s nose toward the top of the camera image.')
                 confirmation = 'props removed'
                 if guide is not None:
                     guide.cue('SET UP THE BENCH',

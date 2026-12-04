@@ -1,5 +1,7 @@
 """Run the complete demo state machine with synthetic camera and radio inputs."""
 
+import io
+import json
 import math
 import os
 from pathlib import Path
@@ -12,8 +14,8 @@ import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'tools'))
 from aruco_hover_demo import (ASCENT_S, CAN_FLY, DESCENT_S, HIGH_LEVEL_ACTIVE, HOLD_S, IN_FLIGHT,
-                              LOCKED, STOP_CONFIRM_S, Demo, HoverGuide, KeyboardCut, axis_hold, collect_start,
-                              parse_args, read_controls, read_key, run_axis_bench, run_motor_bench, start_frame,
+                              LOCKED, STOP_CONFIRM_S, Demo, HoverGuide, KeyboardCut, collect_start,
+                              parse_args, read_controls, read_key, run_motor_bench, run_vertical_sweep, start_frame,
                               wait_for_axis_startup)
 from webcam_bench.extpos_bridge import ExtposBridge
 
@@ -268,29 +270,21 @@ class PropsOffBenchTests(unittest.TestCase):
         self.assertIn('FIND THE TAG', resets)
         np.testing.assert_allclose(config['origin_marker_camera_m'], [0, 0, .4])
 
-    def test_axis_bench_rejects_reversed_onboard_direction_without_motion_commands(self):
-        for reversed_axis in (False, True):
-            with self.subTest(reversed_axis=reversed_axis):
-                start = np.zeros((2, 3))
-                forward = np.array([[.08, .0, .0], [-.08 if reversed_axis else .08, .0, .0]])
-                left = np.array([[.0, .08, .0], [.0, .08, .0]])
-                up = np.array([[.0, .0, .08], [.0, .0, .08]])
-                with patch('aruco_hover_demo.axis_hold', side_effect=[start, forward, start, left, start, up, start]):
-                    report = {}
-                    result = run_axis_bench(self.demo, Mock(), self.radio, self.values, None, report)
-                self.assertEqual(result, not reversed_axis)
-                self.assertEqual(report['axis_results'][0]['passed'], not reversed_axis)
-                self.cf.high_level_commander.takeoff.assert_not_called()
+    def test_position_only_start_uses_fixed_axes_despite_unreliable_tag_angles(self):
+        def read_frame():
+            index = round(self.now * 10) + 1
+            self.now = index / 10
+            row = frame(index, self.now)
+            row['marker'] = {'detected': True}
+            row['pose']['candidates'] = [] if index % 2 else [
+                dict(rotation_vector_rad=[2.6, 0., 0.], reprojection_rms_px=.1)]
+            return row
 
-    def test_axis_check_stops_when_the_camera_moves_and_the_onboard_estimate_is_fixed(self):
-        start = np.zeros((2, 3))
-        forward = np.array([[.08, 0., 0.], [0., 0., 0.]])
-        with patch('aruco_hover_demo.axis_hold', side_effect=[start, forward, start]) as hold:
-            report = {}
-            with self.assertRaisesRegex(RuntimeError, 'own position reading barely changed'):
-                run_axis_bench(self.demo, Mock(), self.radio, self.values, None, report)
-        self.assertEqual(hold.call_count, 3)
-        self.assertTrue(np.allclose(report['axis_results'][0]['estimator_delta_m'], 0))
+        with (patch('aruco_hover_demo.time.monotonic', side_effect=lambda: self.now),
+              patch('aruco_hover_demo.read_key', return_value=False)):
+            config = collect_start(Mock(next=read_frame), None, .08, Mock(), bench=True, position_only=True)
+        self.assertGreaterEqual(self.now, 5.1)
+        self.assertEqual(config['camera_to_world_rotation'], [[0, -1, 0], [1, 0, 0], [0, 0, 1]])
 
     def test_axis_startup_requires_a_fresh_nonzero_stabilizer_rate(self):
         for rate_after_delay in (0., 1000.):
@@ -318,29 +312,50 @@ class PropsOffBenchTests(unittest.TestCase):
         self.cf.extpos.send_extpos.assert_not_called()
         self.cf.high_level_commander.takeoff.assert_not_called()
 
-    def test_axis_hold_requires_onboard_reception(self):
-        def sleep(seconds):
-            self.now += seconds
-            state = {f'stateEstimate.{axis}': 0. for axis in ('x', 'y', 'z', 'vz')}
-            state.update({'supervisor.info': 0, 'stabilizer.yaw': 0.})
-            self.values['state'] = (self.now, state)
+    def test_continuous_sweep_compares_height_and_requires_onboard_reception(self):
+        for estimator_scale, error in ((1., None), (-1., 'did not move together'),
+                                       (0., 'height reading stayed steady'), (None, 'Too few matching')):
+            with self.subTest(estimator_scale=estimator_scale):
+                self.now = 0.
+                self.values['input_s'] = None
+                config = start_frame([frame(i, i * .15) for i in range(8)], .08, position_only=True)
+                self.demo = Demo(self.cf, ExtposBridge(config), .08, .5, clock=lambda: self.now)
+                report, log = {'frame': config}, io.StringIO()
 
-        cam = Mock(next=lambda: frame(round(self.now * 100), self.now))
-        sleep(0.)
-        guide = Mock()
-        with (patch('aruco_hover_demo.time.monotonic', side_effect=lambda: self.now),
-              patch('aruco_hover_demo.time.sleep', side_effect=sleep),
-              patch('aruco_hover_demo.read_key', return_value=True)):
-            with self.assertRaisesRegex(RuntimeError, 'Too few matching camera and drone readings'):
-                axis_hold(self.demo, cam, self.radio, self.values, None, 'HOLD', 2.)
-            self.cf.extpos.send_extpos.side_effect = lambda *unused: self.values.update(input_s=self.now)
-            positions = axis_hold(self.demo, cam, self.radio, self.values, None, 'HOLD: Keep still.', 2.,
-                                  guide=guide, step='3 of 7')
-        np.testing.assert_allclose(positions, np.zeros((2, 3)))
-        self.cf.high_level_commander.takeoff.assert_not_called()
-        self.assertEqual(guide.cue.call_args.args[0], 'HOLD STILL')
-        self.assertEqual(guide.cue.call_args.kwargs['stage'], 'Position check • 3 of 7')
-        self.assertIn('receiving positions', guide.cue.call_args.kwargs['feed'])
+                def altitude():
+                    return .15 * (1. - math.cos(self.now * 2 * math.pi))
+
+                def advance(seconds):
+                    self.now += seconds
+                    state = {f'stateEstimate.{axis}': 0. for axis in ('x', 'y', 'z', 'vz')}
+                    state['stateEstimate.z'] = (estimator_scale or 0.) * altitude()
+                    state.update({'supervisor.info': 0, 'stabilizer.yaw': 0.})
+                    self.values['state'] = (self.now, state)
+
+                def receive(*unused):
+                    if estimator_scale is not None:
+                        self.values['input_s'] = self.now
+
+                self.cf.extpos.send_extpos.side_effect = receive
+                cam = Mock(next=lambda: frame(round(self.now * 100), self.now, altitude=altitude()))
+                guide = Mock()
+                advance(0.)
+                with (patch('aruco_hover_demo.VERTICAL_SWEEP_S', 2.),
+                      patch('aruco_hover_demo.time.monotonic', side_effect=lambda: self.now),
+                      patch('aruco_hover_demo.time.sleep', side_effect=advance),
+                      patch('aruco_hover_demo.read_key', return_value=True)):
+                    if error:
+                        with self.assertRaisesRegex(RuntimeError, error):
+                            run_vertical_sweep(self.demo, cam, self.radio, self.values, None, report, log, guide)
+                    else:
+                        self.assertTrue(run_vertical_sweep(self.demo, cam, self.radio, self.values, None,
+                                                           report, log, guide))
+                        rows = [json.loads(line) for line in log.getvalue().splitlines()]
+                        self.assertGreater(max(row['camera_z_m'] for row in rows), .18)
+                        self.assertEqual(len(rows), report['vertical_sweep']['paired_samples'])
+                        self.assertGreater(report['vertical_sweep']['height_correlation'], .99)
+                        self.assertEqual(guide.cue.call_args.args[0], 'SWEEP UP AND DOWN')
+                    self.cf.high_level_commander.takeoff.assert_not_called()
 
     def exercise_motor_bench(self, test, *, watchdog_works=True):
         last_heartbeat = None
