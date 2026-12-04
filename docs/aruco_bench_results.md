@@ -10,6 +10,10 @@ The closer the dots are to the dashed diagonal, the more closely the two estimat
 
 ![Three plots compare camera and onboard readings on X, Y and Z. The grouped readings follow the dashed line for equal positions.](figures/aruco_position_agreement.png)
 
+![Two equal-scale crops from the upward-facing phone show the underside tag filling more of the image at 31 cm than at 73 cm.](figures/aruco_sweep_camera_views.png)
+
+The same tag seen from below during the sweep. The camera estimated a depth of **31 cm on the left** and **73 cm on the right**. Both crops use the same pixel scale, so you can see how much smaller the tag appears farther away. [Photo source notes](evidence/README.md#camera-photo)
+
 ## What happened when a stop was triggered?
 
 **The drone reported zero motor output and a supervisor lock in all three runs.** The laptop observed both conditions about 95 ms after a manual stop request, 66 ms after the tracking-loss cutoff request, and 1.05 s after watchdog keepalives stopped.
@@ -28,4 +32,4 @@ Both modes processed the same images within each group. The comparison measures 
 
 ![Paired bar charts show that the fast detector took less time and passed geometry checks on more images in both replay sets.](figures/aruco_detector_replay.png)
 
-For the report, the saved upward-facing camera views show what the tag looked like at different heights. The original stream frames and photo notes live with the local capture. [Figure inputs and regeneration](evidence/README.md#regenerate-the-figures)
+[Figure inputs and regeneration](evidence/README.md#regenerate-the-figures)

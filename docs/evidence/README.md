@@ -24,6 +24,10 @@ The files below contain aggregate results from local experiments. Raw camera ima
 | Onboard yaw intent | [GAP8 build and native parity](onboard_yaw_bench_20261202.json) |
 | Onboard height estimate | [Two-support bench](hover_height_20261202.json) · [Guided drift and return bench](hover_height_guided_20261202.json) |
 
+## Camera photo
+
+The [sweep photo](../figures/aruco_sweep_camera_views.png) uses two equal-size crops from the upward-facing iPhone stream, with no resizing. The source was the December 4 hand-carried position sweep. The left crop starts at pixel (809, 437) in frame 1406 at 69.2 s after stream start. The right starts at (875, 490) in frame 1791 at 82.5 s. Each crop is 525 × 490 pixels. Original JPEGs stay local. [Source hashes](aruco_bench_20261204.json)
+
 ## Regenerate the figures
 
 From the repository root:
@@ -32,4 +36,4 @@ From the repository root:
 python3 tools/render_readme_figures.py
 ```
 
-The script uses Matplotlib, NumPy, and the figure inputs listed above to generate PNG and SVG outputs under `docs/figures/`. [Provenance](provenance.json) records the source paths and hashes for the original aggregate inputs. The new ArUco extracts identify their sources in the JSON files. Verifying those hashes requires the original local records.
+The script uses Matplotlib, NumPy, and the numerical inputs listed above to generate PNG and SVG charts under `docs/figures/`. [Provenance](provenance.json) records the source paths and hashes for the original aggregate inputs. The new ArUco extracts identify their sources in the JSON files. Verifying those hashes requires the original local records.
