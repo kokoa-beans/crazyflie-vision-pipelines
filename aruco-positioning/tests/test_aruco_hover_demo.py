@@ -195,7 +195,7 @@ class PropsOffBenchTests(unittest.TestCase):
                 with self.assertRaisesRegex(TimeoutError, 'longest usable stretch 0.50 s'):
                     collect_start(Mock(next=read_frame), None, .08, guide, reference)
                 actions = {call.args[0] for call in cue.call_args_list}
-            self.assertEqual(actions, {'FIND THE TAG', 'TAG SEEN, NO POSE', 'HOLD STILL'})
+            self.assertEqual(actions, {'FIND THE TAG', 'CHECK THE TAG', 'HOLD STILL'})
             self.assertTrue(reference['timed_out'])
             self.assertEqual(reference['detected_frames'], 7)
             guide.finish_bench({'status': 'failed', 'start_reference': reference})
@@ -215,9 +215,30 @@ class PropsOffBenchTests(unittest.TestCase):
             guide = HoverGuide(output, 'axes')
             with patch.object(guide, 'cue', wraps=guide.cue) as cue:
                 config = collect_start(Mock(next=read_frame), None, .08, guide)
-            self.assertTrue(any('Estimated position shifted' in call.args[1] for call in cue.call_args_list))
+            self.assertTrue(any(call.args[0] == 'KEEP THE DRONE STILL' for call in cue.call_args_list))
         self.assertGreaterEqual(self.now, 2.3)
         np.testing.assert_allclose(config['origin_marker_camera_m'], [0, 0, .55])
+
+    def test_tilt_timeout_shows_a_plain_language_fix(self):
+        def read_frame():
+            index = round(self.now * 10) + 1
+            self.now = index / 10
+            row = frame(index, self.now)
+            row['marker'] = {'detected': True}
+            row['pose']['candidates'][0]['rotation_vector_rad'] = [2.6, 0., 0.]
+            return row
+
+        reference = {}
+        with (TemporaryDirectory() as output,
+              patch('aruco_hover_demo.time.monotonic', side_effect=lambda: self.now),
+              patch('aruco_hover_demo.read_key', return_value=False)):
+            guide = HoverGuide(output, 'axes')
+            with self.assertRaisesRegex(TimeoutError, 'level check allows 12°'):
+                collect_start(Mock(next=read_frame), None, .08, guide, reference)
+            guide.finish_bench({'status': 'failed', 'start_reference': reference})
+            self.assertEqual(guide.current['action'], 'TAG LOOKS TILTED')
+            self.assertIn('Point the phone camera straight up', guide.current['instruction'])
+            self.assertIn('12°', reference['last_reference_rejection'])
 
     def test_axis_bench_rejects_reversed_onboard_direction_without_motion_commands(self):
         for reversed_axis in (False, True):

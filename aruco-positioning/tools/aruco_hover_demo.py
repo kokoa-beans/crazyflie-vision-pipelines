@@ -31,6 +31,7 @@ POSE_TOLERANCE_M = .04
 DEFAULT_RADIO_URI = 'radio://0/90/2M/E7E7E7E704'
 START_TRACKING_S = 1.
 START_RADIUS_M = .02
+START_TILT_DEG = 12
 XY_LIMIT_M = .20
 MAX_RISE_CM = 25
 ASCENT_S = 2.5
@@ -53,6 +54,13 @@ class KeyboardCut(KeyboardInterrupt):
 
 class TrackingLost(RuntimeError):
     pass
+
+
+class StartReferenceError(ValueError):
+    def __init__(self, message, title, hint):
+        super().__init__(message)
+        self.title = title
+        self.hint = hint
 
 
 class HoverGuide(StageGuide):
@@ -89,10 +97,10 @@ class HoverGuide(StageGuide):
                            'Move away from glare and make sure all four corners are visible.')
             feed = (f"Tag seen in {reference['detected_frames']}/{reference['frames']} frames  •  "
                     f"Longest usable stretch {reference['longest_usable_s']:.2f} s of {START_TRACKING_S:.0f} s needed")
-            if reference.get('last_reference_rejection'):
-                action = 'START POSITION UNSTABLE'
-                instruction = reference['last_reference_rejection']
-                feed = 'The camera could see the tag. The radio was not opened.'
+            if reference.get('last_reference_hint'):
+                action = reference['last_reference_title']
+                instruction = reference['last_reference_hint']
+                feed = 'Stopped before connecting to the Crazyflie'
         else:
             feed = 'Summary path printed in the terminal'
         self.cue(action, instruction, color='green' if passed else 'red',
@@ -123,8 +131,9 @@ def start_frame(rows, rise_m):
     origin = np.median(xyz, axis=0)
     radius = np.max(np.linalg.norm(xyz - origin, axis=1))
     if radius > START_RADIUS_M:
-        raise ValueError(f'Estimated position shifted {radius * 100:.1f} cm from its center. '
-                         'Rest the drone on a level support and keep the phone fixed.')
+        raise StartReferenceError(f'Estimated position shifted {radius * 100:.1f} cm from its center.',
+                                  'KEEP THE DRONE STILL',
+                                  'The camera thinks the drone moved. Rest it on a support and keep the phone still.')
     headings = []
     for row in rows:
         candidates = row['pose']['candidates']
@@ -132,19 +141,24 @@ def start_frame(rows, rise_m):
             if candidate['reprojection_rms_px'] - candidates[0]['reprojection_rms_px'] >= .25:
                 break
             body = underside_body_in_camera(candidate['rotation_vector_rad'])
-            if body[2, 2] < math.cos(math.radians(12)):
-                raise ValueError('the tag plane and upward camera disagree; level the launch pad and phone')
+            if body[2, 2] < math.cos(math.radians(START_TILT_DEG)):
+                tilt = math.degrees(math.acos(np.clip(body[2, 2], -1, 1)))
+                raise StartReferenceError(f'The tag looks tilted {tilt:.1f}° relative to the camera. '
+                                          f'The level check allows {START_TILT_DEG}°.',
+                                          'TAG LOOKS TILTED',
+                                          'Point the phone camera straight up. Rest the drone level with the flat tag facing straight down.')
             heading = body[:2, 0]
             headings.append(heading / np.linalg.norm(heading))
+    unclear_direction = 'The camera is unsure which way the drone is pointing. Keep the tag flat and the nose still.'
     if not headings:
-        raise ValueError('no orientation candidates at launch')
+        raise StartReferenceError('No tag orientation candidates at launch.', 'DRONE DIRECTION UNCLEAR', unclear_direction)
     forward = np.mean(headings, axis=0)
     length = np.linalg.norm(forward)
     if length < .99:
-        raise ValueError('the initial tag heading is inconsistent')
+        raise StartReferenceError('The initial tag heading is inconsistent.', 'DRONE DIRECTION UNCLEAR', unclear_direction)
     forward /= length
     if np.min(np.asarray(headings) @ forward) < math.cos(math.radians(8)):
-        raise ValueError('the initial tag heading is inconsistent')
+        raise StartReferenceError('The initial tag heading is inconsistent.', 'DRONE DIRECTION UNCLEAR', unclear_direction)
     x, y = forward
     return dict(origin_marker_camera_m=origin.tolist(),
                 camera_to_world_rotation=[[float(x), float(y), 0], [-float(y), float(x), 0], [0, 0, 1]],
@@ -196,8 +210,8 @@ def collect_start(camera, fd, rise_m, guide=None, reference=None):
         if row is not None and len(rows) >= 8 and span >= START_TRACKING_S:
             try:
                 config = start_frame(rows, rise_m)
-            except ValueError as error:
-                last_rejection = str(error)
+            except StartReferenceError as error:
+                last_rejection = error
             else:
                 if reference is not None:
                     reference.update(frames=frames, detected_frames=detected_frames, longest_usable_s=longest)
@@ -206,10 +220,13 @@ def collect_start(camera, fd, rise_m, guide=None, reference=None):
             if last_received is None or now - last_received > .25:
                 action, instruction = 'WAITING FOR VIDEO', 'Check that DroidCam is open and USB tethering is on.'
             elif rows and now - rows[-1]['host_payload_received_s'] <= .2:
-                action = 'HOLD STILL'
-                instruction = last_rejection or 'Keep the tag level and in the same spot until tracking is confirmed.'
+                if last_rejection is None:
+                    action, instruction = 'HOLD STILL', 'Keep the tag level and in the same spot until tracking is confirmed.'
+                else:
+                    action, instruction = last_rejection.title, last_rejection.hint
             elif detected:
-                action, instruction = 'TAG SEEN, NO POSE', 'Keep all four corners visible. Check for glare and tilt.'
+                action = 'CHECK THE TAG'
+                instruction = 'The camera can see the tag but cannot tell where it is. Show all four corners and move away from glare.'
             else:
                 action, instruction = 'FIND THE TAG', 'Center the entire underside tag above the lens, facing the phone.'
             guide.cue(action, instruction, number=max(1, math.ceil(deadline - now)),
@@ -219,7 +236,8 @@ def collect_start(camera, fd, rise_m, guide=None, reference=None):
     if reference is not None:
         reference.update(frames=frames, detected_frames=detected_frames, longest_usable_s=longest, timed_out=True)
         if last_rejection is not None:
-            reference['last_reference_rejection'] = last_rejection
+            reference.update(last_reference_rejection=str(last_rejection), last_reference_title=last_rejection.title,
+                             last_reference_hint=last_rejection.hint)
     if last_rejection is not None:
         raise TimeoutError(f'No steady start position found before timeout. {last_rejection}')
     raise TimeoutError(f'camera did not track the start tag for {START_TRACKING_S:.0f} continuous second '
@@ -759,7 +777,11 @@ def main():
             report['status'] = 'operator_stopped'
         except Exception as error:
             report.update(status='failed', error=f'{type(error).__name__}: {error}')
-            print(report['error'], file=sys.stderr)
+            reference = report.get('start_reference', {})
+            if reference.get('last_reference_hint'):
+                print(f"{reference['last_reference_title']}. {reference['last_reference_hint']}", file=sys.stderr)
+            else:
+                print(report['error'], file=sys.stderr)
     write_json(output / 'summary.json', report)
     if guide is not None:
         try:
