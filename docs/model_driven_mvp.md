@@ -156,5 +156,5 @@ After deliberate installation, use a fresh monitor capture of about 240 s to che
 ## Combined pipeline status
 
 - **AI-Deck** recorded physical inference, stream cadence, and props-off yaw telemetry. The continuous camera firmware was built locally and remains uninstalled.
-- **ArUco** recorded onboard XYZ response and passed manual, tracking-loss, and watchdog checks with propellers removed. The experimental hover runner uses this position feed and its stop logic. Powered hover, absolute position accuracy, and camera-to-estimator delay remain unmeasured. [ArUco bench results](validation.md#propellers-off-aruco-cutoff-checks--2026-12-04)
+- **ArUco** recorded onboard XYZ response and observed zero motor output and a supervisor lock for all three cutoff triggers. Saved frames show propellers attached in those bench sessions. The experimental hover runner uses this position feed and its stop logic. Powered hover, absolute position accuracy, and camera-to-estimator delay remain unmeasured. [ArUco bench results](validation.md#aruco-cutoff-checks--2026-12-04)
 - **Combined bench** exercises both streams without executing follower proposals. Its gates have offline coverage. A physical combined bench run and model-driven flight remain pending. [Combined bench preparation](validation.md#combined-model-and-aruco-bench-preparation--2026-12-01)

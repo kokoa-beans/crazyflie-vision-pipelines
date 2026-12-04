@@ -1,6 +1,6 @@
 # Validation record
 
-This record includes software checks, simulator results, and user-run physical benches. [Evidence index](evidence/README.md)
+This record includes software checks, simulator results, and user-run physical benches. [Illustrated ArUco results](aruco_bench_results.md) · [Evidence index](evidence/README.md)
 
 ## Fast ArUco detector replay
 
@@ -37,19 +37,25 @@ The physical sweeps followed different motions. On a paired offline replay of th
 
 The lowest local screening pass rate was 83.8% near 44.5 cm of raw estimated depth, using an 80-sample window. Frames with no detection have unknown depth. The test measures tracking availability and host processing time. Absolute height accuracy, exposure delay, radio delivery and estimator response remain unmeasured in this run.
 
-## Propellers-off ArUco position check — 2026-12-04
+<a id="propellers-off-aruco-position-check--2026-12-04"></a>
+
+## ArUco position check — 2026-12-04
 
 The user-run `axes` bench found a steady start and submitted 884 ArUco positions. The Crazyflie’s receipt timestamp advanced, while all 729 onboard position samples were exactly zero on all three axes. The motor-output samples were all zero. The check ended during the UP step, when the camera still tracked the tag but estimated a rise outside the 18 cm reporting limit for this run. The log establishes radio receipt. The reason the onboard position stayed at zero remains unknown. The bench now records the startup test, stabilization-loop rate, and Kalman-filter readings where the firmware reports them. [Bench instructions](../aruco-positioning/docs/estimator_bench.md#propellers-off-hover-checks)
 
 A subsequent user-run continuous sweep passed with 600 paired height samples. The central 90% spanned 56.65 cm in the camera trace and 56.55 cm in the onboard trace, with a median absolute paired difference of 0.18 cm and correlation of 0.9998. All 603 motor-output samples were zero. The live run used the position-only START check. Replaying the saved camera trace offline also found a five-second window that passed the restored orientation check before the first onboard log. The height figures measure agreement between the two readings on a shared host timeline. Absolute accuracy and exposure-to-estimator latency remain unmeasured.
 
-The follow-up hand-carried sweep recorded 600 matched camera and onboard samples. Transforming the logged tag positions into the START frame, median absolute differences were 3.3 mm in X, 3.7 mm in Y, and 1.8 mm in Z. The middle 90% of camera samples spanned 13.2 cm in X and 11.8 cm in Y. The longest gap was 69 ms between screened camera positions and 101 ms between observed changes to the onboard receipt timestamp within the sweep. All 603 motor-output samples were zero. The logs show agreement and continuity in this setup during hand movement. A powered hover and absolute position accuracy remain unmeasured.
+The follow-up hand-carried sweep recorded 600 matched camera and onboard samples. Transforming the logged tag positions into the START frame, median absolute differences were 3.3 mm in X, 3.7 mm in Y, and 1.8 mm in Z. The middle 90% of camera samples spanned 13.2 cm in X and 11.8 cm in Y. The longest gap was 69 ms between screened camera positions and 101 ms between observed changes to the onboard receipt timestamp within the sweep. All 603 motor-output samples were zero. Saved frames show propellers attached during this hand-carried sweep. The logs show agreement and continuity in this setup during hand movement. A powered hover and absolute position accuracy remain unmeasured.
 
 ![Camera versus onboard position for X, Y, and Z, with eight grouped medians close to the equal-reading line in each panel](figures/aruco_position_agreement.png)
 
-Each dot shows the camera and onboard medians for 75 pairs grouped by camera position. The reported differences use all 600 individual pairs. [Figure data](evidence/aruco_props_off_20261204.json)
+Each dot shows the camera and onboard medians for 75 pairs grouped by camera position. The reported differences use all 600 individual pairs. The stream frames show the underside tag from the phone's perspective and are stored locally. [Figure data](evidence/aruco_bench_20261204.json)
 
-## Propellers-off ArUco cutoff checks — 2026-12-04
+<a id="propellers-off-aruco-cutoff-checks--2026-12-04"></a>
+
+## ArUco cutoff checks — 2026-12-04
+
+Saved phone frames show the Crazyflie was hand-held with propellers attached in all three cutoff sessions. These sessions recorded the firmware stop response. For future motor tests, disconnect power, remove all four propellers, and use a stable stand.
 
 The user-run manual check recorded positive motor output on all four channels, then zero on all four and a supervisor lock about 95 ms after the host requested a stop. In the tracking-loss check, the last usable position was about 0.51 s old at the cutoff request. The host observed zero motor output and a lock about 66 ms later. The tag was seen again while the lock and zero output persisted. These times are measured on the laptop and include telemetry sampling and return delay. The two runs retained eight original stream JPEGs each at a five-second interval. [Bench instructions](../aruco-positioning/docs/estimator_bench.md#propellers-off-hover-checks)
 
@@ -57,7 +63,7 @@ The watchdog check recorded positive PWM on all four channels before the host wi
 
 ![Three stop-test timelines show zero motor output and supervisor lock observed after 95 ms for manual stop, 66 ms for tracking loss, and 1,049 ms for the onboard watchdog](figures/aruco_stop_checks.png)
 
-Each elapsed time starts at the trigger named on that row. The tracking-loss row also shows the 510 ms between the last usable position and the cutoff request. The photo sampling interval was longer than the interruption, so the timeline uses the telemetry. [Figure data](evidence/aruco_props_off_20261204.json)
+Each elapsed time starts at the trigger named on that row. The tracking-loss row also shows the 510 ms between the last usable position and the cutoff request. The photo sampling interval was longer than the interruption, so the timeline uses the telemetry. [Figure data](evidence/aruco_bench_20261204.json)
 
 In the orientation-checked vertical sweep, four intervals between screened camera positions exceeded the hover runner's 0.5 s cutoff. The longest interval was 0.97 s. All four were bracketed by estimated camera depths of 25–31 cm near the bottom of that sweep. The camera continued processing frames through these gaps, with tag misses, fit rejections, and reacquisition. This locates the gaps in that recorded path. Tracking continuity at the planned hover setup still needs a check.
 

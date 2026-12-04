@@ -70,7 +70,7 @@ def render_position_agreement(data):
     fig, panels = plt.subplots(1, 3, figsize=(10.7, 4.7))
     fig.subplots_adjust(top=.70, bottom=.26, left=.11, right=.97, wspace=.33)
     fig.text(.045, .94, 'ArUco camera and onboard position agreement', fontsize=18, weight='bold')
-    fig.text(.045, .865, f"{data['recorded_local_date']}  •  Propellers off  •  {position['paired_samples']} matched readings")
+    fig.text(.045, .865, f"{data['recorded_local_date']}  •  Hand-carried, zero motor output  •  {position['paired_samples']} matched readings")
     fig.supxlabel('Camera position relative to START (cm)', y=.155, fontsize=11)
     fig.supylabel('Onboard position (cm)', x=.04, y=.48, fontsize=11)
     fig.text(.045, .047, f"Each dot shows two medians from {position['samples_per_bin']} pairs grouped by camera position.\n"
@@ -97,7 +97,7 @@ def render_stop_checks(data):
     fig, ax = plt.subplots(figsize=(10.7, 4.5))
     fig.subplots_adjust(top=.72, bottom=.26, left=.25, right=.97)
     fig.text(.045, .94, 'Time to observe zero motor output and supervisor lock', fontsize=17, weight='bold')
-    fig.text(.045, .865, f"{data['recorded_local_date']}  •  One propellers-off run per stop mode")
+    fig.text(.045, .865, f"{data['recorded_local_date']}  •  One hand-held run per stop mode  •  Propellers attached")
     fig.text(.045, .064, 'Times use laptop observations and include telemetry sampling and return delay.\n'
              'The dashed orange segment shows the gap before the host requested a tracking-loss cutoff.', fontsize=10)
     ax.axvline(0, color='#94a3b8', linestyle=':', lw=1.2)
@@ -190,7 +190,7 @@ def main():
     fig.text(.09,.075,'Every raw XYZ estimate was rejected: detected markers were below the unchanged 30 px screen.\nCover/recovery includes an intentional ~7 s cover. Detection fractions are not metric accuracy.',fontsize=10)
     save(fig,'medium_motion_20261116')
     render_detector_replay(load('aruco_detector_replay.json'))
-    aruco_bench = load('aruco_props_off_20261204.json')
+    aruco_bench = load('aruco_bench_20261204.json')
     render_position_agreement(aruco_bench)
     render_stop_checks(aruco_bench)
     print('Rendered 7 evidence figures as PNG and SVG.')

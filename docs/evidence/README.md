@@ -7,7 +7,7 @@ The files below contain aggregate results from local experiments. Raw camera ima
 | Dataset | Evidence | Limits |
 | --- | --- | --- |
 | [aruco_detector_replay.json](aruco_detector_replay.json) | Same 87 motion-sweep and 34 alignment JPEGs in each detector mode | Paired offline replay. The motion images were used during tuning. |
-| [aruco_props_off_20261204.json](aruco_props_off_20261204.json) | Binned camera and onboard positions from 600 matched pairs, plus three stop observations | Hand-carried sweep with propellers removed. Stop times include telemetry sampling and return delay. |
+| [aruco_bench_20261204.json](aruco_bench_20261204.json) | Binned camera and onboard positions from 600 matched pairs, plus three stop observations | The sweep recorded zero motor output. Photos show propellers attached in the sweep and stop sessions. Stop times include telemetry sampling and return delay. |
 | [aruco_distance.json](aruco_distance.json) | Physical stationary detection and accepted-XYZ counts, after 10 seconds | All processed frames are the denominator. Reference distances are unknown; acceptance is not accuracy. |
 | [corner_benchmark.json](corner_benchmark.json) | Synthetic known-corner RMS medians at eight marker sizes | Detected cases only. Development data reused; not physical XYZ validation. |
 | [aideck_validation.json](aideck_validation.json) | Three fixed-input hardware cold boots and a 25-frame live-camera retry | Instrumented timing, not an accuracy score. Proposals were logged, not sent to motors. Stage means and host interval are not additive. |

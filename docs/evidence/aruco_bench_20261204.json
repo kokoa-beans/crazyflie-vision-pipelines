@@ -123,6 +123,11 @@
       "aruco-props-off-axes-20261204-023100-524655/vertical_sweep.jsonl": "00a4bdf6ccb80a9a8ead82a9f45e22cd41b2eb83233b79b2607893ac933ea01d",
       "aruco-props-off-axes-20261204-023100-524655/camera/frames.jsonl": "d2664f1ebf777490bf167d8137bd635ac124b1579cd58c9506827a60f6c87911",
       "aruco-props-off-axes-20261204-023100-524655/bench_telemetry.jsonl": "f754794a15a3f8aa397c08ad09ab23f3c127042f2727387ad7996c20117639f6"
+    },
+    "physical_setup": "Hand-carried. Propellers attached in the saved frames. All 603 recorded motor-output samples were zero.",
+    "configuration_photo_sha256": {
+      "aruco-props-off-axes-20261204-023100-524655/camera/samples/frame-00001406.jpg": "9c2c7a414c4ba2b433ba84240eee031bec248d218966feaf460a594fcde44f41",
+      "aruco-props-off-axes-20261204-023100-524655/camera/samples/frame-00001791.jpg": "fecfff1d068f96a00580ee46b4187026e736d496b80fcf229643fa5969ceee0e"
     }
   },
   "stop_checks": {
@@ -134,6 +139,9 @@
         "report_elapsed_ms": 95,
         "source_sha256": {
           "aruco-props-off-manual-20261204-021820-572452/summary.json": "974c2f7afe24fbc98dcb015148dfa0fb09dcd4dadfe1d2e04472a2ab726516e7"
+        },
+        "configuration_photo_sha256": {
+          "aruco-props-off-manual-20261204-021820-572452/camera/samples/frame-00000737.jpg": "8076d0dc3b0455e3326cb78c94e765047f53e794adfef782c97c3140990d025c"
         }
       },
       {
@@ -143,7 +151,10 @@
         "source_sha256": {
           "aruco-props-off-tracking-20261204-022140-830804/summary.json": "6813a556d9f1c12431179154a05bb2bbd2522061bae8d8e3ac66910239fc668d"
         },
-        "last_usable_position_before_trigger_ms": 510
+        "last_usable_position_before_trigger_ms": 510,
+        "configuration_photo_sha256": {
+          "aruco-props-off-tracking-20261204-022140-830804/camera/samples/frame-00000769.jpg": "7fa631225c555dffa9c138fd89b370bf08861cfc5988013ff697a361651dada4"
+        }
       },
       {
         "label": "Onboard watchdog",
@@ -151,8 +162,12 @@
         "report_elapsed_ms": 1049,
         "source_sha256": {
           "aruco-props-off-watchdog-20261204-022651-742179/summary.json": "968aedb756f2dca156bda77260845e5c1cef8c4dae6dcdc30a40d21bd36c327c"
+        },
+        "configuration_photo_sha256": {
+          "aruco-props-off-watchdog-20261204-022651-742179/camera/samples/frame-00001795.jpg": "f52881d6a703b6200f83ba0faa08cfd6778d3aaa08f80cbb48867b8a67bf833e"
         }
       }
-    ]
+    ],
+    "physical_setup": "Saved frames show the drone held by hand with propellers attached in all three runs. The bench flag records operator confirmation only."
   }
 }

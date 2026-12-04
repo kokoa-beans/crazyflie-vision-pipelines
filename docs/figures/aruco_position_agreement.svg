@@ -519,7 +519,7 @@ L 731.224525 250.416
    <text style="fill: #172b4d; font: 700 18px 'DejaVu Sans'; text-anchor: start" x="34.668" y="20.304" transform="rotate(-0 34.668 20.304)">ArUco camera and onboard position agreement</text>
   </g>
   <g id="text_27">
-   <text style="fill: #172b4d; font: 11px 'DejaVu Sans'; text-anchor: start" x="34.668" y="45.684" transform="rotate(-0 34.668 45.684)">2026-12-04  •  Propellers off  •  600 matched readings</text>
+   <text style="fill: #172b4d; font: 11px 'DejaVu Sans'; text-anchor: start" x="34.668" y="45.684" transform="rotate(-0 34.668 45.684)">2026-12-04  •  Hand-carried, zero motor output  •  600 matched readings</text>
   </g>
   <g id="text_28">
    <text style="fill: #172b4d; font: 11px 'DejaVu Sans'; text-anchor: middle" x="385.2" y="283.660344" transform="rotate(-0 385.2 283.660344)">Camera position relative to START (cm)</text>

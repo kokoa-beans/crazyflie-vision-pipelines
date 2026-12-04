@@ -12,7 +12,7 @@ A fixed iPhone streams JPEGs to the laptop over a USB tether. The laptop tracks 
 | Check timing or try the upright-marker setup | [Camera-to-estimator timing](docs/estimator_bench.md#measure-camera-to-estimator-latency) · [Upright-marker bench](docs/estimator_bench.md#upright-marker-estimator-bench) |
 | Review saved footage without a printed tag | [Markerless motor-hub bench](docs/camera_benches.md#markerless-iphone-pose-bench) |
 
-The latest hand-carried sweep recorded close agreement on all three axes and short tracking gaps. Manual stop, tag-loss cutoff, and the onboard watchdog each passed with propellers removed. Absolute position accuracy, exposure latency, and powered hover remain unmeasured. [Position results](../docs/validation.md#propellers-off-aruco-position-check--2026-12-04) · [Stop-test results](../docs/validation.md#propellers-off-aruco-cutoff-checks--2026-12-04) · [Detector replay](../docs/validation.md#fast-aruco-detector-replay)
+The latest hand-carried sweep recorded close agreement on all three axes and short tracking gaps. Manual stop, tag-loss cutoff, and the onboard watchdog each produced zero motor output and a supervisor lock. Saved frames show propellers attached during these bench sessions. Absolute position accuracy, exposure latency, and powered hover remain unmeasured. [Illustrated results](../docs/aruco_bench_results.md)
 
 ## Data flow
 

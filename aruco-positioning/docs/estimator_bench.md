@@ -1,6 +1,6 @@
 # ArUco estimator and bench guide
 
-Start with the [props-off checks](#propellers-off-hover-checks) for the underside tag and latest verified setup. Use the upright-marker and timing procedures for their specific diagnostic questions. [Validation results](../../docs/validation.md)
+Start with the [props-off checks](#propellers-off-hover-checks) for the underside tag and the required bench setup. Use the upright-marker and timing procedures for their specific diagnostic questions. [Validation results](../../docs/validation.md)
 
 ## Propellers-off hover checks
 
@@ -25,7 +25,7 @@ Keep the drone level and still until the camera has five continuous seconds of a
 
 The window shows the camera, estimated tag XYZ, and whether the Crazyflie is receiving positions. **Tag orientation** shows estimated tilt against a dashed level outline. The arrow points toward the printed top. An amber outline indicates a second plausible orientation. Yaw, pitch, and roll are relative to the first clear view. If the image freezes, the window clears the readings. Click **Stop**, press **Esc** or **Q**, or close the window to stop. **F11** toggles fullscreen. Use `--no-cue-window` for terminal-only operation.
 
-The `axes` test sends screened XYZ and logs paired camera and onboard readings in `vertical_sweep.jsonl`. It sends zero trajectory commands. To pass, the vertical movement must exceed the camera's variation at START, and the height traces must have a correlation above 0.5. The test checks that the onboard estimate responds to the camera feed. Absolute accuracy and delay need separate measurements. [Recorded position results](../../docs/validation.md#propellers-off-aruco-position-check--2026-12-04)
+The `axes` test sends screened XYZ and logs paired camera and onboard readings in `vertical_sweep.jsonl`. It sends zero trajectory commands. To pass, the vertical movement must exceed the camera's variation at START, and the height traces must have a correlation above 0.5. The test checks that the onboard estimate responds to the camera feed. Absolute accuracy and delay need separate measurements. [Recorded position results](../../docs/validation.md#aruco-position-check--2026-12-04)
 
 ### Stop checks
 
@@ -54,13 +54,13 @@ python -B tools/aruco_hover_demo.py --marker-mm 40 --rise-cm CHOSEN_RISE_CM --fl
 
 The first command writes a plan offline. In flight mode, type `ready` to start preflight. The runner uses the level launch pose as the local origin and waits for external-position reception, a stable estimate, and a ready-to-fly supervisor. Press **T** only when the terminal reports the estimator is ready. Leave the terminal focused.
 
-**Enter, Space, Esc, Q, or Ctrl+C requests a latching motor cut.** The automatic cut triggers after 0.5 s without screened position or a fresh onboard external-position reception. The onboard watchdog also covers a host or link failure. A cut in the air drops the drone. The orientation-checked sweep included a 0.97 s tracking gap near the bottom of its path. A gap of that length would trigger the cutoff. Normal completion waits for fresh supervisor telemetry showing that flight and the high-level trajectory have ended. The onboard watchdog can lock the supervisor after the program closes, so power-cycle before another run. [Bench results](../../docs/validation.md#propellers-off-aruco-cutoff-checks--2026-12-04) · [Bitcraze supervisor behavior](https://www.bitcraze.io/documentation/repository/crazyflie-firmware/master/functional-areas/supervisor/)
+**Enter, Space, Esc, Q, or Ctrl+C requests a latching motor cut.** The automatic cut triggers after 0.5 s without screened position or a fresh onboard external-position reception. The onboard watchdog also covers a host or link failure. A cut in the air drops the drone. The orientation-checked sweep included a 0.97 s tracking gap near the bottom of its path. A gap of that length would trigger the cutoff. Normal completion waits for fresh supervisor telemetry showing that flight and the high-level trajectory have ended. The onboard watchdog can lock the supervisor after the program closes, so power-cycle before another run. [Bench results](../../docs/validation.md#aruco-cutoff-checks--2026-12-04) · [Bitcraze supervisor behavior](https://www.bitcraze.io/documentation/repository/crazyflie-firmware/master/functional-areas/supervisor/)
 
-The runner has fake-radio coverage and recorded propellers-off motor output and cutoff tests. Camera exposure age, marker-to-body offset, and powered hover remain unverified. The printed session contains the camera trace and a summary of position sends, phase reached, and any cutoff.
+The runner has fake-radio coverage and recorded motor output and cutoff observations. Saved frames show propellers attached in those sessions. For future motor tests, disconnect power and remove all four propellers before running the bench. Camera exposure age, marker-to-body offset, and powered hover remain unverified. The printed session contains the camera trace and a summary of position sends, phase reached, and any cutoff.
 
 ## Still required before takeoff
 
-- Review the [recorded sweep and cutoff results](../../docs/validation.md#propellers-off-aruco-cutoff-checks--2026-12-04) for the conditions used during the tests.
+- Review the [recorded sweep and cutoff results](../../docs/validation.md#aruco-cutoff-checks--2026-12-04) for the conditions used during the tests.
 - Align heading/gravity and handle marker-to-body offset, including attitude dependence. This bench deliberately feeds **marker center**, not a validated drone body position.
 - Characterize source delay/buffering; the 200 ms host-age limit is not full sensor freshness or a validated flight threshold.
 - Obtain separate readiness/authorization for a bounded hover, then small translations. External position reception alone does not establish autonomous navigation.
