@@ -47,6 +47,8 @@ The watchdog check recorded positive PWM on all four channels before the host wi
 
 In the orientation-checked vertical sweep, four intervals between screened camera positions exceeded the hover runner's 0.5 s cutoff. The longest interval was 0.97 s. All four were bracketed by estimated camera depths of 25–31 cm near the bottom of that sweep. The camera continued processing frames through these gaps, with tag misses, fit rejections, and reacquisition. This locates the gaps in that recorded path. Tracking continuity at the planned hover setup still needs a check.
 
+The follow-up hand-carried sweep recorded 600 matched camera and onboard samples. Transforming the logged tag positions into the START frame, median absolute differences were 3.3 mm in X, 3.7 mm in Y, and 1.8 mm in Z. The middle 90% of camera samples spanned 13.2 cm in X and 11.8 cm in Y. The longest gap was 69 ms between screened camera positions and 101 ms between observed changes to the onboard receipt timestamp within the sweep. All 603 motor-output samples were zero. The logs show agreement and continuity in this setup during hand movement. A powered hover and absolute position accuracy remain unmeasured.
+
 ## Camera-to-estimator latency bench
 
 Plan-only verified a continuous vertical sweep with the 40 mm marker option. A mocked feed verified timing stamps for delivered external positions and their absence on rejected frames. Synthetic logs verified matching camera frame IDs to send calls, reference crossings at different measured heights, and unavailable telemetry results. Physical reference timing, Crazyradio and EKF response are pending. [Latency procedure](../aruco-positioning/docs/estimator_bench.md#measure-camera-to-estimator-latency)
