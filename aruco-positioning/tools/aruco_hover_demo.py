@@ -32,6 +32,7 @@ POSE_TOLERANCE_M = .04
 DEFAULT_RADIO_URI = 'radio://0/90/2M/E7E7E7E704'
 START_TRACKING_S = 1.
 BENCH_START_TRACKING_S = 5.
+BENCH_PHOTO_INTERVAL_S = 1.
 VERTICAL_SWEEP_S = 30.
 START_RADIUS_M = .02
 START_TILT_DEG = 12
@@ -654,6 +655,8 @@ def run_demo(args, output, report, guide=None):
         raise RuntimeError('the reviewed iPhone calibration differs')
     camera = LiveCamera(output, args.host, args.marker_mm, 'fast')
     camera.cmd.remove('--preview')
+    if args.bench:
+        camera.cmd[camera.cmd.index('--save-frame-every') + 1] = str(BENCH_PHOTO_INTERVAL_S)
     if guide is not None:
         camera.cmd += ['--bench-preview', '--underside-angles']
     bench_samples = [] if args.bench else None
@@ -740,6 +743,9 @@ def run_demo(args, output, report, guide=None):
             camera.close()
         finally:
             if bench_samples is not None:
+                photos = camera.folder / 'samples'
+                report['photos'] = dict(interval_s=BENCH_PHOTO_INTERVAL_S, saved=len(list(photos.glob('*.jpg'))),
+                                        folder='camera/samples', frame_log='camera/frames.jsonl')
                 with (output / 'bench_telemetry.jsonl').open('x') as log:
                     for sample in tuple(bench_samples):
                         log.write(json.dumps(sample) + '\n')

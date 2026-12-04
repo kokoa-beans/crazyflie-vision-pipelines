@@ -39,6 +39,10 @@ The user-run `axes` bench found a steady start and submitted 884 ArUco positions
 
 A subsequent user-run continuous sweep passed with 600 paired height samples. The central 90% spanned 56.65 cm in the camera trace and 56.55 cm in the onboard trace, with a median absolute paired difference of 0.18 cm and correlation of 0.9998. All 603 motor-output samples were zero. The live run used the position-only START check. Replaying the saved camera trace offline also found a five-second window that passed the restored orientation check before the first onboard log. The height figures measure agreement between the two readings on a shared host timeline. Absolute accuracy and exposure-to-estimator latency remain unmeasured.
 
+## Propellers-off ArUco cutoff checks — 2026-12-04
+
+The user-run manual check recorded positive motor output on all four channels, then zero on all four and a supervisor lock about 95 ms after the host requested a stop. In the tracking-loss check, the last usable position was about 0.51 s old at the cutoff request. The host observed zero motor output and a lock about 66 ms later. The tag was seen again while the lock and zero output persisted. These times are measured on the laptop and include telemetry sampling and return delay. The two runs retained eight original stream JPEGs each at a five-second interval. [Bench instructions](../aruco-positioning/docs/estimator_bench.md#propellers-off-hover-checks)
+
 ## Camera-to-estimator latency bench
 
 Plan-only verified a continuous vertical sweep with the 40 mm marker option. A mocked feed verified timing stamps for delivered external positions and their absence on rejected frames. Synthetic logs verified matching camera frame IDs to send calls, reference crossings at different measured heights, and unavailable telemetry results. Physical reference timing, Crazyradio and EKF response are pending. [Latency procedure](../aruco-positioning/docs/estimator_bench.md#measure-camera-to-estimator-latency)
