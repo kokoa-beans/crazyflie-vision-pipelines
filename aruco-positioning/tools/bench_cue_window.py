@@ -1,9 +1,12 @@
 """Large local cue window; also renders an offline PNG preview. No hardware APIs."""
 import argparse
+import base64
+import io
 import json
 import os
 from pathlib import Path
 import textwrap
+import time
 
 from PIL import Image, ImageDraw, ImageFont
 
@@ -11,17 +14,21 @@ from PIL import Image, ImageDraw, ImageFont
 COLORS = {'blue': '#093653', 'amber': '#493400', 'green': '#123d28',
           'purple': '#421b51', 'red': '#591d24'}
 FONT = '/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf'
+MAX_PREVIEW_AGE_S = .75
 
 
-def render(state, width=1280, height=800):
+def render(state, width=1280, height=800, font_scale=None):
     canvas = Image.new('RGB', (width, height), COLORS.get(state.get('color'), COLORS['blue']))
     draw = ImageDraw.Draw(canvas)
-    scale = min(width/1280, height/800)
+    scale = min(width/1280, height/800) if font_scale is None else font_scale
 
     def text(y, value, size, chars=45, fill='white'):
         font = ImageFont.truetype(FONT, max(12, int(size*scale)))
         lines = textwrap.wrap(str(value), width=chars) or ['']
-        spacing = int(size*scale*1.25)
+        while chars > 1 and any(font.getlength(line) > width * .9 for line in lines):
+            chars -= 1
+            lines = textwrap.wrap(str(value), width=chars) or ['']
+        spacing = round(font.size * 1.25)
         for line in lines:
             draw.text((width/2, y), line, font=font, fill=fill, anchor='mt')
             y += spacing
@@ -43,12 +50,98 @@ def render(state, width=1280, height=800):
     return canvas
 
 
+def load_snapshot(path):
+    snapshot = json.loads(path.read_text())
+    with Image.open(io.BytesIO(base64.b64decode(snapshot.pop('jpeg')))) as image:
+        snapshot['image'] = image.convert('RGB')
+    return snapshot
+
+
+def preview_is_current(snapshot, state, now):
+    return snapshot is not None and not state.get('finished') and 0 <= now - snapshot['received_s'] < MAX_PREVIEW_AGE_S
+
+
+def marker_readout(snapshot, current):
+    if not current:
+        return 'Waiting for a current preview frame', 'Position unavailable', 'Orientation unavailable', ''
+    position = snapshot['position_m']
+    angles = snapshot['angles_deg']
+    tilt = snapshot['tilt_deg']
+    if position is not None:
+        status = 'Tag located'
+        xyz = '    '.join(f'{axis} {100 * value:+.1f} cm' for axis, value in zip('XYZ', position))
+    else:
+        status = 'Tag seen • position unclear' if snapshot['detected'] else 'Tag not found'
+        xyz = 'Position unavailable'
+    if angles is None:
+        rotation = 'Orientation unclear' if position is not None else 'Orientation unavailable'
+    else:
+        parts = [f'{axis.title()} {angles[axis]:+.1f}°' if angles[axis] is not None else f'{axis.title()} unavailable'
+                 for axis in ('yaw', 'pitch', 'roll')]
+        rotation = '    '.join(parts)
+    tilt_text = ''
+    if tilt is not None:
+        tilt_text = (f'Tilt from straight-on {tilt[0]:.1f}°' if round(tilt[0], 1) == round(tilt[1], 1)
+                     else f'Possible tilt from straight-on {tilt[0]:.1f}–{tilt[1]:.1f}°')
+    return status, xyz, rotation, tilt_text
+
+
+def render_dashboard(state, snapshot, width, height, current):
+    sidebar = round(width * .43)
+    scale = min(width / 1280, height / 800)
+    canvas = Image.new('RGB', (width, height), '#0b202f')
+    canvas.paste(render(state, sidebar, height, font_scale=scale * .68))
+    draw = ImageDraw.Draw(canvas)
+    pad = round(24 * scale)
+    left, right = sidebar + pad, width - pad
+    muted = '#adc8d7'
+
+    def text(x, y, value, size, color='white', anchor=None):
+        font = ImageFont.truetype(FONT, max(11, round(size * scale)))
+        draw.text((x, y), value, font=font, fill=color, anchor=anchor)
+
+    text(left, pad, 'Phone camera', 28)
+    if snapshot is not None and not current:
+        text(right, pad + round(5 * scale), 'Last image', 20, '#ffdf77', 'ra')
+
+    top = round(70 * scale)
+    view_width = right - left
+    view_height = min(round(view_width * 9 / 16), round(height * .51))
+    draw.rectangle((left, top, right, top + view_height), fill='#07141d')
+    if snapshot is None:
+        text((left + right) // 2, top + view_height // 2, 'Waiting for camera', 24, muted, 'mm')
+    else:
+        frame = snapshot['image'].copy()
+        frame.thumbnail((view_width, view_height), Image.Resampling.LANCZOS)
+        frame_x = left + (view_width - frame.width) // 2
+        frame_y = top + (view_height - frame.height) // 2
+        canvas.paste(frame, (frame_x, frame_y))
+        corners = [(frame_x + x * frame.width, frame_y + y * frame.height) for x, y in snapshot['corners']]
+        if current and len(corners) == 4:
+            color = '#74efbb' if snapshot['position_m'] is not None else '#ffdf77'
+            draw.line(corners + corners[:1], fill=color, width=max(2, round(4 * scale)))
+
+    status, xyz, rotation, tilt = marker_readout(snapshot, current)
+    panel_top = top + view_height + round(17 * scale)
+    text(left, panel_top, status, 23, '#74efbb' if current and snapshot['position_m'] else muted)
+    text(left, panel_top + round(34 * scale), xyz, 25)
+    text(left, panel_top + round(67 * scale), 'Tag center • X right, Y down in image, Z above phone', 17, muted)
+    text(left, panel_top + round(104 * scale), rotation, 24)
+    angle_caption = 'Angles from the first clear view'
+    if current and snapshot['orientation_tentative'] and snapshot['angles_deg'] is not None:
+        angle_caption = 'Tentative angles from the first clear view'
+    text(left, panel_top + round(136 * scale), angle_caption, 17, muted)
+    text(left, panel_top + round(164 * scale), tilt, 18, muted)
+    return canvas
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--state', required=True, type=Path)
     parser.add_argument('--stop', type=Path)
     parser.add_argument('--ready-file', type=Path)
     parser.add_argument('--parent', type=int)
+    parser.add_argument('--camera-preview', type=Path)
     parser.add_argument('--render-preview', type=Path)
     args = parser.parse_args()
     if args.render_preview:
@@ -66,6 +159,7 @@ def main():
     label = tk.Label(root, borderwidth=0)
     label.pack(fill='both', expand=True)
     current, previous, fullscreen = {}, None, [False]
+    snapshot, snapshot_stamp = None, None
 
     def stop(unused=None):
         args.stop.touch()
@@ -90,7 +184,7 @@ def main():
     root.bind('<F11>', toggle)
 
     def refresh():
-        nonlocal current, previous
+        nonlocal current, previous, snapshot, snapshot_stamp
         try:
             current = json.loads(args.state.read_text())
         except (OSError, ValueError):
@@ -102,9 +196,22 @@ def main():
                 current = dict(action='SESSION ENDED', instruction='Feed stopped. Return to the terminal.',
                                color='red', finished=True)
         width, height = max(800, root.winfo_width()), max(600, root.winfo_height())
-        key = (json.dumps(current, sort_keys=True), width, height)
+        if args.camera_preview is not None:
+            try:
+                stamp = args.camera_preview.stat().st_mtime_ns
+                if stamp != snapshot_stamp:
+                    snapshot = load_snapshot(args.camera_preview)
+                    snapshot_stamp = stamp
+            except (OSError, ValueError):
+                pass
+        live = preview_is_current(snapshot, current, time.monotonic())
+        key = (json.dumps(current, sort_keys=True), width, height, snapshot_stamp, live)
         if key != previous:
-            photo = ImageTk.PhotoImage(render(current, width, height))
+            if args.camera_preview is not None:
+                canvas = render_dashboard(current, snapshot, width, height, live)
+            else:
+                canvas = render(current, width, height)
+            photo = ImageTk.PhotoImage(canvas)
             label.configure(image=photo); label.image = photo
             if current.get('stop_button'):
                 if current.get('finished'):

@@ -2,11 +2,18 @@ import contextlib
 import io
 import json
 from pathlib import Path
+import sys
 import tempfile
 import unittest
 from unittest.mock import Mock, patch
 
+import numpy as np
+
 from webcam_bench.bench_cues import StageGuide
+from webcam_bench.preview_snapshot import write_preview_snapshot
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'tools'))
+from bench_cue_window import load_snapshot, marker_readout, preview_is_current, render_dashboard
 
 
 class CueTests(unittest.TestCase):
@@ -35,7 +42,8 @@ class CueTests(unittest.TestCase):
 
     def test_visual_window_starts_only_explicitly_in_system_python_and_waits_for_ready(self):
         with tempfile.TemporaryDirectory() as tmp:
-            guide = StageGuide(tmp)
+            preview = Path(tmp) / 'camera' / 'live_preview.json'
+            guide = StageGuide(tmp, camera_preview=preview)
             process = Mock(); process.poll.return_value = None
             def create(*args, **kwargs):
                 guide.ready_file.touch()
@@ -45,9 +53,41 @@ class CueTests(unittest.TestCase):
                 command = launch.call_args.args[0]
                 self.assertEqual(command[0], '/usr/bin/python3')
                 self.assertIn('--stop', command)
+                self.assertEqual(command[command.index('--camera-preview') + 1], str(preview))
                 self.assertNotIn('--bench-radio', command)
                 guide.finish(True); guide.close()
             self.assertTrue(json.loads(guide.state.read_text())['finished'])
+
+    def test_camera_snapshot_keeps_the_picture_and_current_readings_together(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / 'live_preview.json'
+            row = dict(host_payload_received_s=20., marker=dict(detected=True, corners_px=[[320, 180]] * 4),
+                       pose=dict(candidates=[dict(rotation_vector_rad=[3.14159, 0., 0.], reprojection_rms_px=.2)]),
+                       pose_quality=dict(position_eligible=True, orientation_eligible=True,
+                                         orientation_status='unambiguous_image', translation_m=[.05, -.02, .6]),
+                       underside_angles_deg=dict(yaw=4., pitch=3., roll=2.))
+            image = np.full((720, 1280, 3), (120, 90, 60), dtype=np.uint8)
+            write_preview_snapshot(path, image, row)
+            snapshot = load_snapshot(path)
+            self.assertEqual(snapshot['image'].size, (640, 360))
+            self.assertEqual(snapshot['corners'][0], [.25, .25])
+            self.assertFalse(path.with_suffix('.tmp').exists())
+            self.assertTrue(preview_is_current(snapshot, {}, 20.1))
+            status, xyz, rotation, _ = marker_readout(snapshot, True)
+            self.assertEqual(status, 'Tag located')
+            self.assertIn('Z +60.0 cm', xyz)
+            self.assertIn('Roll +2.0°', rotation)
+            self.assertFalse(preview_is_current(snapshot, {}, 21.))
+            self.assertFalse(preview_is_current(snapshot, {'finished': True}, 20.1))
+            self.assertEqual(marker_readout(snapshot, False)[1:3], ('Position unavailable', 'Orientation unavailable'))
+            self.assertEqual(render_dashboard({}, snapshot, 800, 600, True).size, (800, 600))
+
+            row['pose_quality']['position_eligible'] = False
+            row['pose_quality']['orientation_eligible'] = False
+            write_preview_snapshot(path, image, row)
+            rejected = load_snapshot(path)
+            self.assertEqual(marker_readout(rejected, True)[:3],
+                             ('Tag seen • position unclear', 'Position unavailable', 'Orientation unavailable'))
 
 
 if __name__ == '__main__':

@@ -6,9 +6,10 @@ from pathlib import Path
 
 
 class StageGuide:
-    def __init__(self, output, automatic=True, delay=10, window=True):
+    def __init__(self, output, automatic=True, delay=10, window=True, camera_preview=None):
         self.output, self.automatic, self.delay = Path(output), automatic, delay
         self.window = window
+        self.camera_preview = camera_preview
         self.state = self.output/'visual_cue.json'
         self.stop = self.output/'visual_stop'
         self.ready_file = self.output/'visual_ready'
@@ -34,9 +35,12 @@ class StageGuide:
         import os
         script = Path(__file__).resolve().parents[1]/'tools/bench_cue_window.py'
         self.log = (self.output/'visual_window.log').open('x')
+        cmd = ['/usr/bin/python3', '-B', str(script), '--state', str(self.state),
+               '--stop', str(self.stop), '--ready-file', str(self.ready_file), '--parent', str(os.getpid())]
+        if self.camera_preview is not None:
+            cmd += ['--camera-preview', str(self.camera_preview)]
         self.process = subprocess.Popen(
-            ['/usr/bin/python3', '-B', str(script), '--state', str(self.state),
-             '--stop', str(self.stop), '--ready-file', str(self.ready_file), '--parent', str(os.getpid())],
+            cmd,
             stdin=subprocess.DEVNULL, stdout=self.log, stderr=subprocess.STDOUT, start_new_session=True)
         end = time.monotonic()+8
         while not self.ready_file.exists():

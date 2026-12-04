@@ -21,6 +21,7 @@ from webcam_bench.bench_cues import StageGuide
 from webcam_bench.extpos_bridge import ExtposBridge, deliver_diagnostic
 from webcam_bench.files import safe_new_directory
 from webcam_bench.pose import underside_body_in_camera, write_json
+from webcam_bench.preview_snapshot import PREVIEW_FILENAME
 
 sys.path.insert(0, str(ROOT.parent / 'aideck-person-following/tools'))
 from flight_emergency_stop import (SafetyGate, ShutdownRequested, StopLatched, is_cut_key,
@@ -65,7 +66,7 @@ class StartReferenceError(ValueError):
 
 class HoverGuide(StageGuide):
     def __init__(self, output, bench):
-        super().__init__(output)
+        super().__init__(output, camera_preview=Path(output) / 'camera' / PREVIEW_FILENAME)
         self.title = BENCH_TITLES[bench]
 
     def cue(self, action, instruction, *, stage='', color='blue', number='',
@@ -606,6 +607,8 @@ def run_demo(args, output, report, guide=None):
         raise RuntimeError('the reviewed iPhone calibration differs')
     camera = LiveCamera(output, args.host, args.marker_mm, 'fast')
     camera.cmd.remove('--preview')
+    if guide is not None:
+        camera.cmd += ['--bench-preview', '--underside-angles']
     bench_samples = [] if args.bench else None
     try:
         with keyboard_mode(fd), shutdown_signals():

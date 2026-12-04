@@ -16,6 +16,7 @@ from webcam_bench.core import Tracker, marker_image
 from webcam_bench.pose import (PoseEstimator, board_points, calibration_target,
                                fit_calibration, replay_pose, render_pose_view,
                                session_samples, write_json)
+from webcam_bench.preview_snapshot import PREVIEW_FILENAME, write_preview_snapshot
 from webcam_bench.usb import stream_usb
 
 
@@ -213,20 +214,27 @@ class CalibrationTests(unittest.TestCase):
             connection=Mock();connection.getresponse.return_value=response
             options=argparse.Namespace(calibration=calibration,output=root/'usb',marker_mm=80,
                 pose_min_edge_px=30,pose_max_error_px=2,track_marker=True,rotate=0,preview=False,
-                host='172.20.10.1',port=4747,width=1280,height=720,seconds=.5,
-                save_frame_every=0,save_first_frame=False,receive_mode='sequential')
+                host='172.20.10.1',port=4747,width=1280,height=720,seconds=1.,
+                save_frame_every=0,save_first_frame=False,receive_mode='sequential',
+                bench_preview=True,underside_angles=True)
             tick=[100.]
             def clock():
                 tick[0]+=.03
                 return tick[0]
             with patch('webcam_bench.usb.usb_route',return_value={'source_address':'172.20.10.4'}), \
                     patch('webcam_bench.usb.http.client.HTTPConnection',return_value=connection), \
+                    patch('webcam_bench.preview_snapshot.write_preview_snapshot',wraps=write_preview_snapshot) as preview, \
                     patch('webcam_bench.usb.time.monotonic',side_effect=clock),patch('builtins.print'):
                 self.assertEqual(stream_usb(options),0)
             usb_rows=[json.loads(line) for line in (options.output/'frames.jsonl').read_text().splitlines()]
             self.assertTrue(usb_rows)
             self.assertIsNotNone(usb_rows[0]['pose']['translation_m'])
             self.assertFalse(usb_rows[0]['pose']['valid_for_control'])
+            displayed = [call.args[2] for call in preview.call_args_list]
+            self.assertTrue(any(row['pose_quality']['position_eligible'] for row in displayed))
+            self.assertTrue(all(row in usb_rows for row in displayed))
+            self.assertLess(len(displayed), len(usb_rows))
+            self.assertFalse((options.output / PREVIEW_FILENAME).exists())
 
 
 if __name__=='__main__':

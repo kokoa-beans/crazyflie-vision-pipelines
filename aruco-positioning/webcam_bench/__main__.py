@@ -208,6 +208,7 @@ def main(argv=None):
     usb.add_argument("--seconds", type=float, default=30)
     usb.add_argument("--output", type=Path, required=True)
     usb.add_argument("--preview", action="store_true")
+    usb.add_argument("--bench-preview", action="store_true", help="share the latest camera view with the bench window")
     usb.add_argument("--track-marker", action="store_true")
     usb.add_argument("--corner-mode", choices=CORNER_MODES, default="legacy",
                      help="marker detector/corner mode; default legacy")

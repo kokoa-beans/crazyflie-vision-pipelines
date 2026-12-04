@@ -132,6 +132,8 @@ def stream_usb(args):
     max_host_age = getattr(args, "max_host_frame_age_ms", 200)
     corner_mode = getattr(args, "corner_mode", "legacy")
     underside_angles = getattr(args, "underside_angles", False)
+    bench_preview = getattr(args, "bench_preview", False)
+    preview_path = None
     angle_reference = None
     report = {"schema_version": "iphone-usb-stream.v1", "status": "started",
               "created_utc": datetime.now(timezone.utc).isoformat(),
@@ -192,6 +194,8 @@ def stream_usb(args):
                 raise ValueError("requested image size must match calibration")
             report["pose_configuration"] = estimator.metadata
             report["pose_quality_configuration"] = quality_tracker.metadata()
+        if bench_preview and not underside_angles:
+            raise ValueError("bench preview needs --underside-angles and camera calibration")
         if underside_angles:
             if estimator is None:
                 raise ValueError("underside angles require a calibrated pose estimator")
@@ -232,6 +236,10 @@ def stream_usb(args):
                         pass
             receiver = LatestJPEG(reader, interrupt_read).start()
         next_sample_s, last_received = 0., began
+        next_preview_s = began
+        if bench_preview:
+            from .preview_snapshot import PREVIEW_FILENAME, PREVIEW_PERIOD_S, write_preview_snapshot
+            preview_path = output / PREVIEW_FILENAME
         if args.save_frame_every:
             (output/"samples").mkdir()
         with (output/"frames.jsonl").open("x") as log, (output/"host_rejections.jsonl").open("x") as rejected:
@@ -343,6 +351,13 @@ def stream_usb(args):
                 sizes.append(len(raw))
                 marker_hits += bool(observation and observation["detected"])
                 report["frames"] += 1
+                if bench_preview and received >= next_preview_s:
+                    next_preview_s = received + PREVIEW_PERIOD_S
+                    try:
+                        write_preview_snapshot(preview_path, image, row)
+                    except (OSError, cv2.error) as error:
+                        bench_preview = False
+                        report["warnings"].append(f"bench camera preview unavailable: {error}")
                 if report["frames"] % 30 == 0:
                     print(f"Processed={report['frames']} capture_index={capture_index} queue={age_at_take:.1f}ms", flush=True)
                 if args.preview:
@@ -398,6 +413,12 @@ def stream_usb(args):
                 cv2.destroyAllWindows()
             except cv2.error:
                 pass
+        if preview_path is not None:
+            try:
+                preview_path.unlink(missing_ok=True)
+                preview_path.with_suffix('.tmp').unlink(missing_ok=True)
+            except OSError as error:
+                report['warnings'].append(f'could not clear the bench preview: {error}')
         span = arrivals[-1]-arrivals[0] if len(arrivals) > 1 else 0
         gaps = [(b-a)*1000 for a, b in zip(arrivals, arrivals[1:])]
         fps = (len(arrivals)-1)/span if span > 0 else None
