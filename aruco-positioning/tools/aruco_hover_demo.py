@@ -29,6 +29,7 @@ from flight_emergency_stop import (SafetyGate, ShutdownRequested, StopLatched, i
 
 POSE_TOLERANCE_M = .04
 DEFAULT_RADIO_URI = 'radio://0/90/2M/E7E7E7E704'
+START_TRACKING_S = 1.
 XY_LIMIT_M = .20
 MAX_RISE_CM = 25
 ASCENT_S = 2.5
@@ -80,8 +81,17 @@ class HoverGuide(StageGuide):
             instruction = 'The Crazyflie reported zero motor output and a locked supervisor.'
         if report.get('error'):
             instruction = report['error'].split(': ', 1)[-1]
+        reference = report.get('start_reference')
+        if reference and reference.get('timed_out'):
+            action = 'TAG CHECK TIMED OUT'
+            instruction = ('Center the full tag above the lens. Keep it level and still. '
+                           'Move away from glare and make sure all four corners are visible.')
+            feed = (f"Tag seen in {reference['detected_frames']}/{reference['frames']} frames  •  "
+                    f"Longest usable stretch {reference['longest_usable_s']:.2f} s of {START_TRACKING_S:.0f} s needed")
+        else:
+            feed = 'Summary path printed in the terminal'
         self.cue(action, instruction, color='green' if passed else 'red',
-                 feed='Summary path printed in the terminal', finished=True)
+                 feed=feed, finished=True)
 
 
 def read_controls(fd, guide):
@@ -147,14 +157,22 @@ def read_key(fd):
     return b't' in data.lower()
 
 
-def collect_start(camera, fd, rise_m, guide=None):
+def collect_start(camera, fd, rise_m, guide=None, reference=None):
     deadline = time.monotonic() + 15
     rows = deque()
+    frames = detected_frames = 0
+    longest = 0.
+    detected = False
+    last_received = None
     while time.monotonic() < deadline:
         read_controls(fd, guide)
         row = camera.next()
         now = time.monotonic()
         if row is not None:
+            frames += 1
+            detected = row.get('marker', {}).get('detected') is True
+            detected_frames += detected
+            last_received = row['host_payload_received_s']
             if fresh_position(row, now) is None or not row.get('pose', {}).get('candidates'):
                 rows.clear()
             else:
@@ -163,15 +181,29 @@ def collect_start(camera, fd, rise_m, guide=None):
                 rows.append(row)
         while rows and now - rows[0]['host_payload_received_s'] > 1.5:
             rows.popleft()
-        if guide is not None:
-            guide.cue('HOLD AT START', 'Keep the drone level and still with the underside tag visible.',
-                      number=math.ceil(deadline - now) if now < deadline else '',
-                      feed='Camera finding the start position' if rows else 'Camera waiting for a usable tag')
-        if len(rows) >= 8 and rows[-1]['host_payload_received_s'] - rows[0]['host_payload_received_s'] >= 1:
+        span = rows[-1]['host_payload_received_s'] - rows[0]['host_payload_received_s'] if rows else 0.
+        longest = max(longest, span)
+        if len(rows) >= 8 and span >= START_TRACKING_S:
+            if reference is not None:
+                reference.update(frames=frames, detected_frames=detected_frames, longest_usable_s=longest)
             return start_frame(rows, rise_m)
+        if guide is not None:
+            if last_received is None or now - last_received > .25:
+                action, instruction = 'WAITING FOR VIDEO', 'Check that DroidCam is open and USB tethering is on.'
+            elif rows and now - rows[-1]['host_payload_received_s'] <= .2:
+                action, instruction = 'HOLD STILL', 'Keep the tag level and in the same spot until tracking is confirmed.'
+            elif detected:
+                action, instruction = 'TAG SEEN, NO POSE', 'Keep all four corners visible. Check for glare and tilt.'
+            else:
+                action, instruction = 'FIND THE TAG', 'Center the entire underside tag above the lens, facing the phone.'
+            guide.cue(action, instruction, number=max(1, math.ceil(deadline - now)),
+                      feed=f'Longest usable stretch {longest:.2f} s of {START_TRACKING_S:.0f} s needed')
         if row is None:
             time.sleep(.01)
-    raise TimeoutError('could not acquire a continuous launch reference')
+    if reference is not None:
+        reference.update(frames=frames, detected_frames=detected_frames, longest_usable_s=longest, timed_out=True)
+    raise TimeoutError(f'camera did not track the start tag for {START_TRACKING_S:.0f} continuous second '
+                       f'(tag seen in {detected_frames}/{frames} frames, longest usable stretch {longest:.2f} s)')
 
 
 class Demo:
@@ -543,7 +575,7 @@ def run_demo(args, output, report, guide=None):
                 guide.check()
                 guide.cue('STARTING CAMERA', 'Leave the phone facing up with DroidCam open. Keep the tag visible.')
             camera.start()
-            config = collect_start(camera, fd, args.rise_cm / 100, guide)
+            config = collect_start(camera, fd, args.rise_cm / 100, guide, report.setdefault('start_reference', {}))
             report['frame'] = config
             if guide is not None:
                 guide.cue('CONNECTING RADIO', 'Keep the drone still at START while Crazyradio connects.',

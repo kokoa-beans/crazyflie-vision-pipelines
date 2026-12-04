@@ -12,8 +12,8 @@ import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'tools'))
 from aruco_hover_demo import (ASCENT_S, CAN_FLY, DESCENT_S, HIGH_LEVEL_ACTIVE, HOLD_S, IN_FLIGHT,
-                              LOCKED, STOP_CONFIRM_S, Demo, HoverGuide, KeyboardCut, axis_hold, parse_args, read_controls, read_key,
-                              run_axis_bench, run_motor_bench, start_frame)
+                              LOCKED, STOP_CONFIRM_S, Demo, HoverGuide, KeyboardCut, axis_hold, collect_start,
+                              parse_args, read_controls, read_key, run_axis_bench, run_motor_bench, start_frame)
 from webcam_bench.extpos_bridge import ExtposBridge
 
 
@@ -178,6 +178,29 @@ class PropsOffBenchTests(unittest.TestCase):
             guide.finish_bench({'status': 'bench_passed', 'zero_motor_pwm_observed': True})
             self.assertTrue(guide.current['finished'])
             self.assertEqual(guide.current['action'], 'CHECK PASSED')
+
+    def test_start_timeout_reports_short_tracking_streak_and_shows_next_action(self):
+        def read_frame():
+            index = round(self.now * 10) + 1
+            self.now = index / 10
+            return dict(frame(index, self.now, eligible=5 <= index <= 10),
+                        marker=dict(detected=4 <= index <= 10))
+
+        reference = {}
+        with (TemporaryDirectory() as output,
+              patch('aruco_hover_demo.time.monotonic', side_effect=lambda: self.now),
+              patch('aruco_hover_demo.read_key', return_value=False)):
+            guide = HoverGuide(output, 'axes')
+            with patch.object(guide, 'cue', wraps=guide.cue) as cue:
+                with self.assertRaisesRegex(TimeoutError, 'longest usable stretch 0.50 s'):
+                    collect_start(Mock(next=read_frame), None, .08, guide, reference)
+                actions = {call.args[0] for call in cue.call_args_list}
+            self.assertEqual(actions, {'FIND THE TAG', 'TAG SEEN, NO POSE', 'HOLD STILL'})
+            self.assertTrue(reference['timed_out'])
+            self.assertEqual(reference['detected_frames'], 7)
+            guide.finish_bench({'status': 'failed', 'start_reference': reference})
+            self.assertEqual(guide.current['action'], 'TAG CHECK TIMED OUT')
+            self.assertIn('0.50 s of 1 s needed', guide.current['feed'])
 
     def test_axis_bench_rejects_reversed_onboard_direction_without_motion_commands(self):
         for reversed_axis in (False, True):
