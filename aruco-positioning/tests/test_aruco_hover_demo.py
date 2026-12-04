@@ -202,6 +202,23 @@ class PropsOffBenchTests(unittest.TestCase):
             self.assertEqual(guide.current['action'], 'TAG CHECK TIMED OUT')
             self.assertIn('0.50 s of 1 s needed', guide.current['feed'])
 
+    def test_start_retries_a_moving_tag_until_it_settles(self):
+        def read_frame():
+            index = round(self.now * 10) + 1
+            self.now = index / 10
+            altitude = .1 * min(self.now, 1.5)
+            return dict(frame(index, self.now, altitude=altitude), marker=dict(detected=True))
+
+        with (TemporaryDirectory() as output,
+              patch('aruco_hover_demo.time.monotonic', side_effect=lambda: self.now),
+              patch('aruco_hover_demo.read_key', return_value=False)):
+            guide = HoverGuide(output, 'axes')
+            with patch.object(guide, 'cue', wraps=guide.cue) as cue:
+                config = collect_start(Mock(next=read_frame), None, .08, guide)
+            self.assertTrue(any('Estimated position shifted' in call.args[1] for call in cue.call_args_list))
+        self.assertGreaterEqual(self.now, 2.3)
+        np.testing.assert_allclose(config['origin_marker_camera_m'], [0, 0, .55])
+
     def test_axis_bench_rejects_reversed_onboard_direction_without_motion_commands(self):
         for reversed_axis in (False, True):
             with self.subTest(reversed_axis=reversed_axis):

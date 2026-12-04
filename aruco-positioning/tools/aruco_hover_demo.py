@@ -30,6 +30,7 @@ from flight_emergency_stop import (SafetyGate, ShutdownRequested, StopLatched, i
 POSE_TOLERANCE_M = .04
 DEFAULT_RADIO_URI = 'radio://0/90/2M/E7E7E7E704'
 START_TRACKING_S = 1.
+START_RADIUS_M = .02
 XY_LIMIT_M = .20
 MAX_RISE_CM = 25
 ASCENT_S = 2.5
@@ -88,6 +89,10 @@ class HoverGuide(StageGuide):
                            'Move away from glare and make sure all four corners are visible.')
             feed = (f"Tag seen in {reference['detected_frames']}/{reference['frames']} frames  •  "
                     f"Longest usable stretch {reference['longest_usable_s']:.2f} s of {START_TRACKING_S:.0f} s needed")
+            if reference.get('last_reference_rejection'):
+                action = 'START POSITION UNSTABLE'
+                instruction = reference['last_reference_rejection']
+                feed = 'The camera could see the tag. The radio was not opened.'
         else:
             feed = 'Summary path printed in the terminal'
         self.cue(action, instruction, color='green' if passed else 'red',
@@ -116,8 +121,10 @@ def start_frame(rows, rise_m):
     """Use the upward lens axis and the initial body heading as the local frame."""
     xyz = np.array([row['pose_quality']['translation_m'] for row in rows])
     origin = np.median(xyz, axis=0)
-    if np.max(np.linalg.norm(xyz - origin, axis=1)) > .02:
-        raise ValueError('keep the tag still at the launch point')
+    radius = np.max(np.linalg.norm(xyz - origin, axis=1))
+    if radius > START_RADIUS_M:
+        raise ValueError(f'Estimated position shifted {radius * 100:.1f} cm from its center. '
+                         'Rest the drone on a level support and keep the phone fixed.')
     headings = []
     for row in rows:
         candidates = row['pose']['candidates']
@@ -164,6 +171,7 @@ def collect_start(camera, fd, rise_m, guide=None, reference=None):
     longest = 0.
     detected = False
     last_received = None
+    last_rejection = None
     while time.monotonic() < deadline:
         read_controls(fd, guide)
         row = camera.next()
@@ -181,17 +189,25 @@ def collect_start(camera, fd, rise_m, guide=None, reference=None):
                 rows.append(row)
         while rows and now - rows[0]['host_payload_received_s'] > 1.5:
             rows.popleft()
+        while len(rows) > 8 and rows[-1]['host_payload_received_s'] - rows[1]['host_payload_received_s'] >= START_TRACKING_S:
+            rows.popleft()
         span = rows[-1]['host_payload_received_s'] - rows[0]['host_payload_received_s'] if rows else 0.
         longest = max(longest, span)
-        if len(rows) >= 8 and span >= START_TRACKING_S:
-            if reference is not None:
-                reference.update(frames=frames, detected_frames=detected_frames, longest_usable_s=longest)
-            return start_frame(rows, rise_m)
+        if row is not None and len(rows) >= 8 and span >= START_TRACKING_S:
+            try:
+                config = start_frame(rows, rise_m)
+            except ValueError as error:
+                last_rejection = str(error)
+            else:
+                if reference is not None:
+                    reference.update(frames=frames, detected_frames=detected_frames, longest_usable_s=longest)
+                return config
         if guide is not None:
             if last_received is None or now - last_received > .25:
                 action, instruction = 'WAITING FOR VIDEO', 'Check that DroidCam is open and USB tethering is on.'
             elif rows and now - rows[-1]['host_payload_received_s'] <= .2:
-                action, instruction = 'HOLD STILL', 'Keep the tag level and in the same spot until tracking is confirmed.'
+                action = 'HOLD STILL'
+                instruction = last_rejection or 'Keep the tag level and in the same spot until tracking is confirmed.'
             elif detected:
                 action, instruction = 'TAG SEEN, NO POSE', 'Keep all four corners visible. Check for glare and tilt.'
             else:
@@ -202,6 +218,10 @@ def collect_start(camera, fd, rise_m, guide=None, reference=None):
             time.sleep(.01)
     if reference is not None:
         reference.update(frames=frames, detected_frames=detected_frames, longest_usable_s=longest, timed_out=True)
+        if last_rejection is not None:
+            reference['last_reference_rejection'] = last_rejection
+    if last_rejection is not None:
+        raise TimeoutError(f'No steady start position found before timeout. {last_rejection}')
     raise TimeoutError(f'camera did not track the start tag for {START_TRACKING_S:.0f} continuous second '
                        f'(tag seen in {detected_frames}/{frames} frames, longest usable stretch {longest:.2f} s)')
 
