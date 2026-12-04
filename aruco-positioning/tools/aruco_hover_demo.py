@@ -156,7 +156,7 @@ def tag_heading(rows):
     return forward
 
 
-def start_frame(rows, rise_m, *, position_only=False):
+def start_frame(rows, rise_m, *, vertical_sweep=False):
     """Use the upward lens axis and the initial body heading as the local frame."""
     xyz = np.array([row['pose_quality']['translation_m'] for row in rows])
     origin = np.median(xyz, axis=0)
@@ -165,19 +165,13 @@ def start_frame(rows, rise_m, *, position_only=False):
         raise StartReferenceError(f'Estimated position shifted {radius * 100:.1f} cm from its center.',
                                   'KEEP THE DRONE STILL',
                                   'The camera thinks the drone moved. Rest it on a support and keep the phone still.')
-    if position_only:
-        # The setup prompt specifies nose toward image-up. Use the same
-        # translation bounds as the hand-carried estimator diagnostic.
-        x, y = 0., -1.
-        limits = [.75, .75, .75]
-        notes = 'Manual setup: level phone aimed up, level drone with its nose toward the top of the preview.'
-    else:
-        x, y = tag_heading(rows)
-        limits = [XY_LIMIT_M, XY_LIMIT_M, rise_m + .10]
-        notes = 'User-confirmed level phone facing straight up and level centered tag with printed top forward.'
+    x, y = tag_heading(rows)
+    # The hand-carried sweep uses the existing diagnostic translation bounds.
+    limits = [.75, .75, .75] if vertical_sweep else [XY_LIMIT_M, XY_LIMIT_M, rise_m + .10]
     return dict(origin_marker_camera_m=origin.tolist(),
                 camera_to_world_rotation=[[float(x), float(y), 0], [-float(y), float(x), 0], [0, 0, 1]],
-                max_abs_world_position_m=limits, alignment_confirmed=True, alignment_notes=notes,
+                max_abs_world_position_m=limits, alignment_confirmed=True,
+                alignment_notes='User-confirmed level phone facing straight up and level centered tag with printed top forward.',
                 start_z_span_m=float(np.ptp(xyz[:, 2])))
 
 
@@ -192,7 +186,7 @@ def read_key(fd):
     return b't' in data.lower()
 
 
-def collect_start(camera, fd, rise_m, guide=None, reference=None, *, bench=False, position_only=False):
+def collect_start(camera, fd, rise_m, guide=None, reference=None, *, bench=False, vertical_sweep=False):
     steady_s = BENCH_START_TRACKING_S if bench else START_TRACKING_S
     deadline = None if bench else time.monotonic() + 15
     rows = deque()
@@ -211,7 +205,7 @@ def collect_start(camera, fd, rise_m, guide=None, reference=None, *, bench=False
             detected = row.get('marker', {}).get('detected') is True
             detected_frames += detected
             last_received = row['host_payload_received_s']
-            if fresh_position(row, now) is None or (not position_only and not row.get('pose', {}).get('candidates')):
+            if fresh_position(row, now) is None or not row.get('pose', {}).get('candidates'):
                 rows.clear()
                 if bench:
                     last_rejection = None
@@ -229,7 +223,7 @@ def collect_start(camera, fd, rise_m, guide=None, reference=None, *, bench=False
         ready = len(rows) >= 8 and span >= steady_s
         if row is not None and rows and (bench or ready):
             try:
-                config = start_frame(rows, rise_m, position_only=position_only)
+                config = start_frame(rows, rise_m, vertical_sweep=vertical_sweep)
             except StartReferenceError as error:
                 last_rejection = error
                 if bench:
@@ -250,8 +244,6 @@ def collect_start(camera, fd, rise_m, guide=None, reference=None, *, bench=False
                 action, instruction = last_rejection.title, last_rejection.hint
             elif rows and now - rows[-1]['host_payload_received_s'] <= .2:
                 action, instruction = 'HOLD STILL', 'Keep the tag level and in the same spot until tracking is confirmed.'
-                if position_only:
-                    instruction = 'Keep the drone level and still, with its nose toward the top of the camera image.'
             elif detected:
                 action = 'CHECK THE TAG'
                 instruction = 'The camera can see the tag but cannot tell where it is. Show all four corners and move away from glare.'
@@ -673,7 +665,7 @@ def run_demo(args, output, report, guide=None):
             camera.start()
             config = collect_start(camera, fd, args.rise_cm / 100, guide,
                                    report.setdefault('start_reference', {}), bench=bool(args.bench),
-                                   position_only=args.bench == 'axes')
+                                   vertical_sweep=args.bench == 'axes')
             report['frame'] = config
             if guide is not None:
                 guide.cue('CONNECTING RADIO', 'Keep the drone still at START while Crazyradio connects.',
@@ -821,8 +813,6 @@ def main():
             if args.bench:
                 report.update(bench=args.bench, bench_passed=False)
                 print('Remove all four propellers with power disconnected. Keep them off throughout the test.')
-                if args.bench == 'axes':
-                    print('At START, point the drone’s nose toward the top of the camera image.')
                 confirmation = 'props removed'
                 if guide is not None:
                     guide.cue('SET UP THE BENCH',

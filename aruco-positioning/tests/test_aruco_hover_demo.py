@@ -270,21 +270,24 @@ class PropsOffBenchTests(unittest.TestCase):
         self.assertIn('FIND THE TAG', resets)
         np.testing.assert_allclose(config['origin_marker_camera_m'], [0, 0, .4])
 
-    def test_position_only_start_uses_fixed_axes_despite_unreliable_tag_angles(self):
+    def test_sweep_start_requires_a_level_tag_and_uses_the_observed_heading(self):
         def read_frame():
             index = round(self.now * 10) + 1
             self.now = index / 10
             row = frame(index, self.now)
             row['marker'] = {'detected': True}
-            row['pose']['candidates'] = [] if index % 2 else [
-                dict(rotation_vector_rad=[2.6, 0., 0.], reprojection_rms_px=.1)]
+            rotation = [2.6, 0., 0.] if index <= 65 else [0., math.pi, 0.]
+            row['pose']['candidates'][0]['rotation_vector_rad'] = rotation
             return row
 
         with (patch('aruco_hover_demo.time.monotonic', side_effect=lambda: self.now),
               patch('aruco_hover_demo.read_key', return_value=False)):
-            config = collect_start(Mock(next=read_frame), None, .08, Mock(), bench=True, position_only=True)
-        self.assertGreaterEqual(self.now, 5.1)
-        self.assertEqual(config['camera_to_world_rotation'], [[0, -1, 0], [1, 0, 0], [0, 0, 1]])
+            guide = Mock()
+            config = collect_start(Mock(next=read_frame), None, .08, guide, bench=True, vertical_sweep=True)
+        self.assertGreaterEqual(self.now, 11.6)
+        self.assertTrue(any(call.args[0] == 'TAG LOOKS TILTED' for call in guide.cue.call_args_list))
+        np.testing.assert_allclose(config['camera_to_world_rotation'], [[0, 1, 0], [-1, 0, 0], [0, 0, 1]], atol=1e-10)
+        self.assertEqual(config['max_abs_world_position_m'], [.75, .75, .75])
 
     def test_axis_startup_requires_a_fresh_nonzero_stabilizer_rate(self):
         for rate_after_delay in (0., 1000.):
@@ -318,7 +321,7 @@ class PropsOffBenchTests(unittest.TestCase):
             with self.subTest(estimator_scale=estimator_scale):
                 self.now = 0.
                 self.values['input_s'] = None
-                config = start_frame([frame(i, i * .15) for i in range(8)], .08, position_only=True)
+                config = start_frame([frame(i, i * .15) for i in range(8)], .08, vertical_sweep=True)
                 self.demo = Demo(self.cf, ExtposBridge(config), .08, .5, clock=lambda: self.now)
                 report, log = {'frame': config}, io.StringIO()
 
