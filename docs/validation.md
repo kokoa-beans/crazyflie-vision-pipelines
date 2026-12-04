@@ -43,6 +43,10 @@ A subsequent user-run continuous sweep passed with 600 paired height samples. Th
 
 The user-run manual check recorded positive motor output on all four channels, then zero on all four and a supervisor lock about 95 ms after the host requested a stop. In the tracking-loss check, the last usable position was about 0.51 s old at the cutoff request. The host observed zero motor output and a lock about 66 ms later. The tag was seen again while the lock and zero output persisted. These times are measured on the laptop and include telemetry sampling and return delay. The two runs retained eight original stream JPEGs each at a five-second interval. [Bench instructions](../aruco-positioning/docs/estimator_bench.md#propellers-off-hover-checks)
 
+The watchdog check recorded positive PWM on all four channels before the host withheld keepalives. Zero PWM and the supervisor lock were observed 1.05 s later, with no explicit host stop request recorded in the run. The camera retained 88 original JPEGs at about one per second. The radio remained connected for telemetry readback.
+
+In the orientation-checked vertical sweep, four intervals between screened camera positions exceeded the hover runner's 0.5 s cutoff. The longest interval was 0.97 s. All four were bracketed by estimated camera depths of 25–31 cm near the bottom of that sweep. The camera continued processing frames through these gaps, with tag misses, fit rejections, and reacquisition. This locates the gaps in that recorded path. Tracking continuity at the planned hover setup still needs a check.
+
 ## Camera-to-estimator latency bench
 
 Plan-only verified a continuous vertical sweep with the 40 mm marker option. A mocked feed verified timing stamps for delivered external positions and their absence on rejected frames. Synthetic logs verified matching camera frame IDs to send calls, reference crossings at different measured heights, and unavailable telemetry results. Physical reference timing, Crazyradio and EKF response are pending. [Latency procedure](../aruco-positioning/docs/estimator_bench.md#measure-camera-to-estimator-latency)
