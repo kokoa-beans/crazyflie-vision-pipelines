@@ -1,6 +1,7 @@
 import contextlib
 import io
 import json
+import math
 from pathlib import Path
 import sys
 import tempfile
@@ -62,9 +63,11 @@ class CueTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / 'live_preview.json'
             row = dict(host_payload_received_s=20., marker=dict(detected=True, corners_px=[[320, 180]] * 4),
-                       pose=dict(candidates=[dict(rotation_vector_rad=[3.14159, 0., 0.], reprojection_rms_px=.2)]),
+                       pose=dict(candidates=[dict(rotation_vector_rad=[math.pi, 0., 0.], reprojection_rms_px=.2),
+                                             dict(rotation_vector_rad=[2.8, 0., 0.], reprojection_rms_px=.3)]),
                        pose_quality=dict(position_eligible=True, orientation_eligible=True,
-                                         orientation_status='unambiguous_image', translation_m=[.05, -.02, .6]),
+                                         orientation_status='continuity_only', orientation_candidate_index=1,
+                                         translation_m=[.05, -.02, .6]),
                        underside_angles_deg=dict(yaw=4., pitch=3., roll=2.))
             image = np.full((720, 1280, 3), (120, 90, 60), dtype=np.uint8)
             write_preview_snapshot(path, image, row)
@@ -77,15 +80,24 @@ class CueTests(unittest.TestCase):
             self.assertEqual(status, 'Tag located')
             self.assertIn('Z +60.0 cm', xyz)
             self.assertIn('Roll +2.0°', rotation)
+            self.assertEqual(len(snapshot['attitudes']), 2)
+            self.assertLess(snapshot['attitudes'][0][2][2], snapshot['attitudes'][1][2][2])
             self.assertFalse(preview_is_current(snapshot, {}, 21.))
             self.assertFalse(preview_is_current(snapshot, {'finished': True}, 20.1))
             self.assertEqual(marker_readout(snapshot, False)[1:3], ('Position unavailable', 'Orientation unavailable'))
-            self.assertEqual(render_dashboard({}, snapshot, 800, 600, True).size, (800, 600))
+            state = {'action': 'HOLD STILL', 'progress': (2.4, 5.)}
+            live = render_dashboard(state, snapshot, 800, 600, True)
+            stale = render_dashboard(state, snapshot, 800, 600, False)
+            self.assertEqual(live.size, (800, 600))
+            panel = (618, 295, 785, 421)
+            self.assertIn((116, 239, 187), set(live.crop(panel).getdata()))
+            self.assertNotIn((116, 239, 187), set(stale.crop(panel).getdata()))
 
             row['pose_quality']['position_eligible'] = False
             row['pose_quality']['orientation_eligible'] = False
             write_preview_snapshot(path, image, row)
             rejected = load_snapshot(path)
+            self.assertEqual(rejected['attitudes'], [])
             self.assertEqual(marker_readout(rejected, True)[:3],
                              ('Tag seen • position unclear', 'Position unavailable', 'Orientation unavailable'))
 

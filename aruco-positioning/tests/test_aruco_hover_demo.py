@@ -241,6 +241,33 @@ class PropsOffBenchTests(unittest.TestCase):
             self.assertIn('Point the phone camera straight up', guide.current['instruction'])
             self.assertIn('12°', reference['last_reference_rejection'])
 
+    def test_bench_start_waits_past_old_timeout_and_restarts_the_five_second_hold(self):
+        def read_frame():
+            index = round(self.now * 10) + 1
+            self.now = index / 10
+            visible = index >= 180 and index != 245
+            row = frame(index, self.now, eligible=visible)
+            row['marker'] = {'detected': visible}
+            if index == 200:
+                row['pose']['candidates'][0]['rotation_vector_rad'] = [2.6, 0., 0.]
+            return row
+
+        reference = {}
+        with (TemporaryDirectory() as output,
+              patch('aruco_hover_demo.time.monotonic', side_effect=lambda: self.now),
+              patch('aruco_hover_demo.read_key', return_value=False)):
+            guide = HoverGuide(output, 'axes')
+            with patch.object(guide, 'cue', wraps=guide.cue) as cue:
+                config = collect_start(Mock(next=read_frame), None, .08, guide, reference, bench=True)
+        self.assertGreaterEqual(self.now, 29.6)
+        self.assertEqual(reference['required_steady_s'], 5.)
+        self.assertGreaterEqual(reference['longest_usable_s'], 5.)
+        self.assertTrue(all('number' not in call.kwargs for call in cue.call_args_list))
+        resets = [call.args[0] for call in cue.call_args_list if call.kwargs['progress'] == (0., 5.)]
+        self.assertIn('TAG LOOKS TILTED', resets)
+        self.assertIn('FIND THE TAG', resets)
+        np.testing.assert_allclose(config['origin_marker_camera_m'], [0, 0, .4])
+
     def test_axis_bench_rejects_reversed_onboard_direction_without_motion_commands(self):
         for reversed_axis in (False, True):
             with self.subTest(reversed_axis=reversed_axis):

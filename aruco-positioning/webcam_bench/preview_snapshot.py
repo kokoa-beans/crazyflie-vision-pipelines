@@ -24,22 +24,26 @@ def write_preview_snapshot(path, image, row):
     marker = row['marker'] or {}
     pose, quality = row['pose'], row['pose_quality']
     corners = [[x / width, y / height] for x, y in (marker.get('corners_px') or [])]
-    tilts = []
+    tilts, attitudes = [], []
     candidates = pose.get('candidates', [])
     if quality['position_eligible'] and candidates:
         best_error = candidates[0]['reprojection_rms_px']
         for candidate in candidates:
             if candidate['reprojection_rms_px'] - best_error >= .25:
                 break
-            body_up = underside_body_in_camera(candidate['rotation_vector_rad'])[2, 2]
-            tilts.append(math.degrees(math.acos(np.clip(body_up, -1., 1.))))
+            body = underside_body_in_camera(candidate['rotation_vector_rad'])
+            attitudes.append(body.tolist())
+            tilts.append(math.degrees(math.acos(np.clip(body[2, 2], -1., 1.))))
+    selected = quality.get('orientation_candidate_index')
+    if selected is not None and 0 < selected < len(attitudes):
+        attitudes.insert(0, attitudes.pop(selected))
 
     snapshot = dict(jpeg=base64.b64encode(jpg.tobytes()).decode('ascii'),
                     received_s=row['host_payload_received_s'], corners=corners, detected=marker.get('detected', False),
                     position_m=quality['translation_m'] if quality['position_eligible'] else None,
                     angles_deg=row['underside_angles_deg'] if quality['orientation_eligible'] else None,
                     orientation_tentative=quality['orientation_status'] == 'continuity_only',
-                    tilt_deg=[min(tilts), max(tilts)] if tilts else None)
+                    tilt_deg=[min(tilts), max(tilts)] if tilts else None, attitudes=attitudes)
     pending = path.with_suffix('.tmp')
     pending.write_text(json.dumps(snapshot, allow_nan=False))
     pending.replace(path)

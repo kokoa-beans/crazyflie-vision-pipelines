@@ -31,6 +31,7 @@ from flight_emergency_stop import (SafetyGate, ShutdownRequested, StopLatched, i
 POSE_TOLERANCE_M = .04
 DEFAULT_RADIO_URI = 'radio://0/90/2M/E7E7E7E704'
 START_TRACKING_S = 1.
+BENCH_START_TRACKING_S = 5.
 START_RADIUS_M = .02
 START_TILT_DEG = 12
 XY_LIMIT_M = .20
@@ -70,9 +71,9 @@ class HoverGuide(StageGuide):
         self.title = BENCH_TITLES[bench]
 
     def cue(self, action, instruction, *, stage='', color='blue', number='',
-            feed='POSITION FEED OFF', finished=False):
+            feed='POSITION FEED OFF', finished=False, progress=None):
         self.show(action, instruction, stage=stage or self.title, color=color,
-                  number=number, feed=feed, finished=finished, stop_button=True)
+                  number=number, feed=feed, finished=finished, stop_button=True, progress=progress)
 
     def check(self):
         if self.stop.exists():
@@ -179,15 +180,17 @@ def read_key(fd):
     return b't' in data.lower()
 
 
-def collect_start(camera, fd, rise_m, guide=None, reference=None):
-    deadline = time.monotonic() + 15
+def collect_start(camera, fd, rise_m, guide=None, reference=None, *, bench=False):
+    steady_s = BENCH_START_TRACKING_S if bench else START_TRACKING_S
+    deadline = None if bench else time.monotonic() + 15
     rows = deque()
     frames = detected_frames = 0
     longest = 0.
     detected = False
     last_received = None
     last_rejection = None
-    while time.monotonic() < deadline:
+    last_terminal_status = None
+    while deadline is None or time.monotonic() < deadline:
         read_controls(fd, guide)
         row = camera.next()
         now = time.monotonic()
@@ -198,40 +201,59 @@ def collect_start(camera, fd, rise_m, guide=None, reference=None):
             last_received = row['host_payload_received_s']
             if fresh_position(row, now) is None or not row.get('pose', {}).get('candidates'):
                 rows.clear()
+                if bench:
+                    last_rejection = None
             else:
-                if rows and row['host_payload_received_s'] - rows[-1]['host_payload_received_s'] > .25:
+                if rows and not 0 < last_received - rows[-1]['host_payload_received_s'] <= .25:
                     rows.clear()
                 rows.append(row)
-        while rows and now - rows[0]['host_payload_received_s'] > 1.5:
+        if bench and rows and now - rows[-1]['host_payload_received_s'] > .25:
+            rows.clear()
+        while rows and now - rows[0]['host_payload_received_s'] > steady_s + .5:
             rows.popleft()
-        while len(rows) > 8 and rows[-1]['host_payload_received_s'] - rows[1]['host_payload_received_s'] >= START_TRACKING_S:
+        while len(rows) > 8 and rows[-1]['host_payload_received_s'] - rows[1]['host_payload_received_s'] >= steady_s:
             rows.popleft()
         span = rows[-1]['host_payload_received_s'] - rows[0]['host_payload_received_s'] if rows else 0.
-        longest = max(longest, span)
-        if row is not None and len(rows) >= 8 and span >= START_TRACKING_S:
+        ready = len(rows) >= 8 and span >= steady_s
+        if row is not None and rows and (bench or ready):
             try:
                 config = start_frame(rows, rise_m)
             except StartReferenceError as error:
                 last_rejection = error
+                if bench:
+                    rows.clear()
+                    span = 0.
             else:
-                if reference is not None:
-                    reference.update(frames=frames, detected_frames=detected_frames, longest_usable_s=longest)
-                return config
-        if guide is not None:
+                last_rejection = None
+                if ready:
+                    if reference is not None:
+                        reference.update(frames=frames, detected_frames=detected_frames,
+                                         longest_usable_s=max(longest, span), required_steady_s=steady_s)
+                    return config
+        longest = max(longest, span)
+        if guide is not None or bench:
             if last_received is None or now - last_received > .25:
                 action, instruction = 'WAITING FOR VIDEO', 'Check that DroidCam is open and USB tethering is on.'
+            elif last_rejection is not None and (bench or rows):
+                action, instruction = last_rejection.title, last_rejection.hint
             elif rows and now - rows[-1]['host_payload_received_s'] <= .2:
-                if last_rejection is None:
-                    action, instruction = 'HOLD STILL', 'Keep the tag level and in the same spot until tracking is confirmed.'
-                else:
-                    action, instruction = last_rejection.title, last_rejection.hint
+                action, instruction = 'HOLD STILL', 'Keep the tag level and in the same spot until tracking is confirmed.'
             elif detected:
                 action = 'CHECK THE TAG'
                 instruction = 'The camera can see the tag but cannot tell where it is. Show all four corners and move away from glare.'
             else:
                 action, instruction = 'FIND THE TAG', 'Center the entire underside tag above the lens, facing the phone.'
-            guide.cue(action, instruction, number=max(1, math.ceil(deadline - now)),
-                      feed=f'Longest usable stretch {longest:.2f} s of {START_TRACKING_S:.0f} s needed')
+            if guide is not None and bench:
+                progress = math.floor(span * 10) / 10 if rows and now - last_received <= .25 else 0.
+                guide.cue(action, instruction, progress=(progress, steady_s), feed='Connects when the bar fills')
+            elif guide is not None:
+                guide.cue(action, instruction, number=max(1, math.ceil(deadline - now)),
+                          feed=f'Longest usable stretch {longest:.2f} s of {steady_s:.0f} s needed')
+            else:
+                status = (action, math.floor(span))
+                if status != last_terminal_status:
+                    print(f'{action} | {instruction} ({status[1]}/{steady_s:.0f} s steady)', flush=True)
+                    last_terminal_status = status
         if row is None:
             time.sleep(.01)
     if reference is not None:
@@ -656,7 +678,8 @@ def run_demo(args, output, report, guide=None):
                 guide.check()
                 guide.cue('STARTING CAMERA', 'Leave the phone facing up with DroidCam open. Keep the tag visible.')
             camera.start()
-            config = collect_start(camera, fd, args.rise_cm / 100, guide, report.setdefault('start_reference', {}))
+            config = collect_start(camera, fd, args.rise_cm / 100, guide,
+                                   report.setdefault('start_reference', {}), bench=bool(args.bench))
             report['frame'] = config
             if guide is not None:
                 guide.cue('CONNECTING RADIO', 'Keep the drone still at START while Crazyradio connects.',

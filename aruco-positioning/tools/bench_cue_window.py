@@ -3,6 +3,7 @@ import argparse
 import base64
 import io
 import json
+import math
 import os
 from pathlib import Path
 import textwrap
@@ -39,6 +40,16 @@ def render(state, width=1280, height=800, font_scale=None):
     if state.get('number'):
         text(height*.37, state['number'], 145, 10, '#ffdf77')
         instruction_y = height*.61
+    elif state.get('progress') is not None:
+        elapsed, target = state['progress']
+        text(height*.34, f'{elapsed:.1f} / {target:g} s steady', 39, 23, '#bdeaff')
+        left, right = round(width*.12), round(width*.88)
+        top, bottom = round(height*.42), round(height*.443)
+        draw.rectangle((left, top, right, bottom), fill='#172c3c')
+        if elapsed > 0:
+            fill_right = left + round((right - left) * min(elapsed / target, 1))
+            draw.rectangle((left, top, fill_right, bottom), fill='#74efbb')
+        instruction_y = height*.51
     else:
         instruction_y = height*.43
     text(instruction_y, state.get('instruction', ''), 31, 53)
@@ -86,6 +97,37 @@ def marker_readout(snapshot, current):
     return status, xyz, rotation, tilt_text
 
 
+def draw_tag_attitude(draw, attitudes, center, unit):
+    """Draw the estimated tag from the side at an angle to make tilt visible."""
+    outline = ((1, 1), (1, -1), (-1, -1), (-1, 1))
+    stroke = max(1, round(unit / 23))
+
+    def points(body, shape):
+        for forward, left in shape:
+            x, y, z = (axis[0] * forward + axis[1] * left for axis in body)
+            yield center[0] + unit * (.88 * x - .48 * y), center[1] + unit * (.28 * x + .54 * y - .78 * z)
+
+    body = attitudes[0]
+    x, y = body[0][0], body[1][0]
+    horizontal = math.hypot(x, y)
+    x, y = (x / horizontal, y / horizontal) if horizontal > 1e-6 else (1., 0.)
+    level = ((x, -y), (y, x), (0., 0.))
+    tag = list(points(body, outline))
+    draw.polygon(tag, fill='#174650')
+    for candidate in attitudes[1:]:
+        alternate = list(points(candidate, outline))
+        draw.line(alternate + alternate[:1], fill='#ffdf77', width=stroke)
+    draw.line(tag + tag[:1], fill='#74efbb', width=stroke)
+    aligned = list(points(level, outline))
+    for a, b in zip(aligned, aligned[1:] + aligned[:1]):
+        for segment in (0., .25, .5, .75):
+            start = tuple(p + (q - p) * segment for p, q in zip(a, b))
+            end = tuple(p + (q - p) * (segment + .14) for p, q in zip(a, b))
+            draw.line([start, end], fill='#adc8d7', width=stroke)
+    draw.polygon(list(points(body, ((.8, 0), (.25, .29), (.25, -.29)))), fill='#74efbb')
+    draw.line(list(points(body, ((.26, 0), (-.6, 0)))), fill='#74efbb', width=stroke)
+
+
 def render_dashboard(state, snapshot, width, height, current):
     sidebar = round(width * .43)
     scale = min(width / 1280, height / 800)
@@ -124,14 +166,30 @@ def render_dashboard(state, snapshot, width, height, current):
     status, xyz, rotation, tilt = marker_readout(snapshot, current)
     panel_top = top + view_height + round(17 * scale)
     text(left, panel_top, status, 23, '#74efbb' if current and snapshot['position_m'] else muted)
-    text(left, panel_top + round(34 * scale), xyz, 25)
-    text(left, panel_top + round(67 * scale), 'Tag center • X right, Y down in image, Z above phone', 17, muted)
-    text(left, panel_top + round(104 * scale), rotation, 24)
+    text(left, panel_top + round(34 * scale), xyz, 20)
+    text(left, panel_top + round(63 * scale), 'X right • Y down • Z above phone', 14, muted)
+    text(left, panel_top + round(96 * scale), rotation, 18)
     angle_caption = 'Angles from the first clear view'
     if current and snapshot['orientation_tentative'] and snapshot['angles_deg'] is not None:
         angle_caption = 'Tentative angles from the first clear view'
-    text(left, panel_top + round(136 * scale), angle_caption, 17, muted)
-    text(left, panel_top + round(164 * scale), tilt, 18, muted)
+    text(left, panel_top + round(122 * scale), angle_caption, 14, muted)
+    text(left, panel_top + round(154 * scale), tilt, 15, muted)
+
+    viewer_left = left + round(view_width * .61)
+    viewer_mid = (viewer_left + right) / 2
+    draw.rounded_rectangle((viewer_left, panel_top, right, panel_top + round(202 * scale)),
+                           radius=round(9 * scale), fill='#102a3a')
+    text(viewer_mid, panel_top + round(12 * scale), 'Tag orientation', 21, anchor='mt')
+    attitudes = snapshot.get('attitudes') if current else None
+    if attitudes:
+        draw_tag_attitude(draw, attitudes, (viewer_mid, panel_top + 97 * scale), unit=50 * scale)
+        text(viewer_mid, panel_top + round(156 * scale), 'Dashed line = level', 15, muted, 'mt')
+        if len(attitudes) > 1:
+            text(viewer_mid, panel_top + round(177 * scale), 'Amber = another angle', 14, '#ffdf77', 'mt')
+        else:
+            text(viewer_mid, panel_top + round(177 * scale), 'Arrow points to the tag top', 14, muted, 'mt')
+    else:
+        text(viewer_mid, panel_top + round(93 * scale), 'Waiting for a usable tag', 16, muted, 'mm')
     return canvas
 
 

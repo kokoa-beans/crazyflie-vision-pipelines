@@ -17,9 +17,9 @@ class StageGuide:
         self.current = {}
 
     def show(self, action, instruction='', stage='', color='blue', number='', feed='FEED OFF', finished=False,
-             stop_button=False):
+             stop_button=False, progress=None):
         current = dict(action=action, instruction=instruction, stage=stage, color=color,
-                       number=str(number), feed=feed, finished=finished, stop_button=stop_button)
+                       number=str(number), feed=feed, finished=finished, stop_button=stop_button, progress=progress)
         if self.current == current:
             return
         temp = self.state.with_suffix('.tmp')
