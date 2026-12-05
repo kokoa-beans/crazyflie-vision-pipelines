@@ -9,7 +9,7 @@ import numpy as np
 
 DICTIONARY = "DICT_4X4_50"
 TARGET_ID = 1
-CORNER_MODES = ('legacy', 'scale-aware-v2', 'fast')
+CORNER_MODES = ('legacy', 'scale-aware-v2', 'fast', 'fast-close')
 PHASES = (
     ("near_static", "Fix the marker near the camera. Keep both camera and marker still."),
     ("far_static", "Fix the marker at the FARTHEST intended position. Keep it still."),
@@ -82,7 +82,8 @@ not an airborne marker. Do not attach the phone to the drone.</p></html>\n''')
 
 
 class Tracker:
-    def __init__(self, marker_id=TARGET_ID, *, refinement=None, adaptive_window_min=None):
+    def __init__(self, marker_id=TARGET_ID, *, refinement=None, adaptive_window_min=None,
+                 adaptive_window_max=None):
         if not 0 <= marker_id < 50:
             raise ValueError("marker id must be in [0, 49]")
         self.marker_id = marker_id
@@ -93,6 +94,8 @@ class Tracker:
         self.parameters.cornerRefinementMethod = cv2.aruco.CORNER_REFINE_SUBPIX if refinement is None else refinement
         if adaptive_window_min is not None:
             self.parameters.adaptiveThreshWinSizeMin = adaptive_window_min
+        if adaptive_window_max is not None:
+            self.parameters.adaptiveThreshWinSizeMax = adaptive_window_max
         self.detector = (cv2.aruco.ArucoDetector(self.dictionary, self.parameters)
                          if hasattr(cv2.aruco, "ArucoDetector") else None)
 

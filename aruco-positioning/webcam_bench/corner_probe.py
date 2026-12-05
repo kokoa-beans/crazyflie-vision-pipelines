@@ -78,17 +78,24 @@ class FastTracker(Tracker):
         self.half = Tracker(marker_id, refinement=cv2.aruco.CORNER_REFINE_NONE)
 
     def detect(self, gray):
+        detection = self.detect_downscaled(gray, self.half, 2, self.min_half_edge_px)
+        if detection is None:
+            return super().detect(gray)
+        return detection
+
+    def detect_downscaled(self, gray, tracker, divisor, min_edge_px):
         height, width = gray.shape
-        if min(height, width) < 2:
-            return super().detect(gray)
-        small = cv2.resize(gray, (width // 2, height // 2), interpolation=cv2.INTER_AREA)
-        corners, ids, rejected = self.half.detect(small)
-        if ids is None or np.count_nonzero(ids == self.marker_id) != 1:
-            return super().detect(gray)
-        target = corners[np.flatnonzero(ids == self.marker_id)[0]].reshape(4, 2)
+        if min(height, width) < divisor:
+            return None
+        small = cv2.resize(gray, (width // divisor, height // divisor), interpolation=cv2.INTER_AREA)
+        corners, ids, rejected = tracker.detect(small)
+        targets = np.flatnonzero(ids == self.marker_id) if ids is not None else []
+        if len(targets) != 1:
+            return None
+        target = corners[targets[0]].reshape(4, 2)
         min_edge = np.linalg.norm(target - np.roll(target, 1, axis=0), axis=1).min()
-        if min_edge < self.min_half_edge_px:
-            return super().detect(gray)
+        if min_edge < min_edge_px:
+            return None
 
         scale = np.asarray((width / small.shape[1], height / small.shape[0]))
         refined = []
@@ -96,6 +103,25 @@ class FastTracker(Tracker):
             native = (points.reshape(4, 2) + .5) * scale - .5
             result, details = ScaleAwareTracker.refine(gray, native)
             if details['fallback_reason']:
-                return super().detect(gray)
+                return None
             refined.append(result.reshape(1, 4, 2))
         return refined, ids, rejected
+
+
+class CloseRangeTracker(FastTracker):
+    """An opt-in diagnostic search for a large tag missed by fast mode."""
+
+    def __init__(self, marker_id=1):
+        super().__init__(marker_id)
+        self.quarter = Tracker(marker_id, refinement=cv2.aruco.CORNER_REFINE_NONE,
+                               adaptive_window_max=63)
+
+    def detect(self, gray):
+        original = super().detect(gray)
+        ids = original[1]
+        if ids is not None and np.any(ids == self.marker_id):
+            return original
+
+        # 50 pixels at quarter size is about 200 in the input frame.
+        recovered = self.detect_downscaled(gray, self.quarter, 4, 50)
+        return original if recovered is None else recovered

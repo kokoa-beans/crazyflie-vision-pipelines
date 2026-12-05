@@ -37,6 +37,20 @@ The physical sweeps followed different motions. On a paired offline replay of th
 
 The lowest local screening pass rate was 83.8% near 44.5 cm of raw estimated depth, using an 80-sample window. Frames with no detection have unknown depth. The test measures tracking availability and host processing time. Absolute height accuracy, exposure delay, radio delivery and estimator response remain unmeasured in this run.
 
+## ArUco close-up replay — 2026-12-05
+
+The latest camera-only sweep had a 48.56 s gap between usable positions, from 2.71 to 51.27 s into the stream. Of the 668 processed frames inside the gap, 508 had no detection, 158 failed the corner fit, and two were reacquiring. Several saved frames showed the complete tag, filling about 680 pixels across. On the same saved images, widening the search windows recovered ten detections that `fast` missed. All ten still failed the position fit. In one close-up, the observed corners missed the flat-square fit by 3.16 pixels. Perfect synthetic corners projected with the same estimated pose and calibration fit within 0.001 pixels. This confirms that the pose solver can handle that synthetic setup. The footage does not isolate paper shape, close-focus optics, or calibration error as the cause of the remaining mismatch. [Replay inputs and results](evidence/aruco_close_replay_20261205.json)
+
+The opt-in `fast-close` mode adds a quarter-resolution search with wider thresholding windows after `fast` misses the target. It requires a large, unique tag and uses the existing full-resolution corner refinement and position checks. In the paired replay, it retained every position that passed geometry with `fast`.
+
+| Saved frames | Tag detections, `fast` → `fast-close` | Position geometry passes, `fast` → `fast-close` |
+| --- | ---: | ---: |
+| Latest sweep, 29 JPEGs | 15 → 24 | 5 → 5 |
+| Four Dec. 3 sweeps, 116 JPEGs | 102 → 104 | 101 → 101 |
+| All 11 sweeps, 286 JPEGs | 176 → 214 | 142 → 148 |
+
+The additional pass added roughly 6–10 ms on prior misses across the per-capture medians. The same saved images were used to tune the fallback. This offline replay measures individual frames. Tracking continuity and accuracy on the new mode still need a camera-only measurement. The clean ArUco test suite had 184 passes and one skip. [Camera-only comparison](../aruco-positioning/docs/camera_benches.md#compare-detector-modes-during-a-sweep)
+
 <a id="propellers-off-aruco-position-check--2026-12-04"></a>
 
 ## ArUco position check — 2026-12-04

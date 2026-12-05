@@ -6,7 +6,8 @@ import cv2
 import numpy as np
 
 from webcam_bench.core import Tracker, marker_image
-from webcam_bench.corner_probe import FastTracker, ScaleAwareTracker
+from webcam_bench.corner_probe import CloseRangeTracker, FastTracker, ScaleAwareTracker
+from webcam_bench.usb import marker_tracker
 
 
 def scene(side=80, marker_id=1):
@@ -36,6 +37,36 @@ class CornerProbeTests(unittest.TestCase):
                 self.assertEqual(FastTracker().observe(image)['target_count'], count)
                 self.assertEqual([call.args[1].shape for call in detector.call_args_list],
                                  [(120, 160), (240, 320)])
+
+    def test_close_mode_preserves_existing_detections(self):
+        tracker = marker_tracker('fast-close')
+        with patch.object(tracker.quarter, 'detect') as fallback:
+            for image in (scene(24), scene(80)):
+                self.assertEqual(tracker.observe(image), FastTracker().observe(image))
+            duplicate = scene(80)
+            duplicate[80:160, 225:305] = marker_image(1, 80, 0)
+            self.assertEqual(tracker.observe(duplicate)['target_count'], 2)
+        fallback.assert_not_called()
+
+    def test_close_mode_recovers_only_large_unique_markers_after_a_miss(self):
+        tracker = CloseRangeTracker()
+        self.assertEqual(tracker.quarter.parameters.adaptiveThreshWinSizeMax, 63)
+        for edge, finds_target in ((120, False), (240, True)):
+            image = np.full((480, 640), 255, np.uint8)
+            image[100:100+edge, 120:120+edge] = marker_image(1, edge, 0)
+            with self.subTest(edge=edge), patch.object(FastTracker, 'detect', return_value=([], None, [])):
+                observation = tracker.observe(image)
+            self.assertEqual(observation['detected'], finds_target)
+            if finds_target:
+                expected = Tracker().observe(image)
+                np.testing.assert_allclose(observation['corners_px'], expected['corners_px'], atol=.1)
+
+    def test_close_mode_does_not_recover_blank_or_wrong_id(self):
+        tracker = CloseRangeTracker()
+        image = np.full((480, 640), 255, np.uint8)
+        self.assertFalse(tracker.observe(image)['detected'])
+        image[100:340, 120:360] = marker_image(2, 240, 0)
+        self.assertFalse(tracker.observe(image)['detected'])
 
     def test_legacy_default_unchanged_and_candidate_has_separate_parameters(self):
         legacy=Tracker(); candidate=ScaleAwareTracker()

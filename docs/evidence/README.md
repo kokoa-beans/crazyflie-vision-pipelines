@@ -7,6 +7,7 @@ The files below contain aggregate results from local experiments. Raw camera ima
 | Dataset | Evidence | Limits |
 | --- | --- | --- |
 | [aruco_detector_replay.json](aruco_detector_replay.json) | Same 87 motion-sweep and 34 alignment JPEGs in each detector mode | Paired offline replay. The motion images were used during tuning. |
+| [aruco_close_replay_20261205.json](aruco_close_replay_20261205.json) | Paired offline close-up detector replay and full-run dropout counts | Sparse JPEGs measure detection and single-frame geometry. They were used to tune the fallback. |
 | [aruco_bench_20261204.json](aruco_bench_20261204.json) | Binned camera and onboard positions from 600 matched pairs, plus three stop observations | The sweep recorded zero motor output. Photos show propellers attached in the sweep and stop sessions. Stop times include telemetry sampling and return delay. |
 | [aruco_distance.json](aruco_distance.json) | Physical stationary detection and accepted-XYZ counts, after 10 seconds | All processed frames are the denominator. Reference distances are unknown; acceptance is not accuracy. |
 | [corner_benchmark.json](corner_benchmark.json) | Synthetic known-corner RMS medians at eight marker sizes | Detected cases only. Development data reused; not physical XYZ validation. |

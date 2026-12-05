@@ -1,0 +1,225 @@
+{
+  "schema_version": "readme-evidence.v1",
+  "source_date": "2026-12-05",
+  "latest_full_capture": {
+    "session": "iphone-aruco-height-20261205-005936-855122",
+    "processed_frames": 874,
+    "detected_frames": 358,
+    "position_eligible_frames": 169,
+    "largest_gap_between_accepted_positions": {
+      "start_s": 2.714,
+      "end_s": 51.275,
+      "duration_s": 48.561,
+      "processed_frames_between": 668,
+      "rejection_reasons": {
+        "missing_marker": 508,
+        "large_reprojection_error": 158,
+        "position_reacquiring": 2
+      }
+    }
+  },
+  "replay": {
+    "scope": "The same saved, hash-verified JPEGs at 1920x1080. OpenCV ran one thread; detector order alternated. Position geometry omits temporal eligibility. Timing is the added median detector time on previous misses, per capture.",
+    "opencv": "4.6.0",
+    "threshold_experiment_latest_clip": {
+      "native_fast_detections": 15,
+      "extra_large_tag_detections_on_fast_misses_with_wider_half_resolution_windows": 10,
+      "extra_geometry_passes_from_wider_half_resolution_windows": 0
+    },
+    "flat_corner_sanity_check": {
+      "source": "Latest clip, saved frame 533. The reference corners were generated using the same calibrated camera and estimated near-camera pose.",
+      "observed_fit_rms_px": 3.1636,
+      "ideal_fit_rms_px": 0.000216
+    },
+    "runs": [
+      {
+        "session": "iphone-aruco-height-20261203-015901-172414",
+        "jpeg_frames": 29,
+        "fast": {
+          "detected": 22,
+          "position_geometry_pass": 22
+        },
+        "fast_close": {
+          "detected": 24,
+          "position_geometry_pass": 22
+        },
+        "paired_detection_delta_ms_on_fast_misses_median": 7.05,
+        "source_sha256": {
+          "height_report.json": "a14b11b68c1c87ee1b80670c6f791424ec4deacd54bfaebc67ab9dd3c1bc722c",
+          "trial-01/frames.jsonl": "8aff120797341cf7957c0691824e99b52ff7f4abc00266f5bce8ad1a87526c94"
+        }
+      },
+      {
+        "session": "iphone-aruco-height-20261203-020052-288477",
+        "jpeg_frames": 29,
+        "fast": {
+          "detected": 26,
+          "position_geometry_pass": 26
+        },
+        "fast_close": {
+          "detected": 26,
+          "position_geometry_pass": 26
+        },
+        "paired_detection_delta_ms_on_fast_misses_median": 7.4,
+        "source_sha256": {
+          "height_report.json": "013e579a448e11afd1fa58f22a08c802bdc8e6440b9e7e6fe2304fa2a5dbea7c",
+          "trial-01/frames.jsonl": "1707873f118b3af7506a8993b2407ac3d21f909084a05a6c75b848d8aed50c6b"
+        }
+      },
+      {
+        "session": "iphone-aruco-height-20261203-020215-777980",
+        "jpeg_frames": 29,
+        "fast": {
+          "detected": 25,
+          "position_geometry_pass": 24
+        },
+        "fast_close": {
+          "detected": 25,
+          "position_geometry_pass": 24
+        },
+        "paired_detection_delta_ms_on_fast_misses_median": 9.79,
+        "source_sha256": {
+          "height_report.json": "e7512fae5dc41aef181ec2cb9e8e1195e3039db6aed23278c79ffcc8aa39b925",
+          "trial-01/frames.jsonl": "21832cc1e0b9b92c79f5771af09d5b829c8b495724d29bb3bf9909a6c2c0dc25"
+        }
+      },
+      {
+        "session": "iphone-aruco-height-20261203-025026-883236",
+        "jpeg_frames": 29,
+        "fast": {
+          "detected": 29,
+          "position_geometry_pass": 29
+        },
+        "fast_close": {
+          "detected": 29,
+          "position_geometry_pass": 29
+        },
+        "paired_detection_delta_ms_on_fast_misses_median": null,
+        "source_sha256": {
+          "height_report.json": "6d973a76346a0e46431eb7ca7e041a86620075a224db5cc8b873954d5e12b14a",
+          "trial-01/frames.jsonl": "d906381074dd02f189baf066fce2713b0677e6b15eeb7eeac8f6ad7c1b842605"
+        }
+      },
+      {
+        "session": "iphone-aruco-height-20261205-003935-457573",
+        "jpeg_frames": 19,
+        "fast": {
+          "detected": 9,
+          "position_geometry_pass": 1
+        },
+        "fast_close": {
+          "detected": 10,
+          "position_geometry_pass": 1
+        },
+        "paired_detection_delta_ms_on_fast_misses_median": 7.71,
+        "source_sha256": {
+          "height_report.json": "c369a90cef7a1c5c1174ecd2b34a35d2d72c08b08a4f82ac761ebceff7b67097",
+          "trial-01/frames.jsonl": "1f56fa50c4bbfaa431d8170dc4c3ad02e70685a28a56bae70a1096b43b216251"
+        }
+      },
+      {
+        "session": "iphone-aruco-height-20261205-004028-911633",
+        "jpeg_frames": 28,
+        "fast": {
+          "detected": 11,
+          "position_geometry_pass": 2
+        },
+        "fast_close": {
+          "detected": 17,
+          "position_geometry_pass": 3
+        },
+        "paired_detection_delta_ms_on_fast_misses_median": 7.9,
+        "source_sha256": {
+          "height_report.json": "1f73cf9e548c965a081aa02e03afecdaacf66b50257d547438790924c3a8ae6f",
+          "trial-01/frames.jsonl": "d55e7d460fb0d9584ef0965273d40b2c43f22e14d2670d27c2818d906de72f7c"
+        }
+      },
+      {
+        "session": "iphone-aruco-height-20261205-004138-869083",
+        "jpeg_frames": 29,
+        "fast": {
+          "detected": 6,
+          "position_geometry_pass": 4
+        },
+        "fast_close": {
+          "detected": 15,
+          "position_geometry_pass": 6
+        },
+        "paired_detection_delta_ms_on_fast_misses_median": 6.96,
+        "source_sha256": {
+          "height_report.json": "47d4685ecc78cdd94ba7a40f780268d51ce3828ea11ebfdc644107a78c46f6f3",
+          "trial-01/frames.jsonl": "25bba417de125fab26dc32d5c264a5779d82227fc652fa9abb8c9a127acf0f92"
+        }
+      },
+      {
+        "session": "iphone-aruco-height-20261205-004432-775376",
+        "jpeg_frames": 29,
+        "fast": {
+          "detected": 16,
+          "position_geometry_pass": 14
+        },
+        "fast_close": {
+          "detected": 18,
+          "position_geometry_pass": 16
+        },
+        "paired_detection_delta_ms_on_fast_misses_median": 7.7,
+        "source_sha256": {
+          "height_report.json": "fca452eeb92a3af68ac92a5204f8d7b18655338e68f22fff44b0444faec457d6",
+          "trial-01/frames.jsonl": "1b339432ffe9dbd5205d4e9d10f7541781b605eecdba3068551c482831da8f27"
+        }
+      },
+      {
+        "session": "iphone-aruco-height-20261205-004752-523161",
+        "jpeg_frames": 7,
+        "fast": {
+          "detected": 1,
+          "position_geometry_pass": 1
+        },
+        "fast_close": {
+          "detected": 2,
+          "position_geometry_pass": 2
+        },
+        "paired_detection_delta_ms_on_fast_misses_median": 5.69,
+        "source_sha256": {
+          "height_report.json": "d12c503c3dc2c0452b1e2dbe48b82ba275e019560df8513959152968a1ec86d2",
+          "trial-01/frames.jsonl": "0711245eca036d8ae08996e4eb7b9ab9863ec29113a85989da1b77aea50b352b"
+        }
+      },
+      {
+        "session": "iphone-aruco-height-20261205-004832-548138",
+        "jpeg_frames": 29,
+        "fast": {
+          "detected": 16,
+          "position_geometry_pass": 14
+        },
+        "fast_close": {
+          "detected": 24,
+          "position_geometry_pass": 14
+        },
+        "paired_detection_delta_ms_on_fast_misses_median": 8.44,
+        "source_sha256": {
+          "height_report.json": "13ba956f2462d1d8cd4b72864d1512c943025c9cd80d4846497cc4720a53cf25",
+          "trial-01/frames.jsonl": "a88763dd0819e918af527903c6f4f44ae326b5700da9397c287311f346968fc8"
+        }
+      },
+      {
+        "session": "iphone-aruco-height-20261205-005936-855122",
+        "jpeg_frames": 29,
+        "fast": {
+          "detected": 15,
+          "position_geometry_pass": 5
+        },
+        "fast_close": {
+          "detected": 24,
+          "position_geometry_pass": 5
+        },
+        "paired_detection_delta_ms_on_fast_misses_median": 7.71,
+        "source_sha256": {
+          "height_report.json": "2bd78d7b2c7b5c72eddf941c3c17cb04b70845a784ca541a33b5395e0f2a73f3",
+          "trial-01/frames.jsonl": "21bc7452f4f78601e6930bd46d710c9ba5d425370190e4f2164fcda329faf792"
+        }
+      }
+    ],
+    "limits": "The saved JPEGs were used to tune the fallback. The samples do not establish continuous tracking, physical accuracy, or which optical or marker effects caused the remaining fit errors."
+  }
+}

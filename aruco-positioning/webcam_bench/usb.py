@@ -36,6 +36,9 @@ def marker_tracker(corner_mode):
     if corner_mode == "fast":
         from .corner_probe import FastTracker
         return FastTracker()
+    if corner_mode == "fast-close":
+        from .corner_probe import CloseRangeTracker
+        return CloseRangeTracker()
     raise ValueError("unknown marker corner mode")
 
 

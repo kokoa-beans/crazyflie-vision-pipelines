@@ -22,6 +22,8 @@ Use `--seconds` to change the capture duration, `--photo-every-s` to change the 
 
 `fast` searches at half resolution, then refines corners in the original image. It falls back to a full-resolution search for weak or ambiguous detections. The report includes detection and screened XYZ counts, the longest observed gap without screened XYZ, and p95 JPEG-arrival-to-pose time on the laptop. For a live comparison, rerun with `--corner-mode legacy` and sweep through the same range under the same lighting.
 
+For close-up diagnosis, `--corner-mode fast-close` adds a quarter-resolution pass with wider thresholding windows when `fast` misses the target. It only accepts a large, unique tag from the extra search. Use the camera-only test to compare marker detection and the `large_reprojection_error` count. On the December 5 replay the extra pass found more tags, while the closest views still failed the position fit. A fresh matte print on rigid backing at the same measured camera distance can help separate marker shape from focus and calibration. [Close-up replay results](../../docs/validation.md#aruco-close-up-replay--2026-12-05)
+
 ## Markerless iPhone pose bench
 
 This first pass tests whether the phone can see enough detail to estimate the powered-off drone's pose. It uses the four motor hubs as manual image landmarks. The pose solver assumes a flat square and uses the measured distance between opposite motor shafts for scale. Keep the battery disconnected and all four propellers removed. No paper tag or radio connection is needed.
