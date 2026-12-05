@@ -252,7 +252,7 @@ def stream_usb(args):
         if args.save_frame_every:
             (output/"samples").mkdir()
         with (output/"frames.jsonl").open("x") as log, (output/"host_rejections.jsonl").open("x") as rejected:
-            while time.monotonic()-began < args.seconds:
+            while args.seconds == 0 or time.monotonic()-began < args.seconds:
                 waiting_started = time.monotonic()
                 if receiver:
                     packet = receiver.take(timeout=.1)

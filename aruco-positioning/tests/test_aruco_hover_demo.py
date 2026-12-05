@@ -147,7 +147,7 @@ class HoverDemoTests(unittest.TestCase):
             start.assert_not_called()
             self.cf.high_level_commander.takeoff.assert_not_called()
 
-    def test_flight_window_shows_readiness_and_each_flight_phase(self):
+    def test_flight_window_waits_past_old_preflight_deadline_and_shows_each_phase(self):
         demo = Mock(phase='preflight', healthy_since=None, last_pose_s=8., rise_m=.08, pose=[0, 0, .04])
         phases = [('preflight', None), ('preflight', 5.), ('takeoff', 5.), ('hold', 5.),
                   ('land', 5.), ('stopping', 5.), ('landed', 5.)]
@@ -158,7 +158,8 @@ class HoverDemoTests(unittest.TestCase):
         demo.tick.side_effect = update
         guide = Mock()
         with patch('aruco_hover_demo.read_key', return_value=False), \
-                patch('aruco_hover_demo.time.monotonic', return_value=8.), patch('aruco_hover_demo.time.sleep'):
+                patch('aruco_hover_demo.time.monotonic', side_effect=[0., 35., 36., 37., 38., 39., 40., 41.]), \
+                patch('aruco_hover_demo.time.sleep'):
             run_loop(demo, Mock(), Mock(), dict(state=(8., {}), variance=(8., ()), input_s=8.), None, guide)
         self.assertEqual([call.args[0] for call in guide.cue.call_args_list],
                          ['HOLD STILL', 'READY FOR TAKEOFF', 'TAKING OFF', 'HOVERING', 'LANDING', 'CONFIRMING LANDING'])
@@ -209,28 +210,30 @@ class PropsOffBenchTests(unittest.TestCase):
             self.assertTrue(guide.current['finished'])
             self.assertEqual(guide.current['action'], 'CHECK PASSED')
 
-    def test_start_timeout_reports_short_tracking_streak_and_shows_next_action(self):
+    def test_flight_start_waits_for_usable_frames_past_old_timeout(self):
         def read_frame():
             index = round(self.now * 10) + 1
+            if index > 200:
+                raise AssertionError('steady test frames should already have been accepted')
             self.now = index / 10
-            return dict(frame(index, self.now, eligible=5 <= index <= 10),
-                        marker=dict(detected=4 <= index <= 10))
+            if index <= 3:
+                return None
+            return dict(frame(index, self.now, eligible=5 <= index <= 10 or index >= 170),
+                        marker=dict(detected=4 <= index <= 10 or index >= 170))
 
         reference = {}
         with (TemporaryDirectory() as output,
               patch('aruco_hover_demo.time.monotonic', side_effect=lambda: self.now),
               patch('aruco_hover_demo.read_key', return_value=False)):
-            guide = HoverGuide(output, 'axes')
+            guide = HoverGuide(output)
             with patch.object(guide, 'cue', wraps=guide.cue) as cue:
-                with self.assertRaisesRegex(TimeoutError, 'longest usable stretch 0.50 s'):
-                    collect_start(Mock(next=read_frame), None, .08, guide, reference)
+                config = collect_start(Mock(next=read_frame), None, .08, guide, reference)
                 actions = {call.args[0] for call in cue.call_args_list}
-            self.assertEqual(actions, {'FIND THE TAG', 'CHECK THE TAG', 'HOLD STILL'})
-            self.assertTrue(reference['timed_out'])
-            self.assertEqual(reference['detected_frames'], 7)
-            guide.finish_bench({'status': 'failed', 'start_reference': reference})
-            self.assertEqual(guide.current['action'], 'TAG CHECK TIMED OUT')
-            self.assertIn('0.50 s of 1 s needed', guide.current['feed'])
+            self.assertEqual(actions, {'WAITING FOR VIDEO', 'FIND THE TAG', 'CHECK THE TAG', 'HOLD STILL'})
+            self.assertTrue(all('number' not in call.kwargs for call in cue.call_args_list))
+        self.assertGreaterEqual(self.now, 18.)
+        self.assertEqual(reference['required_steady_s'], 1.)
+        np.testing.assert_allclose(config['origin_marker_camera_m'], [0, 0, .4])
 
     def test_start_retries_a_moving_tag_until_it_settles(self):
         def read_frame():
@@ -249,26 +252,28 @@ class PropsOffBenchTests(unittest.TestCase):
         self.assertGreaterEqual(self.now, 2.3)
         np.testing.assert_allclose(config['origin_marker_camera_m'], [0, 0, .55])
 
-    def test_tilt_timeout_shows_a_plain_language_fix(self):
+    def test_tilt_shows_a_plain_language_fix_while_waiting_for_level_frames(self):
         def read_frame():
             index = round(self.now * 10) + 1
+            if index > 200:
+                raise AssertionError('level test frames should already have been accepted')
             self.now = index / 10
             row = frame(index, self.now)
             row['marker'] = {'detected': True}
-            row['pose']['candidates'][0]['rotation_vector_rad'] = [2.6, 0., 0.]
+            if index <= 170:
+                row['pose']['candidates'][0]['rotation_vector_rad'] = [2.6, 0., 0.]
             return row
 
         reference = {}
         with (TemporaryDirectory() as output,
               patch('aruco_hover_demo.time.monotonic', side_effect=lambda: self.now),
               patch('aruco_hover_demo.read_key', return_value=False)):
-            guide = HoverGuide(output, 'axes')
-            with self.assertRaisesRegex(TimeoutError, 'level check allows 12°'):
-                collect_start(Mock(next=read_frame), None, .08, guide, reference)
-            guide.finish_bench({'status': 'failed', 'start_reference': reference})
-            self.assertEqual(guide.current['action'], 'TAG LOOKS TILTED')
-            self.assertIn('Point the phone camera straight up', guide.current['instruction'])
-            self.assertIn('12°', reference['last_reference_rejection'])
+            guide = Mock()
+            collect_start(Mock(next=read_frame), None, .08, guide, reference)
+        self.assertGreaterEqual(self.now, 18.1)
+        tilt_cue = next(call for call in guide.cue.call_args_list if call.args[0] == 'TAG LOOKS TILTED')
+        self.assertIn('Point the phone camera straight up', tilt_cue.args[1])
+        self.assertEqual(tilt_cue.kwargs['progress'], (0., 1.))
 
     def test_bench_start_waits_past_old_timeout_and_restarts_the_five_second_hold(self):
         def read_frame():

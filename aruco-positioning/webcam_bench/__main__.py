@@ -205,7 +205,7 @@ def main(argv=None):
     usb.add_argument("--port", type=int, default=4747)
     usb.add_argument("--width", type=int, default=1920)
     usb.add_argument("--height", type=int, default=1080)
-    usb.add_argument("--seconds", type=float, default=30)
+    usb.add_argument("--seconds", type=float, default=30, help="capture duration in seconds; 0 runs until stopped")
     usb.add_argument("--output", type=Path, required=True)
     usb.add_argument("--preview", action="store_true")
     usb.add_argument("--bench-preview", action="store_true", help="share the latest camera view with the bench window")
@@ -264,8 +264,8 @@ def main(argv=None):
         except (OSError, ValueError) as error:
             parser.error(str(error))
     if args.command == "usb-stream":
-        if not math.isfinite(args.seconds) or not 0 < args.seconds <= 3600:
-            parser.error("seconds must be finite and in (0, 3600]")
+        if not math.isfinite(args.seconds) or not 0 <= args.seconds <= 3600:
+            parser.error("seconds must be finite and between 0 and 3600; 0 runs until stopped")
         if not math.isfinite(args.save_frame_every) or args.save_frame_every < 0:
             parser.error("save-frame-every must be finite and nonnegative")
         if not math.isfinite(args.max_host_frame_age_ms) or args.max_host_frame_age_ms <= 0:

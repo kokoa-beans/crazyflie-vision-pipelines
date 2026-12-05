@@ -11,6 +11,7 @@ from unittest.mock import Mock, patch
 import cv2
 import numpy as np
 
+from webcam_bench.__main__ import main
 from webcam_bench.usb import MultipartJPEG, stream_usb, usb_route
 
 
@@ -149,6 +150,35 @@ class USBStreamingTests(unittest.TestCase):
             for row in saved:
                 self.assertEqual((output/row['saved_frame']).read_bytes(),jpeg())
                 self.assertEqual(row['source_dimensions'],[48,32])
+
+    def test_zero_capture_duration_keeps_recording_until_interrupted(self):
+        with tempfile.TemporaryDirectory() as temp:
+            output = Path(temp) / 'receive'
+            route = {'source_address': '172.20.10.4', 'interface': 'enx-test', 'driver': 'ipheth'}
+            response = Mock(status=200)
+            response.getheader.return_value = 'multipart/x-mixed-replace;boundary=--dcmjpeg'
+            connection = Mock()
+            connection.getresponse.return_value = response
+            clock = Mock(return_value=100.)
+            frames = iter((100., 1001.))
+
+            def next_frame():
+                timestamp = next(frames, None)
+                if timestamp is None:
+                    raise KeyboardInterrupt
+                clock.return_value = timestamp
+                return jpeg()
+
+            with patch('webcam_bench.usb.usb_route', return_value=route), \
+                    patch('webcam_bench.usb.http.client.HTTPConnection', return_value=connection), \
+                    patch.object(MultipartJPEG, 'frame', side_effect=next_frame), \
+                    patch('webcam_bench.usb.time.monotonic', clock), patch('builtins.print'):
+                code = main(['usb-stream', '--seconds', '0', '--receive-mode', 'sequential', '--output', str(output)])
+                self.assertEqual(code, 130)
+            report = json.loads((output / 'summary.json').read_text())
+            self.assertEqual(report['status'], 'interrupted')
+            self.assertEqual(report['frames'], 2)
+            self.assertEqual(report['max_receive_gap_ms'], 901000.)
 
 
 if __name__=='__main__':

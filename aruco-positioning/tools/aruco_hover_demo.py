@@ -94,21 +94,8 @@ class HoverGuide(StageGuide):
             instruction = 'The Crazyflie reported zero motor output and a locked supervisor.'
         if report.get('error'):
             instruction = report['error'].split(': ', 1)[-1]
-        reference = report.get('start_reference')
-        if reference and reference.get('timed_out'):
-            action = 'TAG CHECK TIMED OUT'
-            instruction = ('Center the full tag above the lens. Keep it level and still. '
-                           'Move away from glare and make sure all four corners are visible.')
-            feed = (f"Tag seen in {reference['detected_frames']}/{reference['frames']} frames  •  "
-                    f"Longest usable stretch {reference['longest_usable_s']:.2f} s of {START_TRACKING_S:.0f} s needed")
-            if reference.get('last_reference_hint'):
-                action = reference['last_reference_title']
-                instruction = reference['last_reference_hint']
-                feed = 'Stopped before connecting to the Crazyflie'
-        else:
-            feed = 'Summary path printed in the terminal'
         self.cue(action, instruction, color='green' if passed else 'red',
-                 feed=feed, finished=True)
+                 feed='Summary path printed in the terminal', finished=True)
 
     def finish_flight(self, report):
         status = report['status']
@@ -121,13 +108,11 @@ class HoverGuide(StageGuide):
             action = 'SESSION STOPPED'
             instruction = 'The operator stopped the session.'
         else:
-            reference = report.get('start_reference', {})
-            action = reference.get('last_reference_title', 'HOVER STOPPED')
-            instruction = reference.get('last_reference_hint') or report['error'].split(': ', 1)[-1]
+            action = 'HOVER STOPPED'
+            instruction = report['error'].split(': ', 1)[-1]
             instruction = {
                 'ArUco position timed out': 'The camera stopped providing usable tag positions.',
                 'onboard external-position reception timed out': 'The Crazyflie stopped reporting new camera position updates.',
-                'preflight expired before a healthy takeoff request': 'Takeoff was not requested while the estimator was ready.',
             }.get(instruction, instruction)
         if report.get('phase') == 'killed':
             instruction += (' The Crazyflie reported a motor lock.' if report['supervisor_lock_observed']
@@ -215,7 +200,6 @@ def read_key(fd):
 
 def collect_start(camera, fd, rise_m, guide=None, reference=None, *, bench=False, vertical_sweep=False):
     steady_s = BENCH_START_TRACKING_S if bench else START_TRACKING_S
-    deadline = None if bench else time.monotonic() + 15
     rows = deque()
     frames = detected_frames = 0
     longest = 0.
@@ -223,7 +207,7 @@ def collect_start(camera, fd, rise_m, guide=None, reference=None, *, bench=False
     last_received = None
     last_rejection = None
     last_terminal_status = None
-    while deadline is None or time.monotonic() < deadline:
+    while True:
         read_controls(fd, guide)
         row = camera.next()
         now = time.monotonic()
@@ -234,14 +218,14 @@ def collect_start(camera, fd, rise_m, guide=None, reference=None, *, bench=False
             last_received = row['host_payload_received_s']
             if fresh_position(row, now) is None or not row.get('pose', {}).get('candidates'):
                 rows.clear()
-                if bench:
-                    last_rejection = None
+                last_rejection = None
             else:
                 if rows and not 0 < last_received - rows[-1]['host_payload_received_s'] <= .25:
                     rows.clear()
                 rows.append(row)
-        if bench and rows and now - rows[-1]['host_payload_received_s'] > .25:
+        if rows and now - rows[-1]['host_payload_received_s'] > .25:
             rows.clear()
+            last_rejection = None
         while rows and now - rows[0]['host_payload_received_s'] > steady_s + .5:
             rows.popleft()
         while len(rows) > 8 and rows[-1]['host_payload_received_s'] - rows[1]['host_payload_received_s'] >= steady_s:
@@ -264,37 +248,31 @@ def collect_start(camera, fd, rise_m, guide=None, reference=None, *, bench=False
                                          longest_usable_s=max(longest, span), required_steady_s=steady_s)
                     return config
         longest = max(longest, span)
-        if guide is not None or bench:
-            if last_received is None or now - last_received > .25:
-                action, instruction = 'WAITING FOR VIDEO', 'Check that DroidCam is open and USB tethering is on.'
-            elif last_rejection is not None and (bench or rows):
-                action, instruction = last_rejection.title, last_rejection.hint
-            elif rows and now - rows[-1]['host_payload_received_s'] <= .2:
-                action, instruction = 'HOLD STILL', 'Keep the tag level and in the same spot until tracking is confirmed.'
-            elif detected:
-                action = 'CHECK THE TAG'
-                instruction = 'The camera can see the tag but cannot tell where it is. Show all four corners and move away from glare.'
-            else:
-                action, instruction = 'FIND THE TAG', 'Center the entire underside tag above the lens, facing the phone.'
-            if guide is not None:
-                progress = math.floor(span * 10) / 10 if rows and now - last_received <= .25 else 0.
-                guide.cue(action, instruction, progress=(progress, steady_s), feed='Connects when the bar fills')
-            else:
-                status = (action, math.floor(span))
-                if status != last_terminal_status:
-                    print(f'{action} | {instruction} ({status[1]}/{steady_s:.0f} s steady)', flush=True)
-                    last_terminal_status = status
+        if reference is not None:
+            reference.update(frames=frames, detected_frames=detected_frames,
+                             longest_usable_s=longest, required_steady_s=steady_s)
+        if last_received is None or now - last_received > .25:
+            action, instruction = 'WAITING FOR VIDEO', 'Check that DroidCam is open and USB tethering is on.'
+        elif last_rejection is not None:
+            action, instruction = last_rejection.title, last_rejection.hint
+        elif rows and now - rows[-1]['host_payload_received_s'] <= .2:
+            action, instruction = 'HOLD STILL', 'Keep the tag level and in the same spot until tracking is confirmed.'
+        elif detected:
+            action = 'CHECK THE TAG'
+            instruction = 'The camera can see the tag but cannot tell where it is. Show all four corners and move away from glare.'
+        else:
+            action, instruction = 'FIND THE TAG', 'Center the entire underside tag above the lens, facing the phone.'
+        progress = span if action == 'HOLD STILL' else 0.
+        if guide is not None:
+            guide.cue(action, instruction, progress=(math.floor(progress * 10) / 10, steady_s),
+                      feed='Connects when the bar fills')
+        else:
+            status = (action, math.floor(progress))
+            if status != last_terminal_status:
+                print(f'{action} | {instruction} ({status[1]}/{steady_s:.0f} s steady)', flush=True)
+                last_terminal_status = status
         if row is None:
             time.sleep(.01)
-    if reference is not None:
-        reference.update(frames=frames, detected_frames=detected_frames, longest_usable_s=longest, timed_out=True)
-        if last_rejection is not None:
-            reference.update(last_reference_rejection=str(last_rejection), last_reference_title=last_rejection.title,
-                             last_reference_hint=last_rejection.hint)
-    if last_rejection is not None:
-        raise TimeoutError(f'No steady start position found before timeout. {last_rejection}')
-    raise TimeoutError(f'camera did not track the start tag for {START_TRACKING_S:.0f} continuous second '
-                       f'(tag seen in {detected_frames}/{frames} frames, longest usable stretch {longest:.2f} s)')
 
 
 class Demo:
@@ -678,6 +656,8 @@ def run_demo(args, output, report, guide=None):
         raise RuntimeError('the reviewed iPhone calibration differs')
     camera = LiveCamera(output, args.host, args.marker_mm, 'fast')
     camera.cmd.remove('--preview')
+    if args.fly:
+        camera.cmd[camera.cmd.index('--seconds') + 1] = '0'
     if args.bench:
         camera.cmd[camera.cmd.index('--save-frame-every') + 1] = str(BENCH_PHOTO_INTERVAL_S)
     if guide is not None:
@@ -783,15 +763,12 @@ def run_loop(demo, camera, radio, values, fd, guide=None):
     }
     settling = ('HOLD STILL', 'Keep the drone level while the camera and onboard position settle.', 'blue')
     ready_to_fly = ('READY FOR TAKEOFF', 'Press T once in the terminal to take off.', 'green')
-    preflight_deadline = time.monotonic() + 30
     previous, ready_shown = None, False
     next_cue_s = 0.
     print('Keep this terminal focused. Enter, Space, Esc, Q or Ctrl+C kills the motors.', flush=True)
     while demo.phase != 'landed':
         start = read_controls(fd, guide)
         check_link(radio, values)
-        if demo.phase == 'preflight' and time.monotonic() >= preflight_deadline:
-            raise TimeoutError('preflight expired before a healthy takeoff request')
         demo.tick(camera.next(), values['state'], values['variance'], values['input_s'], start)
         now = time.monotonic()
         phase_changed = demo.phase != previous
@@ -897,11 +874,7 @@ def main():
             report['status'] = 'operator_stopped'
         except Exception as error:
             report.update(status='failed', error=f'{type(error).__name__}: {error}')
-            reference = report.get('start_reference', {})
-            if reference.get('last_reference_hint'):
-                print(f"{reference['last_reference_title']}. {reference['last_reference_hint']}", file=sys.stderr)
-            else:
-                print(report['error'], file=sys.stderr)
+            print(report['error'], file=sys.stderr)
     write_json(output / 'summary.json', report)
     if guide is not None:
         try:

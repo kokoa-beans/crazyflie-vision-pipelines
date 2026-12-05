@@ -52,7 +52,7 @@ python -B tools/aruco_hover_demo.py --marker-mm 40 --rise-cm CHOSEN_RISE_CM
 python -B tools/aruco_hover_demo.py --marker-mm 40 --rise-cm CHOSEN_RISE_CM --fly
 ```
 
-The first command writes a plan offline. The flight command opens the dashboard. Type `ready` in the terminal to start preflight. The runner uses the level launch pose as the local origin and waits for external-position reception, a stable estimate, and a ready-to-fly supervisor. When the dashboard shows **READY FOR TAKEOFF**, press **T** once in the terminal. Leave the terminal focused.
+The first command writes a plan offline. The flight command opens the dashboard. Type `ready` in the terminal to start preflight. The runner waits for a steady, level tag, then uses that pose as the local origin. It waits for external-position reception, a stable estimate, and a ready-to-fly supervisor. There is no preflight countdown or session duration limit while the camera and radio are working. If either connection fails, check the terminal for the error. When the dashboard shows **READY FOR TAKEOFF**, press **T** once in the terminal. Leave the terminal focused.
 
 The dashboard shows the phone feed, tag outline, camera-relative XYZ, and tag orientation when available. Green means the frame passed the camera position checks. Amber means the tag was seen but that frame's position was withheld. The flight panel shows the estimated rise above launch, target rise, camera and radio status, and the current flight phase. Use `--no-cue-window` for the terminal-only mode.
 
