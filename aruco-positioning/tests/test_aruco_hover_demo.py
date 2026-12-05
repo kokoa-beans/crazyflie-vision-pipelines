@@ -5,19 +5,23 @@ import json
 import math
 import os
 from pathlib import Path
+import shutil
+import subprocess
 import sys
 from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import Mock, patch
 
+import cv2
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'tools'))
 from aruco_hover_demo import (ASCENT_S, CAN_FLY, DESCENT_S, HIGH_LEVEL_ACTIVE, HOLD_S, IN_FLIGHT,
-                              LOCKED, STOP_CONFIRM_S, Demo, HoverGuide, KeyboardCut, collect_start,
+                              LOCKED, STOP_CONFIRM_S, Demo, HoverGuide, KeyboardCut, OnboardLimit, collect_start,
                               parse_args, read_controls, read_key, run_loop, run_motor_bench, run_vertical_sweep, start_frame,
                               wait_for_axis_startup)
 from webcam_bench.extpos_bridge import ExtposBridge
+from webcam_bench.hover_video import export_hover_video
 
 
 def frame(index, now, altitude=0.0, eligible=True, digest=None):
@@ -34,11 +38,11 @@ class HoverDemoTests(unittest.TestCase):
         self.frame = start_frame([frame(i, i * .15) for i in range(8)], .18)
         self.demo = Demo(self.cf, ExtposBridge(self.frame), .18, .5, clock=lambda: self.now)
 
-    def tick(self, altitude=0., status=CAN_FLY, *, start=False, eligible=True, input_s=None):
+    def tick(self, altitude=0., status=CAN_FLY, *, start=False, eligible=True, input_s=None, yaw=0.):
         self.index += 1
         self.now = self.index * .05
         point = dict(zip(('stateEstimate.x', 'stateEstimate.y', 'stateEstimate.z'), (0., 0., altitude)))
-        point.update({'stateEstimate.vz': 0., 'stabilizer.yaw': 0., 'supervisor.info': status})
+        point.update({'stateEstimate.vz': 0., 'stabilizer.yaw': yaw, 'supervisor.info': status})
         self.demo.tick(frame(self.index, self.now, altitude, eligible),
                        (self.now, point), (self.now, (.001, .001, .001)),
                        self.now if input_s is None else input_s, start)
@@ -123,6 +127,15 @@ class HoverDemoTests(unittest.TestCase):
         self.assertEqual(self.cf.supervisor.send_emergency_stop_watchdog.call_count, watchdog_calls)
         self.assertEqual(self.cf.high_level_commander.takeoff.call_count, 1)
 
+    def test_onboard_stop_reports_exact_heading_and_failing_phase(self):
+        self.enter_takeoff()
+        count_before = self.cf.extpos.send_extpos.call_count
+        with self.assertRaisesRegex(OnboardLimit, r'Heading \+34\.0° exceeds the ±30° limit') as error:
+            self.tick(.05, CAN_FLY | IN_FLIGHT, yaw=34.)
+        self.assertEqual(error.exception.details, dict(phase='takeoff', state_host_s=self.now,
+                                                      onboard_xyz_m=[0., 0., .05], onboard_yaw_deg=34.))
+        self.assertEqual(self.cf.extpos.send_extpos.call_count, count_before)
+
     def test_identical_jpeg_does_not_refresh_the_position_lease(self):
         self.enter_takeoff()
         last_received = self.demo.last_pose_s
@@ -164,6 +177,30 @@ class HoverDemoTests(unittest.TestCase):
         self.assertEqual([call.args[0] for call in guide.cue.call_args_list],
                          ['HOLD STILL', 'READY FOR TAKEOFF', 'TAKING OFF', 'HOVERING', 'LANDING', 'CONFIRMING LANDING'])
         self.assertEqual(guide.cue.call_args.kwargs['detail'], 'Rise above launch +4.0 cm  •  Target 8 cm')
+
+
+@unittest.skipUnless(shutil.which('ffmpeg') and shutil.which('ffprobe'), 'FFmpeg tools are required to verify export')
+class HoverVideoTests(unittest.TestCase):
+    def test_export_preserves_sample_timing_and_links_commands(self):
+        with TemporaryDirectory() as directory:
+            folder = Path(directory)
+            (folder / 'samples').mkdir()
+            with (folder / 'frames.jsonl').open('w') as log:
+                for index, received in enumerate((10., 10.12, 10.4)):
+                    name = f'samples/frame-{index:08d}.jpg'
+                    self.assertTrue(cv2.imwrite(str(folder / name), np.full((60, 80, 3), index * 50, np.uint8)))
+                    log.write(json.dumps(dict(index=index, saved_frame=name, host_payload_received_s=received)) + '\n')
+                log.write('{"partial":')
+            video = export_hover_video(folder, takeoff_host_s=10.12, stop_host_s=10.31)
+            self.assertEqual(video['frames'], 3)
+            self.assertAlmostEqual(video['takeoff_offset_s'], .12)
+            self.assertAlmostEqual(video['stop_offset_s'], .31)
+            frames = subprocess.check_output(
+                ['ffprobe', '-v', 'error', '-select_streams', 'v:0', '-show_entries', 'frame=pts_time',
+                 '-of', 'json', str(folder / 'hover-video.mp4')], text=True, timeout=10,
+            )
+            np.testing.assert_allclose([float(frame['pts_time']) for frame in json.loads(frames)['frames']],
+                                       [0., .12, .4], atol=.002)
 
 
 class PropsOffBenchTests(unittest.TestCase):

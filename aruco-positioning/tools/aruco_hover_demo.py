@@ -10,6 +10,7 @@ import math
 import os
 from pathlib import Path
 import select
+import subprocess
 import sys
 import time
 
@@ -20,6 +21,7 @@ from distance_test import CALIBRATION, CALIBRATION_HASH, ROOT
 from webcam_bench.bench_cues import StageGuide
 from webcam_bench.extpos_bridge import ExtposBridge, deliver_diagnostic
 from webcam_bench.files import safe_new_directory
+from webcam_bench.hover_video import SAMPLE_INTERVAL_S, export_hover_video
 from webcam_bench.pose import underside_body_in_camera, write_json
 from webcam_bench.preview_snapshot import PREVIEW_FILENAME
 
@@ -58,6 +60,12 @@ class KeyboardCut(KeyboardInterrupt):
 
 class TrackingLost(RuntimeError):
     pass
+
+
+class OnboardLimit(RuntimeError):
+    def __init__(self, phase, host_s, xyz, yaw, violations):
+        self.details = dict(phase=phase, state_host_s=host_s, onboard_xyz_m=xyz, onboard_yaw_deg=yaw)
+        super().__init__(' • '.join(violations))
 
 
 class StartReferenceError(ValueError):
@@ -284,6 +292,7 @@ class Demo:
         self.gate = SafetyGate(*supervisor_callbacks(cf), clock=clock)
         self.last_pose_s = self.last_digest = self.pose = None
         self.phase, self.phase_s = 'preflight', None
+        self.takeoff_host_s = None
         self.flying_seen, self.healthy_since = False, None
         self.held = False
         self.sent = 0
@@ -337,9 +346,17 @@ class Demo:
             raise RuntimeError('supervisor fault or invalid state estimate')
 
         if active:
-            if (math.hypot(*xyz[:2]) > XY_LIMIT_M or not -POSE_TOLERANCE_M <= xyz[2] <= self.rise_m + .10
-                    or abs(yaw) > 30):
-                raise RuntimeError('onboard estimate left the demo envelope')
+            violations = []
+            horizontal = math.hypot(*xyz[:2])
+            ceiling = self.rise_m + .10
+            if horizontal > XY_LIMIT_M:
+                violations.append(f'Sideways distance {horizontal * 100:.1f} cm exceeds {XY_LIMIT_M * 100:g} cm')
+            if not -POSE_TOLERANCE_M <= xyz[2] <= ceiling:
+                violations.append(f'Rise {xyz[2] * 100:+.1f} cm is outside {-POSE_TOLERANCE_M * 100:g} to {ceiling * 100:g} cm')
+            if abs(yaw) > 30:
+                violations.append(f'Heading {yaw:+.1f}° exceeds the ±30° limit')
+            if violations:
+                raise OnboardLimit(self.phase, state_s, xyz, yaw, violations)
             if not self.gate.service_watchdog():
                 raise StopLatched(self.gate.reason)
             self.gate.renew_control_lease()
@@ -365,6 +382,7 @@ class Demo:
                 if not self.gate.service_watchdog():
                     raise StopLatched(self.gate.reason)
                 self.gate.send_control(lambda: self.cf.high_level_commander.takeoff(self.rise_m, ASCENT_S))
+                self.takeoff_host_s = now
             return
         self.flying_seen |= bool(status & IN_FLIGHT)
         elapsed = now - self.phase_s
@@ -658,8 +676,9 @@ def run_demo(args, output, report, guide=None):
     camera.cmd.remove('--preview')
     if args.fly:
         camera.cmd[camera.cmd.index('--seconds') + 1] = '0'
-    if args.bench:
-        camera.cmd[camera.cmd.index('--save-frame-every') + 1] = str(BENCH_PHOTO_INTERVAL_S)
+    photo_interval = SAMPLE_INTERVAL_S if args.record_video else BENCH_PHOTO_INTERVAL_S
+    if args.record_video or args.bench:
+        camera.cmd[camera.cmd.index('--save-frame-every') + 1] = str(photo_interval)
     if guide is not None:
         camera.cmd += ['--bench-preview', '--underside-angles']
     bench_samples = [] if args.bench else None
@@ -725,7 +744,13 @@ def run_demo(args, output, report, guide=None):
                             else:
                                 run_loop(demo, camera, radio, values, fd, guide)
                         except BaseException as error:
+                            stop_host_s = time.monotonic()
+                            stop_phase = demo.phase
                             report['cut'] = demo.abort(f'{type(error).__name__}: {error}')
+                            report['stop'] = dict(host_s=stop_host_s, phase=stop_phase, camera_xyz_m=demo.pose,
+                                                  camera_position_host_s=demo.last_pose_s)
+                            if isinstance(error, OnboardLimit):
+                                report['stop'].update(error.details)
                             deadline = time.monotonic() + .4
                             while radio.is_link_open() and time.monotonic() < deadline:
                                 _, state = values['state']
@@ -740,14 +765,14 @@ def run_demo(args, output, report, guide=None):
                     raise
                 finally:
                     report.update(phase=demo.phase, positions_sent=demo.sent, cut_reason=demo.gate.reason,
-                                  hold_completed=demo.held)
+                                  takeoff_host_s=demo.takeoff_host_s, hold_completed=demo.held)
     finally:
         try:
             camera.close()
         finally:
             if bench_samples is not None:
                 photos = camera.folder / 'samples'
-                report['photos'] = dict(interval_s=BENCH_PHOTO_INTERVAL_S, saved=len(list(photos.glob('*.jpg'))),
+                report['photos'] = dict(interval_s=photo_interval, saved=len(list(photos.glob('*.jpg'))),
                                         folder='camera/samples', frame_log='camera/frames.jsonl')
                 with (output / 'bench_telemetry.jsonl').open('x') as log:
                     for sample in tuple(bench_samples):
@@ -800,6 +825,7 @@ def parse_args(argv=None):
                        help='run one propellers-off check')
     parser.add_argument('--props-off', action='store_true', help='confirm all four propellers are removed')
     parser.add_argument('--no-cue-window', action='store_true', help='show bench instructions in the terminal only')
+    parser.add_argument('--record-video', action='store_true', help='save a timestamped camera video in the session folder')
     parser.add_argument('--uri', default=DEFAULT_RADIO_URI, help='Crazyradio URI (default: %(default)s)')
     parser.add_argument('--host', default='172.20.10.1')
     parser.add_argument('--marker-mm', type=float, required=True, help='measured black-square side in mm')
@@ -827,7 +853,7 @@ def main():
     stamp = datetime.now().strftime('%Y%m%d-%H%M%S-%f')
     session = f'aruco-props-off-{args.bench}' if args.bench else 'aruco-hover'
     output = safe_new_directory(args.output or ROOT / 'data' / f'{session}-{stamp}')
-    report = dict(status='planned', rise_cm=args.rise_cm, loss_seconds=args.loss_seconds,
+    report = dict(status='planned', rise_cm=args.rise_cm, loss_seconds=args.loss_seconds, record_video=args.record_video,
                   parameter_writes=[], source_exposure_time_known=False, supervisor_lock_observed=False)
     guide = HoverGuide(output, args.bench) if (args.bench or args.fly) and not args.no_cue_window else None
     if args.fly or args.bench:
@@ -875,6 +901,17 @@ def main():
         except Exception as error:
             report.update(status='failed', error=f'{type(error).__name__}: {error}')
             print(report['error'], file=sys.stderr)
+        if args.record_video and (output / 'camera' / 'frames.jsonl').exists():
+            try:
+                print('Exporting the phone video…', flush=True)
+                report['video'] = export_hover_video(output / 'camera', takeoff_host_s=report.get('takeoff_host_s'),
+                                                     stop_host_s=report.get('stop', {}).get('host_s'))
+                print(f"Video saved: {output / report['video']['path']}")
+            except KeyboardInterrupt:
+                report['video_error'] = 'Video export cancelled.'
+            except (OSError, ValueError, subprocess.SubprocessError) as error:
+                report['video_error'] = (getattr(error, 'stderr', None) or str(error)).strip()
+                print('Video export failed. The saved camera frames are still available.', file=sys.stderr)
     write_json(output / 'summary.json', report)
     if guide is not None:
         try:

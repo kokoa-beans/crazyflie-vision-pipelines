@@ -8,6 +8,8 @@ The hover runner displays the existing camera and orientation preview alongside 
 
 The next user-run setup reached the 15-second start limit after detecting the tag in 18 of 178 processed frames. No frames qualified for the steady start in that window. The hover runner now waits without a preflight deadline. Offline tests exercised valid frames arriving after the old start limit, flight preflight continuing after the old 30-second limit, and a camera session continuing past its former 900-second limit. The clean positioning suite passed 191 tests with one skip. [Preflight instructions](../aruco-positioning/docs/estimator_bench.md#short-aruco-assisted-hover-demo)
 
+After the next takeoff request, the runner stopped when an onboard estimate crossed a limit. The session recorded the supervisor lock but lacked the triggering onboard values. The runner now captures those values and can export a phone video after shutdown. Offline tests verified that MP4 frame timestamps matched irregular source timestamps, and that a simulated heading violation reported the reading and phase. The clean positioning suite passed 193 tests with one skip. Live video recording and its timing impact remain unmeasured. [Recording instructions](../aruco-positioning/docs/estimator_bench.md#short-aruco-assisted-hover-demo)
+
 ## Fast ArUco detector replay
 
 Compared the same saved 1920×1080 JPEGs with the legacy detector and the opt-in `fast` mode. The new mode finds well-resolved markers at half resolution and refines their corners in the original image. It falls back to a full-resolution search when needed. The position geometry checks and calibration were held constant.
