@@ -68,14 +68,15 @@ class StartReferenceError(ValueError):
 
 
 class HoverGuide(StageGuide):
-    def __init__(self, output, bench):
-        super().__init__(output, camera_preview=Path(output) / 'camera' / PREVIEW_FILENAME)
-        self.title = BENCH_TITLES[bench]
+    def __init__(self, output, bench=None):
+        super().__init__(output, camera_preview=Path(output) / 'camera' / PREVIEW_FILENAME,
+                         keep_above=bench is not None)
+        self.title = BENCH_TITLES[bench] if bench else 'ArUco-guided hover'
 
     def cue(self, action, instruction, *, stage='', color='blue', number='',
-            feed='POSITION FEED OFF', finished=False, progress=None):
+            feed='POSITION FEED OFF', finished=False, progress=None, detail=''):
         self.show(action, instruction, stage=stage or self.title, color=color,
-                  number=number, feed=feed, finished=finished, stop_button=True, progress=progress)
+                  number=number, feed=feed, finished=finished, stop_button=True, progress=progress, detail=detail)
 
     def check(self):
         if self.stop.exists():
@@ -108,6 +109,31 @@ class HoverGuide(StageGuide):
             feed = 'Summary path printed in the terminal'
         self.cue(action, instruction, color='green' if passed else 'red',
                  feed=feed, finished=True)
+
+    def finish_flight(self, report):
+        status = report['status']
+        landed = status in ('completed', 'landed_before_hold')
+        if landed:
+            action = 'LANDED'
+            instruction = ('The Crazyflie confirmed landing after the hover.' if status == 'completed'
+                           else 'The Crazyflie confirmed landing before the hover was completed.')
+        elif status == 'operator_stopped':
+            action = 'SESSION STOPPED'
+            instruction = 'The operator stopped the session.'
+        else:
+            reference = report.get('start_reference', {})
+            action = reference.get('last_reference_title', 'HOVER STOPPED')
+            instruction = reference.get('last_reference_hint') or report['error'].split(': ', 1)[-1]
+            instruction = {
+                'ArUco position timed out': 'The camera stopped providing usable tag positions.',
+                'onboard external-position reception timed out': 'The Crazyflie stopped reporting new camera position updates.',
+                'preflight expired before a healthy takeoff request': 'Takeoff was not requested while the estimator was ready.',
+            }.get(instruction, instruction)
+        if report.get('phase') == 'killed':
+            instruction += (' The Crazyflie reported a motor lock.' if report['supervisor_lock_observed']
+                            else ' Emergency motor stop requested.')
+        self.cue(action, instruction, color='green' if landed else 'red',
+                 feed='Session folder printed in the terminal', finished=True)
 
 
 def read_controls(fd, guide):
@@ -250,12 +276,9 @@ def collect_start(camera, fd, rise_m, guide=None, reference=None, *, bench=False
                 instruction = 'The camera can see the tag but cannot tell where it is. Show all four corners and move away from glare.'
             else:
                 action, instruction = 'FIND THE TAG', 'Center the entire underside tag above the lens, facing the phone.'
-            if guide is not None and bench:
+            if guide is not None:
                 progress = math.floor(span * 10) / 10 if rows and now - last_received <= .25 else 0.
                 guide.cue(action, instruction, progress=(progress, steady_s), feed='Connects when the bar fills')
-            elif guide is not None:
-                guide.cue(action, instruction, number=max(1, math.ceil(deadline - now)),
-                          feed=f'Longest usable stretch {longest:.2f} s of {steady_s:.0f} s needed')
             else:
                 status = (action, math.floor(span))
                 if status != last_terminal_status:
@@ -720,7 +743,7 @@ def run_demo(args, output, report, guide=None):
                                 report['bench_passed'] = run_motor_bench(demo, camera, radio, values, fd,
                                                                        args.bench, report, guide)
                             else:
-                                run_loop(demo, camera, radio, values, fd)
+                                run_loop(demo, camera, radio, values, fd, guide)
                         except BaseException as error:
                             report['cut'] = demo.abort(f'{type(error).__name__}: {error}')
                             deadline = time.monotonic() + .4
@@ -751,23 +774,43 @@ def run_demo(args, output, report, guide=None):
                         log.write(json.dumps(sample) + '\n')
 
 
-def run_loop(demo, camera, radio, values, fd):
+def run_loop(demo, camera, radio, values, fd, guide=None):
+    flight_cues = {
+        'takeoff': ('TAKING OFF', 'Watch the drone rise. Use the emergency stop if needed.', 'amber'),
+        'hold': ('HOVERING', 'The Crazyflie is holding above the launch spot.', 'green'),
+        'land': ('LANDING', 'Wait for the Crazyflie to confirm touchdown.', 'blue'),
+        'stopping': ('CONFIRMING LANDING', 'Waiting for the Crazyflie to report that flight has ended.', 'blue'),
+    }
+    settling = ('HOLD STILL', 'Keep the drone level while the camera and onboard position settle.', 'blue')
+    ready_to_fly = ('READY FOR TAKEOFF', 'Press T once in the terminal to take off.', 'green')
     preflight_deadline = time.monotonic() + 30
     previous, ready_shown = None, False
+    next_cue_s = 0.
     print('Keep this terminal focused. Enter, Space, Esc, Q or Ctrl+C kills the motors.', flush=True)
     while demo.phase != 'landed':
-        start = read_key(fd)
+        start = read_controls(fd, guide)
         check_link(radio, values)
         if demo.phase == 'preflight' and time.monotonic() >= preflight_deadline:
             raise TimeoutError('preflight expired before a healthy takeoff request')
         demo.tick(camera.next(), values['state'], values['variance'], values['input_s'], start)
-        if demo.phase != previous:
+        now = time.monotonic()
+        phase_changed = demo.phase != previous
+        if phase_changed:
             print(demo.phase.upper(), flush=True)
             previous = demo.phase
         ready = (demo.phase == 'preflight' and demo.healthy_since is not None
-                 and time.monotonic() - demo.healthy_since >= 2)
+                 and now - demo.healthy_since >= 2)
         if ready and not ready_shown:
             print('Estimator is ready. Press T once to take off.', flush=True)
+        if guide is not None and demo.phase != 'landed' and (phase_changed or ready != ready_shown or now >= next_cue_s):
+            if demo.phase == 'preflight':
+                action, instruction, color = ready_to_fly if ready else settling
+            else:
+                action, instruction, color = flight_cues[demo.phase]
+            rise = f'{demo.pose[2] * 100:+.1f} cm' if demo.fresh(demo.last_pose_s, .2) else 'unavailable'
+            guide.cue(action, instruction, color=color, feed=tracking_status(demo, values),
+                      detail=f'Rise above launch {rise}  •  Target {demo.rise_m * 100:g} cm')
+            next_cue_s = now + .2
         ready_shown = ready
         time.sleep(.01)
 
@@ -809,7 +852,7 @@ def main():
     output = safe_new_directory(args.output or ROOT / 'data' / f'{session}-{stamp}')
     report = dict(status='planned', rise_cm=args.rise_cm, loss_seconds=args.loss_seconds,
                   parameter_writes=[], source_exposure_time_known=False, supervisor_lock_observed=False)
-    guide = HoverGuide(output, args.bench) if args.bench and not args.no_cue_window else None
+    guide = HoverGuide(output, args.bench) if (args.bench or args.fly) and not args.no_cue_window else None
     if args.fly or args.bench:
         try:
             report['radio_uri'] = args.uri
@@ -820,17 +863,22 @@ def main():
                 report.update(bench=args.bench, bench_passed=False)
                 print('Remove all four propellers with power disconnected. Keep them off throughout the test.')
                 confirmation = 'props removed'
-                if guide is not None:
-                    guide.cue('SET UP THE BENCH',
-                              'Remove all four propellers. Point the phone up at the tag. Type “props removed” in the terminal.',
-                              feed=f'Crazyradio target {args.uri}')
-                    try:
-                        guide.start()
-                    except RuntimeError as error:
-                        raise RuntimeError(f'{error} Use --no-cue-window for terminal-only mode.') from error
             else:
                 print('A tracking-loss or keyboard kill cuts motor power. Normal completion lands first.')
                 confirmation = 'ready'
+            if guide is not None:
+                if args.bench:
+                    guide.cue('SET UP THE BENCH',
+                              'Remove all four propellers. Point the phone up at the tag. Type “props removed” in the terminal.',
+                              feed=f'Crazyradio target {args.uri}')
+                else:
+                    guide.cue('SET UP FOR HOVER',
+                              'Keep the full tag visible. Type “ready” in the terminal to start preflight.',
+                              feed=f'Target rise {args.rise_cm:g} cm above launch  •  Position feed off')
+                try:
+                    guide.start()
+                except RuntimeError as error:
+                    raise RuntimeError(f'{error} Use --no-cue-window for terminal-only mode.') from error
             prompt = f'Type {confirmation} to continue, or anything else to cancel: '
             if guide is not None:
                 print(prompt, end='', flush=True)
@@ -857,7 +905,10 @@ def main():
     write_json(output / 'summary.json', report)
     if guide is not None:
         try:
-            guide.finish_bench(report)
+            if args.bench:
+                guide.finish_bench(report)
+            else:
+                guide.finish_flight(report)
         finally:
             guide.close()
     print(f"Demo {report['status']}: {output}")

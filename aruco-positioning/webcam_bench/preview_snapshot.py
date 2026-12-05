@@ -41,6 +41,7 @@ def write_preview_snapshot(path, image, row):
     snapshot = dict(jpeg=base64.b64encode(jpg.tobytes()).decode('ascii'),
                     received_s=row['host_payload_received_s'], corners=corners, detected=marker.get('detected', False),
                     position_m=quality['translation_m'] if quality['position_eligible'] else None,
+                    position_reason=next(iter(quality.get('reasons', [])), None),
                     angles_deg=row['underside_angles_deg'] if quality['orientation_eligible'] else None,
                     orientation_tentative=quality['orientation_status'] == 'continuity_only',
                     tilt_deg=[min(tilts), max(tilts)] if tilts else None, attitudes=attitudes)

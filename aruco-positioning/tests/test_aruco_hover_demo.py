@@ -15,7 +15,7 @@ import numpy as np
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'tools'))
 from aruco_hover_demo import (ASCENT_S, CAN_FLY, DESCENT_S, HIGH_LEVEL_ACTIVE, HOLD_S, IN_FLIGHT,
                               LOCKED, STOP_CONFIRM_S, Demo, HoverGuide, KeyboardCut, collect_start,
-                              parse_args, read_controls, read_key, run_motor_bench, run_vertical_sweep, start_frame,
+                              parse_args, read_controls, read_key, run_loop, run_motor_bench, run_vertical_sweep, start_frame,
                               wait_for_axis_startup)
 from webcam_bench.extpos_bridge import ExtposBridge
 
@@ -136,6 +136,33 @@ class HoverDemoTests(unittest.TestCase):
             self.tick(start=True, input_s=0.)
         self.cf.high_level_commander.takeoff.assert_not_called()
         self.cf.supervisor.send_emergency_stop_watchdog.assert_not_called()
+
+    def test_flight_window_stop_preempts_terminal_start(self):
+        with TemporaryDirectory() as tmp:
+            guide = HoverGuide(tmp)
+            guide.stop.touch()
+            with patch('aruco_hover_demo.read_key', return_value=True) as start:
+                with self.assertRaises(KeyboardCut):
+                    run_loop(self.demo, Mock(), Mock(), {}, None, guide)
+            start.assert_not_called()
+            self.cf.high_level_commander.takeoff.assert_not_called()
+
+    def test_flight_window_shows_readiness_and_each_flight_phase(self):
+        demo = Mock(phase='preflight', healthy_since=None, last_pose_s=8., rise_m=.08, pose=[0, 0, .04])
+        phases = [('preflight', None), ('preflight', 5.), ('takeoff', 5.), ('hold', 5.),
+                  ('land', 5.), ('stopping', 5.), ('landed', 5.)]
+
+        def update(*args):
+            demo.phase, demo.healthy_since = phases.pop(0)
+
+        demo.tick.side_effect = update
+        guide = Mock()
+        with patch('aruco_hover_demo.read_key', return_value=False), \
+                patch('aruco_hover_demo.time.monotonic', return_value=8.), patch('aruco_hover_demo.time.sleep'):
+            run_loop(demo, Mock(), Mock(), dict(state=(8., {}), variance=(8., ()), input_s=8.), None, guide)
+        self.assertEqual([call.args[0] for call in guide.cue.call_args_list],
+                         ['HOLD STILL', 'READY FOR TAKEOFF', 'TAKING OFF', 'HOVERING', 'LANDING', 'CONFIRMING LANDING'])
+        self.assertEqual(guide.cue.call_args.kwargs['detail'], 'Rise above launch +4.0 cm  •  Target 8 cm')
 
 
 class PropsOffBenchTests(unittest.TestCase):

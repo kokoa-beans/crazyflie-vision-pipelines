@@ -53,6 +53,8 @@ def render(state, width=1280, height=800, font_scale=None):
     else:
         instruction_y = height*.43
     text(instruction_y, state.get('instruction', ''), 31, 53)
+    if state.get('detail'):
+        text(height*.65, state['detail'], 37, 34, '#bdeaff')
     text(height*.86, state.get('feed', 'FEED OFF'), 25, 65, '#bdeaff')
     if state.get('stop_button'):
         text(height*.94, 'Esc / Q: stop     F11: fullscreen', 18, 75)
@@ -82,7 +84,13 @@ def marker_readout(snapshot, current):
         status = 'Tag located'
         xyz = '    '.join(f'{axis} {100 * value:+.1f} cm' for axis, value in zip('XYZ', position))
     else:
-        status = 'Tag seen • position unclear' if snapshot['detected'] else 'Tag not found'
+        reason = {
+            'large_reprojection_error': 'square fit failed',
+            'position_reacquiring': 'rebuilding track',
+            'marker_too_small': 'tag too small',
+            'host_residence_too_old_or_invalid': 'frame too old',
+        }.get(snapshot.get('position_reason'), 'position unclear')
+        status = f'Tag seen • {reason}' if snapshot['detected'] else 'Tag not found'
         xyz = 'Position unavailable'
     if angles is None:
         rotation = 'Orientation unclear' if position is not None else 'Orientation unavailable'
@@ -200,6 +208,7 @@ def main():
     parser.add_argument('--ready-file', type=Path)
     parser.add_argument('--parent', type=int)
     parser.add_argument('--camera-preview', type=Path)
+    parser.add_argument('--no-topmost', action='store_true')
     parser.add_argument('--render-preview', type=Path)
     args = parser.parse_args()
     if args.render_preview:
@@ -210,10 +219,11 @@ def main():
     import tkinter as tk
     from PIL import ImageTk
     root = tk.Tk()
-    root.title('ArUco bench - LARGE ACTION CUES - F11 fullscreen')
+    root.title('ArUco tracking dashboard')
     root.geometry('1280x800')
     root.minsize(800, 600)
-    root.attributes('-topmost', True)
+    if not args.no_topmost:
+        root.attributes('-topmost', True)
     label = tk.Label(root, borderwidth=0)
     label.pack(fill='both', expand=True)
     current, previous, fullscreen = {}, None, [False]
@@ -230,7 +240,7 @@ def main():
         args.stop.touch()
         stop_button.configure(text='Stopping…', state='disabled')
 
-    stop_button = tk.Button(root, text='Stop', command=request_stop, bg='#9b3039', fg='white', activebackground='#bd3a46',
+    stop_button = tk.Button(root, text='Emergency stop', command=request_stop, bg='#9b3039', fg='white', activebackground='#bd3a46',
                             activeforeground='white', padx=14, pady=6, font=('DejaVu Sans', 13, 'bold'))
 
     def toggle(unused=None):

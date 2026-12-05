@@ -100,6 +100,9 @@ class CueTests(unittest.TestCase):
             self.assertEqual(rejected['attitudes'], [])
             self.assertEqual(marker_readout(rejected, True)[:3],
                              ('Tag seen • position unclear', 'Position unavailable', 'Orientation unavailable'))
+            row['pose_quality']['reasons'] = ['large_reprojection_error']
+            write_preview_snapshot(path, image, row)
+            self.assertEqual(marker_readout(load_snapshot(path), True)[0], 'Tag seen • square fit failed')
 
 
 if __name__ == '__main__':

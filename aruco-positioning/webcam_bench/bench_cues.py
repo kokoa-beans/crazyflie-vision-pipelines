@@ -6,10 +6,11 @@ from pathlib import Path
 
 
 class StageGuide:
-    def __init__(self, output, automatic=True, delay=10, window=True, camera_preview=None):
+    def __init__(self, output, automatic=True, delay=10, window=True, camera_preview=None, *, keep_above=True):
         self.output, self.automatic, self.delay = Path(output), automatic, delay
         self.window = window
         self.camera_preview = camera_preview
+        self.keep_above = keep_above
         self.state = self.output/'visual_cue.json'
         self.stop = self.output/'visual_stop'
         self.ready_file = self.output/'visual_ready'
@@ -17,9 +18,10 @@ class StageGuide:
         self.current = {}
 
     def show(self, action, instruction='', stage='', color='blue', number='', feed='FEED OFF', finished=False,
-             stop_button=False, progress=None):
+             stop_button=False, progress=None, detail=''):
         current = dict(action=action, instruction=instruction, stage=stage, color=color,
-                       number=str(number), feed=feed, finished=finished, stop_button=stop_button, progress=progress)
+                       number=str(number), feed=feed, finished=finished, stop_button=stop_button, progress=progress,
+                       detail=detail)
         if self.current == current:
             return
         temp = self.state.with_suffix('.tmp')
@@ -39,6 +41,8 @@ class StageGuide:
                '--stop', str(self.stop), '--ready-file', str(self.ready_file), '--parent', str(os.getpid())]
         if self.camera_preview is not None:
             cmd += ['--camera-preview', str(self.camera_preview)]
+        if not self.keep_above:
+            cmd.append('--no-topmost')
         self.process = subprocess.Popen(
             cmd,
             stdin=subprocess.DEVNULL, stdout=self.log, stderr=subprocess.STDOUT, start_new_session=True)

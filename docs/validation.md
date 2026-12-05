@@ -2,6 +2,10 @@
 
 This record includes software checks, simulator results, and user-run physical benches. [Illustrated ArUco results](aruco_bench_results.md) · [Evidence index](evidence/README.md)
 
+## ArUco hover dashboard — 2026-12-05
+
+The hover runner displays the existing camera and orientation preview alongside preflight status, flight phase and launch-relative rise. Offline tests exercised the phase cues and confirmed that a dashboard stop request takes priority over a terminal takeoff request. A saved JPEG and its logged pose rendered at 800×600 and 1280×800. The clean positioning suite passed 190 tests with one skip. Live window interaction and powered hover were not tested. [Dashboard instructions](../aruco-positioning/docs/estimator_bench.md#short-aruco-assisted-hover-demo)
+
 ## Fast ArUco detector replay
 
 Compared the same saved 1920×1080 JPEGs with the legacy detector and the opt-in `fast` mode. The new mode finds well-resolved markers at half resolution and refines their corners in the original image. It falls back to a full-resolution search when needed. The position geometry checks and calibration were held constant.
