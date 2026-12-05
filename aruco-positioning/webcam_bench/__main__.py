@@ -218,6 +218,8 @@ def main(argv=None):
     usb.add_argument("--rotate", type=int, choices=(0,90,180,270), default=0,
                      help="clockwise display rotation; records rotated dimensions")
     usb.add_argument("--calibration", type=Path, help="provisional camera calibration JSON; enables metric pose")
+    usb.add_argument("--flex-preview", action="store_true",
+                     help="compare a bent-tag position estimate in the camera preview and log")
     usb.add_argument("--underside-angles", action="store_true",
                      help="log and display yaw/pitch/roll from the first unambiguous pose of a downward-facing tag")
     usb.add_argument("--marker-mm", type=float, help="measured BLACK square side; required with --calibration")

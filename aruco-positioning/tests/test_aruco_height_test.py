@@ -51,6 +51,34 @@ class ArucoHeightTests(unittest.TestCase):
         command = report['trials'][0]['command']
         self.assertEqual(command[command.index('--corner-mode') + 1], 'fast')
 
+    def test_flex_option_stays_separate_from_screened_positions(self):
+        with tempfile.TemporaryDirectory() as directory:
+            code, report, calls = self.run_cli(Path(directory) / 'run', None, '--plan-only', '--flex-preview')
+        self.assertEqual((code, calls), (0, 0))
+        self.assertTrue(report['flex_preview_enabled'])
+        self.assertIn('--flex-preview', report['trials'][0]['command'])
+
+        frames = [frame(0, 30, True), frame(1, 9), frame(2, 9), frame(3, 30, True)]
+        for row, fresh in zip(frames[1:3], (True, False)):
+            row['flex_preview'] = {'status': 'preview_estimate', 'valid_for_control': False,
+                                   'translation_m': [0, 0, .09]}
+            row['host_residence_eligible'] = fresh
+        summary = runner.summarize_frames(frames, 0)
+        self.assertEqual(summary['position_eligible_frames'], 2)
+        self.assertEqual(summary['longest_screened_xyz_gap_s'], 3)
+        self.assertEqual(summary['flex_preview']['preview_frames'], 1)
+        self.assertEqual(summary['flex_preview']['depth_range_cm'], [9, 9])
+        self.assertEqual(summary['flex_preview']['longest_gap_with_preview_s'], 2)
+        self.assertFalse(summary['flex_preview']['valid_for_control'])
+        frames[0]['host_residence_eligible'] = True
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / 'trace.csv'
+            runner.write_pose_trace(path, frames, 'trial-01')
+            with path.open(newline='') as trace:
+                rows = list(csv.DictReader(trace))
+        self.assertEqual([row['flex_preview_height_cm'] for row in rows], ['', '9.0', '', ''])
+        self.assertEqual([row['screened_height_cm'] for row in rows], ['30.0', '', '', '30.0'])
+
     def test_capture_distinguishes_missed_rejected_and_screened_frames(self):
         def capture(command, **kwargs):
             folder = Path(command[command.index('--output') + 1])

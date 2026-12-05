@@ -51,6 +51,14 @@ The opt-in `fast-close` mode adds a quarter-resolution search with wider thresho
 
 The additional pass added roughly 6–10 ms on prior misses across the per-capture medians. The same saved images were used to tune the fallback. This offline replay measures individual frames. Tracking continuity and accuracy on the new mode still need a camera-only measurement. The clean ArUco test suite had 184 passes and one skip. [Camera-only comparison](../aruco-positioning/docs/camera_benches.md#compare-detector-modes-during-a-sweep)
 
+## Bent-tag position preview — 2026-12-05
+
+Four sampled images early in the latest long gap show no complete tag in view. When the tag returned, the quarter-resolution detector could recover it in many close-ups, but the corners still failed the flat-square fit. The experimental preview fits the edges of the printed pattern as well as the outer border. It allows bounded out-of-plane curvature and checks image samples left out of the fit. The result estimates the tag center and stays separate from the standard position screen.
+
+On the same 286 saved JPEGs, 148 still passed the original geometry screen in `fast-close` mode. Of 55 large-tag fit failures eligible for the preview, 40 yielded a separate position estimate. In the latest sweep, all 17 saved images from 14.31 through 49.14 s yielded a preview estimate, with estimated depth from 7.89 to 8.09 cm. The ordinary square fit accepted zero of those 17. The new fit took a median of 26 ms on frames where it was attempted. Synthetic images with known bends in opposite directions also recovered the tag center within 0.25 mm in the rendered geometry.
+
+The images are sparse and were used during development. The estimated depths lack a measured physical reference. Continuity through a live sweep, absolute depth, and use for control remain unverified. [Numerical evidence](evidence/aruco_flex_preview_20261205.json) · [Camera-only preview](../aruco-positioning/docs/camera_benches.md#compare-the-bent-tag-position-estimate)
+
 <a id="propellers-off-aruco-position-check--2026-12-04"></a>
 
 ## ArUco position check — 2026-12-04

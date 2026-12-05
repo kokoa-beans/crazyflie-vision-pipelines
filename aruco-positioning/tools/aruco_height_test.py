@@ -28,7 +28,7 @@ def summarize_frames(frames, settle_s):
     analyzed_duration_s = time_bounds[1] - time_bounds[0] if time_bounds else 0
     screened_times = [row['stream_elapsed_s'] for row in accepted]
     gap_bounds = time_bounds[:1] + screened_times + time_bounds[1:]
-    return dict(
+    summary = dict(
         processed_frames=len(frames),
         analyzed_frames=len(settled),
         detected_frames=len(detections),
@@ -50,31 +50,57 @@ def summarize_frames(frames, settle_s):
             reason for row in settled if not row['pose_quality']['position_eligible']
             for reason in row['pose_quality']['reasons'])),
     )
+    if any('flex_preview' in row for row in frames):
+        fitted = [row for row in settled if row.get('flex_preview')]
+        previews = [row for row in fitted if row['flex_preview']['status'] == 'preview_estimate'
+                    and row.get('host_residence_eligible', False)]
+        preview_depths_cm = [100 * row['flex_preview']['translation_m'][2] for row in previews]
+        combined_times = sorted(set(screened_times) | {row['stream_elapsed_s'] for row in previews})
+        combined_bounds = time_bounds[:1] + combined_times + time_bounds[1:]
+        summary['flex_preview'] = dict(
+            attempted_frames=len(fitted), preview_frames=len(previews), valid_for_control=False,
+            depth_range_cm=[min(preview_depths_cm), max(preview_depths_cm)] if preview_depths_cm else None,
+            outcomes=dict(Counter(row['flex_preview']['status'] for row in fitted)),
+            longest_gap_with_preview_s=max((b - a for a, b in zip(combined_bounds, combined_bounds[1:])),
+                                           default=None),
+        )
+    return summary
 
 
 def write_pose_trace(path, frames, capture_folder):
+    flex_enabled = any('flex_preview' in row for row in frames)
     with path.open('x', newline='') as trace:
         writer = csv.writer(trace)
-        writer.writerow(('stream_elapsed_s', 'capture_index', 'detected', 'position_eligible', 'raw_height_cm',
-                         'screened_x_cm', 'screened_y_cm', 'screened_height_cm',
-                         'yaw_deg', 'pitch_deg', 'roll_deg', 'orientation_status', 'saved_photo'))
+        columns = ['stream_elapsed_s', 'capture_index', 'detected', 'position_eligible', 'raw_height_cm',
+                   'screened_x_cm', 'screened_y_cm', 'screened_height_cm',
+                   'yaw_deg', 'pitch_deg', 'roll_deg', 'orientation_status', 'saved_photo']
+        if flex_enabled:
+            columns.extend(('flex_preview_height_cm', 'flex_preview_status', 'flex_held_out_edge_rms_px'))
+        writer.writerow(columns)
         for row in frames:
             raw_depth = row['pose'].get('depth_m')
             quality = row['pose_quality']
             xyz = [100 * value for value in quality['translation_m']] if quality['position_eligible'] else (None,) * 3
             angles = row.get('underside_angles_deg') or {}
             photo = row.get('saved_frame')
-            writer.writerow((row['stream_elapsed_s'], row['capture_index'], int(row['marker']['detected']),
-                             int(quality['position_eligible']),
-                             100 * raw_depth if raw_depth is not None else None, *xyz,
-                             angles.get('yaw'), angles.get('pitch'), angles.get('roll'),
-                             quality['orientation_status'], str(Path(capture_folder) / photo) if photo else None))
+            values = [row['stream_elapsed_s'], row['capture_index'], int(row['marker']['detected']),
+                      int(quality['position_eligible']),
+                      100 * raw_depth if raw_depth is not None else None, *xyz,
+                      angles.get('yaw'), angles.get('pitch'), angles.get('roll'),
+                      quality['orientation_status'], str(Path(capture_folder) / photo) if photo else None]
+            if flex_enabled:
+                fit = row.get('flex_preview') or {}
+                fresh = row.get('host_residence_eligible', False)
+                height = 100 * fit['translation_m'][2] if fresh and fit.get('status') == 'preview_estimate' else None
+                values.extend((height, fit.get('status'), fit.get('held_out_rms_px')))
+            writer.writerow(values)
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--marker-mm', type=float, required=True, help='measured black-square side in mm')
     parser.add_argument('--corner-mode', choices=CORNER_MODES, default='legacy', help='marker detector/corner mode')
+    parser.add_argument('--flex-preview', action='store_true', help='compare a curved-tag position in the camera preview')
     parser.add_argument('--seconds', type=int, default=60, help='capture seconds for the sweep (default 60)')
     parser.add_argument('--photo-every-s', type=float, default=2, help='seconds between saved JPEGs (default 2)')
     parser.add_argument('--settle-s', type=float, default=0, help='exclude initial seconds from the summary (default 0)')
@@ -112,11 +138,14 @@ def main():
                '--underside-angles', '--output', str(folder)]
     if not args.no_preview:
         command.append('--preview')
+    if args.flex_preview:
+        command.append('--flex-preview')
     trial = dict(folder=folder.name, status='planned', command=command)
     report = dict(
         schema_version='iphone-aruco-height-test.v1', status='planned',
         mode='continuous_sweep', capture_seconds=args.seconds,
         marker_id=TARGET_ID, marker_black_side_mm=args.marker_mm, corner_mode=args.corner_mode,
+        flex_preview_enabled=args.flex_preview,
         calibration=str(calibration), **calibration_metadata,
         reference='Height is the estimated camera Z with the camera aimed straight up.',
         analysis='Counts use processed frames. The trace keeps each processed frame through the sweep.',
@@ -172,6 +201,9 @@ def main():
             depth = f'screened height range {bounds[0]:.1f} to {bounds[1]:.1f} cm' if bounds else 'no screened depth'
             print(f"continuous pose sweep | {summary['detected_frames']}/{summary['analyzed_frames']} detected | "
                   f"{summary['position_eligible_frames']} screened | {depth}", flush=True)
+            if args.flex_preview and 'flex_preview' in summary:
+                flex = summary['flex_preview']
+                print(f"Bent-tag comparison | {flex['preview_frames']}/{flex['attempted_frames']} preview estimates", flush=True)
     except (KeyboardInterrupt, EOFError):
         if trial['status'] == 'recording':
             trial['status'] = 'operator_stopped'

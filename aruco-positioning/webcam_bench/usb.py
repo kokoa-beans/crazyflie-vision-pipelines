@@ -152,7 +152,7 @@ def stream_usb(args):
     report.update(save_frame_every_s=args.save_frame_every, periodic_frames_saved=0,
                   saved_frame_format="original received JPEG, without overlays or re-encoding",
                   analysis_rotation_clockwise_deg=args.rotate)
-    connection = response = receiver = estimator = quality_tracker = None
+    connection = response = receiver = estimator = quality_tracker = flex_estimator = None
     arrivals, processing_ms, sizes, hashes = [], [], [], set()
     queue_ms, residence_ms, consumer_wait_ms = [], [], []
     quality_counts = {"position_eligible_frames": 0, "orientation_eligible_frames": 0,
@@ -197,6 +197,12 @@ def stream_usb(args):
                 raise ValueError("requested image size must match calibration")
             report["pose_configuration"] = estimator.metadata
             report["pose_quality_configuration"] = quality_tracker.metadata()
+        if getattr(args, "flex_preview", False):
+            if estimator is None or bench_preview:
+                raise ValueError("flex preview requires a camera-only capture with calibration")
+            from .flex_pose import FlexPosePreview
+            flex_estimator = FlexPosePreview(estimator)
+            report["flex_preview_enabled"] = True
         if bench_preview and not underside_angles:
             raise ValueError("bench preview needs --underside-angles and camera calibration")
         if underside_angles:
@@ -292,6 +298,10 @@ def stream_usb(args):
                     image = cv2.rotate(image, cv2.ROTATE_90_COUNTERCLOCKWISE)
                 observation = tracker.observe(image) if tracker is not None else None
                 pose = estimator.estimate(observation, source_dimensions) if estimator else None
+                flex_pose = None
+                if (flex_estimator is not None and
+                        flex_estimator.can_refine(observation, pose)):
+                    flex_pose = flex_estimator.estimate(cv2.cvtColor(image, cv2.COLOR_BGR2GRAY), observation, pose)
                 done = time.monotonic()
                 host_age = (done-received)*1000
                 quality = quality_tracker.update(pose, received, host_age) if quality_tracker else None
@@ -342,6 +352,8 @@ def stream_usb(args):
                        "device_frame_id": None, "exposure_host_s": None}
                 if estimator:
                     row.update(pose=pose, pose_quality=quality)
+                if flex_estimator is not None:
+                    row["flex_preview"] = flex_pose
                 if underside_angles:
                     row["underside_angles_deg"] = angles
                 log.write(json.dumps(row, allow_nan=False)+"\n")
@@ -377,6 +389,10 @@ def stream_usb(args):
                         if underside_angles:
                             display["underside_angles_deg"] = angles
                         draw_pose_overlay(canvas, display, estimator)
+                        if flex_pose and flex_pose["status"] == "preview_estimate" and host_age <= max_host_age:
+                            x, y, z = (100 * value for value in flex_pose["translation_m"])
+                            cv2.putText(canvas, f"Bent-tag preview only: X {x:+.1f} Y {y:+.1f} Z {z:.1f} cm",
+                                        (12, 232), cv2.FONT_HERSHEY_SIMPLEX, .75, (0, 220, 255), 2)
                         cv2.imshow(pose_window, render_pose_view(display))
                     cv2.imshow(window, canvas)
                     if should_stop_preview():

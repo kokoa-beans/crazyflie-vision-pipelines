@@ -24,6 +24,16 @@ Use `--seconds` to change the capture duration, `--photo-every-s` to change the 
 
 For close-up diagnosis, `--corner-mode fast-close` adds a quarter-resolution pass with wider thresholding windows when `fast` misses the target. It only accepts a large, unique tag from the extra search. Use the camera-only test to compare marker detection and the `large_reprojection_error` count. On the December 5 replay the extra pass found more tags, while the closest views still failed the position fit. A fresh matte print on rigid backing at the same measured camera distance can help separate marker shape from focus and calibration. [Close-up replay results](../../docs/validation.md#aruco-close-up-replay--2026-12-05)
 
+### Compare the bent-tag position estimate
+
+Keep the same tag and mount, disconnect the battery, and remove all four propellers. Run a continuous sweep from the stand and back through the camera range you want to check. The bent-tag mode needs SciPy in the system Python environment.
+
+```bash
+/usr/bin/python3 -B tools/aruco_height_test.py --marker-mm 40 --corner-mode fast-close --flex-preview
+```
+
+The **Bent-tag preview only** readout appears when the tag is close, the square fit fails, and enough of the printed pattern supports the curved fit. The report and trace log those estimates separately. The standard screened position count, hover runner, and orientation display use the existing square fit. Compare the gap and depth range in the report's `flex_preview` section with the standard results. Use a measured distance to check absolute depth. [Replay results](../../docs/validation.md#bent-tag-position-preview--2026-12-05)
+
 ## Markerless iPhone pose bench
 
 This first pass tests whether the phone can see enough detail to estimate the powered-off drone's pose. It uses the four motor hubs as manual image landmarks. The pose solver assumes a flat square and uses the measured distance between opposite motor shafts for scale. Keep the battery disconnected and all four propellers removed. No paper tag or radio connection is needed.

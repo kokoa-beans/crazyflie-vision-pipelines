@@ -7,7 +7,7 @@ A fixed iPhone streams JPEGs to the laptop over a USB tether. The laptop tracks 
 | Goal | Guide |
 | --- | --- |
 | Print and measure a tag | [80 mm ArUco ID 1 print sheet](assets/webcam_marker_v1/aruco_id1_80mm_print.pdf). Print at actual size, keep the white border, and measure the black square. |
-| Watch the tag and record a camera-only sweep | [Upward-facing ArUco height test](docs/camera_benches.md#upward-facing-aruco-height-test) · [Close-up detector comparison](docs/camera_benches.md#compare-detector-modes-during-a-sweep) |
+| Watch the tag and record a camera-only sweep | [Upward-facing ArUco height test](docs/camera_benches.md#upward-facing-aruco-height-test) · [Bent-tag preview](docs/camera_benches.md#compare-the-bent-tag-position-estimate) |
 | Check the onboard position estimate and stop behavior | [Propellers-off bench](docs/estimator_bench.md#propellers-off-hover-checks) |
 | Check timing or try the upright-marker setup | [Camera-to-estimator timing](docs/estimator_bench.md#measure-camera-to-estimator-latency) · [Upright-marker bench](docs/estimator_bench.md#upright-marker-estimator-bench) |
 | Review saved footage without a printed tag | [Markerless motor-hub bench](docs/camera_benches.md#markerless-iphone-pose-bench) |

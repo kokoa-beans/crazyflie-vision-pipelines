@@ -1,0 +1,115 @@
+{
+  "schema_version": "readme-evidence.v1",
+  "source_sweep_index": "aruco_close_replay_20261205.json",
+  "scope": "Single-thread offline replay of original JPEGs with fast-close and the independent bent-tag fit. These captures were used to develop the fit.",
+  "timing_ms_on_attempted_frames": {
+    "median": 25.9,
+    "p95": 30.62,
+    "includes": "Flex preview fitting only, after JPEG decode and square estimation."
+  },
+  "totals": {
+    "jpegs": 286,
+    "square_geometry": 148,
+    "attempted": 55,
+    "preview_estimate": 40
+  },
+  "runs": [
+    {
+      "session": "iphone-aruco-height-20261203-015901-172414",
+      "jpegs": 29,
+      "square_geometry": 22,
+      "attempted": 2,
+      "insufficient_edge_support": 1,
+      "edge_fit_rejected": 1
+    },
+    {
+      "session": "iphone-aruco-height-20261203-020052-288477",
+      "jpegs": 29,
+      "square_geometry": 26
+    },
+    {
+      "session": "iphone-aruco-height-20261203-020215-777980",
+      "jpegs": 29,
+      "square_geometry": 24
+    },
+    {
+      "session": "iphone-aruco-height-20261203-025026-883236",
+      "jpegs": 29,
+      "square_geometry": 29
+    },
+    {
+      "session": "iphone-aruco-height-20261205-003935-457573",
+      "jpegs": 19,
+      "square_geometry": 1,
+      "attempted": 8,
+      "preview_estimate": 6,
+      "edge_fit_rejected": 2
+    },
+    {
+      "session": "iphone-aruco-height-20261205-004028-911633",
+      "jpegs": 28,
+      "square_geometry": 3,
+      "attempted": 8,
+      "edge_fit_rejected": 1,
+      "preview_estimate": 4,
+      "insufficient_edge_support": 3
+    },
+    {
+      "session": "iphone-aruco-height-20261205-004138-869083",
+      "jpegs": 29,
+      "square_geometry": 6,
+      "attempted": 7,
+      "preview_estimate": 2,
+      "edge_fit_rejected": 3,
+      "insufficient_edge_support": 2
+    },
+    {
+      "session": "iphone-aruco-height-20261205-004432-775376",
+      "jpegs": 29,
+      "square_geometry": 16,
+      "attempted": 2,
+      "preview_estimate": 2
+    },
+    {
+      "session": "iphone-aruco-height-20261205-004752-523161",
+      "jpegs": 7,
+      "square_geometry": 2
+    },
+    {
+      "session": "iphone-aruco-height-20261205-004832-548138",
+      "jpegs": 29,
+      "square_geometry": 14,
+      "attempted": 10,
+      "preview_estimate": 9,
+      "insufficient_edge_support": 1
+    },
+    {
+      "session": "iphone-aruco-height-20261205-005936-855122",
+      "jpegs": 29,
+      "square_geometry": 5,
+      "attempted": 18,
+      "insufficient_edge_support": 1,
+      "preview_estimate": 17,
+      "visible_close_up_sequence": {
+        "saved_jpegs": 17,
+        "first_sample_s": 14.313,
+        "last_sample_s": 49.141,
+        "standard_geometry_pass": 0,
+        "preview_estimates": 17,
+        "median_original_four_corner_fit_error_px": 3.39,
+        "median_preview_held_out_edge_residual_px": 1.059,
+        "preview_depth_cm_min_max": [
+          7.892,
+          8.095
+        ],
+        "sampling": "Saved JPEGs only, roughly two seconds apart. The recorded tag was outside the image in four earlier sampled views."
+      }
+    }
+  ],
+  "limits": [
+    "Separate diagnostic estimate. The square geometry outputs stay unchanged.",
+    "The two pixel metrics measure different things. One uses four corners, the other perpendicular error on held-out edge samples.",
+    "Unknown physical distance, unknown camera exposure age, no live latency or control validation.",
+    "Image agreement cannot isolate physical curvature from other optical or print effects."
+  ]
+}
