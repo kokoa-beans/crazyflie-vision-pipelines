@@ -12,9 +12,9 @@ The first hardware retry with the 500 ms runner reported `tracking_lost` at 75.1
 
 ### 500 ms hardware cutoff observation
 
-The December 6 run reported a verified 500 ms firmware limit. The boost started 7.366 ms after acceptance and ended at 500.018 ms with `deadline_expired`, for 492.652 ms of commanded boost. The 10 ms telemetry samples showed one contiguous pulse, followed by all four PWM outputs at zero and a supervisor lock. The launch trace contained no laptop stop command.
+The operator confirmed the December 6 props-off bench pass. The run reported a verified 500 ms firmware limit. The boost started 7.366 ms after acceptance and ended at 500.018 ms with `deadline_expired`, for 492.652 ms of commanded boost. The 10 ms telemetry samples showed one contiguous pulse, followed by all four PWM outputs at zero and a supervisor lock. The launch trace contained no laptop stop command.
 
-A saved frame received 504 ms before the request shows the drone being held with propellers visible. Frames received 529 ms and 1.562 s after the request show the drone still being held with no blades visible. The available frames leave the propeller state during the pulse unresolved. The timing result verifies the firmware cutoff. A stationary props-off setup and powered liftoff remain unverified.
+A saved frame received 504 ms before the request shows the drone being held with propellers visible. Frames received 529 ms and 1.562 s after the request show the drone still being held with no blades visible. These stills bracket the pulse and lack exposure timestamps. Powered liftoff remains unverified.
 
 ## Bounded ArUco liftoff
 
