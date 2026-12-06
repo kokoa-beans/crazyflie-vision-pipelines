@@ -87,8 +87,19 @@ int main(void)
   assert(pulse.result == liftoffTrackingLost);
 
   pulse = liftoffPulseStart(accepted, 0.f);
-  assert(!update(&pulse, 2000, LIFTOFF_MAX_RISE_M, NULL));
+  assert(update(&pulse, 2000, 0.02f, NULL));
+  assert(update(&pulse, 3000, 0.049f, NULL));
+  assert(!update(&pulse, 4000, 0.05f, NULL));
   assert(pulse.result == liftoffEnvelope);
+
+  pulse = liftoffPulseStart(accepted, 0.f);
+  assert(update(&pulse, 1000, 0.f, NULL));
+  sample = (liftoffFrame_t){50, 20000, 0.013f};
+  assert(update(&pulse, 30000, 0.023f, &sample));
+  sample = (liftoffFrame_t){51, 50000, 0.023f};
+  assert(!update(&pulse, 60000, 0.032f, &sample));
+  assert(pulse.result == liftoffConfirmed && pulse.confirmedUs == 60000);
+
   pulse = liftoffPulseStart(accepted, 0.f);
   assert(!liftoffPulseUpdate(&pulse, accepted + 2000, 0.f, LIFTOFF_MAX_UPWARD_SPEED_M_S,
                              true, true, NULL));

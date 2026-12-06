@@ -10,6 +10,7 @@ class SimulatedLiftoff:
     DEFAULT_BOOST_LIMIT_MS = 500
     MAX_TIMING_MS = 1000
     CLEARANCE_M = .01
+    MAX_RISE_M = .05
     AGREEMENT_M = .012
     FRAME_MAX_AGE_MS = 60
     TRACKING_LIMIT_MS = 75
@@ -66,7 +67,7 @@ class SimulatedLiftoff:
                 self._integrate(self.full_thrust_acceleration_m_s2)
             if elapsed_ms >= self.boost_limit_ms:
                 self._abort_boost('deadline_expired')
-            if self.height_m >= .02 or self.velocity_m_s >= .4:
+            if self.height_m >= self.MAX_RISE_M or self.velocity_m_s >= .4:
                 self._abort_boost('flight_envelope')
             if elapsed_ms - self._last_frame_ms >= self.TRACKING_LIMIT_MS:
                 self._abort_boost('tracking_lost')

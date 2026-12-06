@@ -2,6 +2,10 @@
 
 This record includes software checks, simulator results, and user-run physical benches. [Illustrated ArUco results](aruco_bench_results.md) · [Evidence index](evidence/README.md)
 
+## 5 cm boost rise guard
+
+Firmware API 4 raises the upper onboard rise guard during boost to 5 cm. The deadline remains 500 ms, and two usable ArUco observations are still required to confirm 1 cm of clearance. Desktop C checks verified that the boost can continue through 2 cm and 4.9 cm when otherwise eligible, aborts at 5 cm, and can hand off after two agreeing frames above the former guard. The ARM binary contains the 5 cm guard and the 500 ms deadline. The clean positioning suite passed 216 tests with one skip. The prior powered run below used the 2 cm guard. [Current bench instructions](../aruco-positioning/docs/estimator_bench.md#onboard-pulse-check)
+
 ## 500 ms liftoff deadline
 
 Firmware API 3 allows up to 500 ms from takeoff acceptance. The camera tracking, height agreement, flight-envelope, and emergency-stop checks can end the boost earlier. The 2026.08 `cf2` firmware built successfully. Desktop C tests verified a deadline abort at 500 ms, clearance handoff at 480 ms, and a tracking timeout after observations stopped during the extended window. The fake-radio checks covered observations and handoff beyond 100 ms, an onboard stop without a host stop, and rejection of an overlong pulse.
