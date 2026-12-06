@@ -2,6 +2,19 @@
 
 This record includes software checks, simulator results, and user-run physical benches. [Illustrated ArUco results](aruco_bench_results.md) · [Evidence index](evidence/README.md)
 
+## Bounded ArUco liftoff
+
+The revised firmware built for the `cf2` target from the 2026.08 checkout at `54f31e243a0b`. Desktop C checks covered two consecutive clearance frames, duplicate and delayed observations, the deadline taking priority over a frame arriving at the cutoff, disagreement, and the onboard envelope. The fake-radio bench verified zero output and a supervisor lock without a host stop in its deadline case. The clean positioning suite passed 215 tests with one skip.
+
+| Vertical simulation with an 8 cm target | Boost end | Handoff to hover |
+| --- | --- | --- |
+| No added delay | Clearance confirmed at 80 ms | 2.67 s |
+| 10 ms added delay | Clearance confirmed at 90 ms | 2.66 s |
+| 20 ms added delay | Deadline abort at 100 ms | — |
+| 70 ms added delay or missing frames | Tracking abort at 80 ms | — |
+
+These timings use synthetic camera observations and 10 ms model steps. The cutoff logic also ran in desktop C with microsecond timestamps. The physical propellers-off cutoff and supervised powered validation remain pending for this firmware version. [Model and bench instructions](../aruco-positioning/docs/estimator_bench.md#simulate-direct-thrust-at-liftoff)
+
 ## ArUco height confirmation before hover
 
 Offline tests exercised steady height confirmation, recovery after a rejected frame, tracking loss, and landing when the camera height fluctuates or the onboard estimate still shows vertical movement. Both 8 cm and 25 cm runs completed in the vertical-only model. The clean positioning suite passed 211 tests with one skip. The height thresholds and dwell time have only been exercised in software. [Hover runner guide](../aruco-positioning/docs/estimator_bench.md#short-aruco-assisted-hover-demo)

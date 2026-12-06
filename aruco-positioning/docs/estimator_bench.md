@@ -43,13 +43,13 @@ The props-off modes save original stream JPEGs about once a second in `camera/sa
 
 ### Onboard pulse check
 
-Disconnect power and remove all four propellers. Secure the Crazyflie level on the stand with the tag visible. The test uses the same 100 ms onboard pulse firmware as the hover runner. Type **props removed**, wait for **READY**, and press **T** once. Keep clear of the motor shafts. The runner requests a motor stop as soon as it sees the pulse finish, with a 300 ms bench deadline if telemetry is missing. **Q** still requests an immediate stop.
+Disconnect power and remove all four propellers. Secure the Crazyflie level on the stand with the tag visible. The test uses the same 100 ms onboard deadline as the hover demo. Type **props removed**, wait for **READY**, and press **T** once. Keep clear of the motor shafts. The tag should stay visible while the drone remains on its stand. **Q** requests an immediate stop.
 
 ```bash
 python -B tools/aruco_hover_demo.py --bench liftoff --props-off --marker-mm 40
 ```
 
-To pass, the firmware must acknowledge the request, the logs must show motor output and an uninterrupted pulse ending within the measured 100 ms limit at 10 ms resolution, and fresh telemetry must confirm zero motor output and a locked supervisor after the stop. The session summary records the pulse length from the first active sample to the next inactive sample. The check verifies the override and the stop sequence on the bench. Pad clearance and sliding require separate evidence. [Firmware details](#onboard-liftoff-firmware)
+A pass requires the firmware to acknowledge the takeoff, log a deadline abort 100–102 ms after acceptance, and show an uninterrupted pulse at 10 ms sampling resolution. The runner checks for fresh zero PWM on all four outputs and a supervisor lock before sending any backup stop. Missing telemetry triggers the laptop backup stop at 300 ms and fails the check. A tracking or height disagreement abort also fails this deadline check. The session summary includes the firmware's termination reason and pulse timings. [Firmware details](#onboard-liftoff-firmware)
 
 ## Short ArUco-assisted hover demo
 
@@ -92,26 +92,29 @@ From `aruco-positioning/`, run the vertical-only model with system Python.
 /usr/bin/python3 -B tools/aruco_hover_demo.py --simulate-direct-liftoff --rise-cm 8
 ```
 
-The model applies full thrust until it clears 2 cm or reaches its cutoff, which defaults to 100 ms. Clearing the threshold hands control to the simulated height controller. The same runner then checks the target height, hold, and touchdown. The model assumes 8 m/s² net upward acceleration at full thrust and omits pad friction and attitude.
+The model assumes 4.3 m/s² net upward acceleration at full thrust. In the nominal run, two fresh and agreeing frames confirm at least 1 cm of rise. The simulated height controller then settles to the target before the hold. The model omits pad friction and attitude.
 
-Use `--sim-pad-delay-ms` to hold the model on the pad at the start of the boost and `--sim-boost-limit-ms` to vary the simulated cutoff. Both use 10 ms increments. For example, this model clears 2 cm at 190 ms with a 220 ms cutoff and a 120 ms pad delay. The same pad delay with the default cutoff ends the simulation before liftoff.
+Use `--sim-frame-delay-ms` and `--sim-drop-frames` to exercise delayed delivery and tracking loss. The flags affect observations during boost. Use `--sim-pad-delay-ms` to delay motion and `--sim-boost-limit-ms` to alter only the simulation's deadline. Time options use 10 ms increments.
 
 ```bash
-/usr/bin/python3 -B tools/aruco_hover_demo.py --simulate-direct-liftoff --rise-cm 8 \
-  --sim-pad-delay-ms 120 --sim-boost-limit-ms 220
+/usr/bin/python3 -B tools/aruco_hover_demo.py --simulate-direct-liftoff --rise-cm 8 --sim-frame-delay-ms 10
+/usr/bin/python3 -B tools/aruco_hover_demo.py --simulate-direct-liftoff --rise-cm 8 --sim-frame-delay-ms 70
+/usr/bin/python3 -B tools/aruco_hover_demo.py --simulate-direct-liftoff --rise-cm 8 --sim-drop-frames
 ```
 
-`summary.json` records the model settings, `boost_seconds`, `handoff_rise_cm`, and `hold_completed`. A missing handoff height means the simulation stopped before confirming clearance. The simulated duration describes only the assumed model and pad delay.
-
-The simulation opens no camera or radio connection. The aircraft flight mode uses its onboard height controller by default. A real direct-thrust pulse needs an onboard cutoff because the last radio setpoint can remain active after the laptop loses the link. [Bitcraze commander and watchdog behavior](https://www.bitcraze.io/documentation/repository/crazyflie-firmware/master/functional-areas/sensor-to-control/commanders_setpoints/)
+`summary.json` records the model settings and the boost start, confirmation, boost end, and hover entry where observed. It reports boost-to-clearance and handoff-to-hover as separate intervals. The simulation opens no camera or radio and uses synthetic camera observations sampled every 10 ms. [Simulation evidence](../../docs/validation.md#bounded-aruco-liftoff)
 
 ## Onboard liftoff firmware
 
-The experimental source patch targets Bitcraze firmware 2026.08 on the brushed Crazyflie 2.1 with the PID controller. The dedicated takeoff request starts the normal onboard position trajectory. During the opening of that trajectory, the patch can temporarily replace its collective thrust with the firmware's nominal full-thrust command. Attitude control, motor mixing, and supervisor motor authorization still run. The pulse ends at the first of 100 ms from request acceptance, 2 cm of estimated rise, 0.4 m/s of upward speed, or loss of the position, tilt, or supervisor conditions. The height controller continues to run during the pulse and resumes setting the collective at cutoff without a second radio packet. [Firmware source patch](../firmware/crazyflie-2026.08-liftoff.patch) · [Bitcraze 2026.08](https://github.com/bitcraze/crazyflie-firmware/releases/tag/2026.08)
+The source patch targets Bitcraze firmware 2026.08 on the brushed Crazyflie 2.1 with the PID controller. The firmware starts the deadline when it accepts a dedicated takeoff request and applies nominal full collective thrust when the onboard controller is ready. Attitude control, motor mixing, and the supervisor remain active. The deadline uses the drone's own clock. [Firmware source patch](../firmware/crazyflie-2026.08-liftoff.patch)
 
-The hover runner accepts `--onboard-liftoff` with `--fly`. It checks for the read-only `hlCommander.liftPulseApi=1` parameter before preflight. After the usual checks and **T** press, it sends one takeoff request and checks for a matching firmware response. Missing or rejected responses enter the existing emergency-stop path. The optional launch trace records `stabilizer.liftPulse` when exposed by the firmware. `stabilizer.thrust` reports the nominal controller output during the pulse.
+The firmware requires two consecutive usable ArUco observations and onboard estimates at least 1 cm above the launch reference, agreeing within 1.2 cm. The runner rejects repeated JPEGs and frames from before acknowledgement. The firmware rejects old indexes and observations with at least 60 ms of conservative payload age. Capture gaps reset the count. The maximum time without a usable observation during boost is 75 ms. The freshness check measures time since payload receipt on the laptop. Camera exposure age and buffering are still unknown. The onboard height estimate fuses earlier external-position updates.
 
-The firmware logic passed desktop C tests, and the modified modules built in the local CrazySim firmware fork with adapter changes for its motor and localization interfaces. The source patch is intended for a clean 2026.08 checkout. Two user-run aircraft sessions recorded the pulse returning to zero before the terminal stop. Preflight photos show propellers attached in both sessions. The first session recorded about 7.5 cm of lateral movement, and neither session reached the 8 cm target. Disconnect power and remove all four propellers before the next bench test. [C tests](../firmware/test_liftoff_pulse.c) · [Bitcraze build instructions](https://www.bitcraze.io/documentation/repository/crazyflie-firmware/master/building-and-flashing/build/) · [Onboard pulse observations](../../docs/validation.md#onboard-liftoff-hardware-observations)
+Confirmed clearance hands collective thrust back to the onboard height controller in the same motor-control iteration. The existing settle check gates the hover hold. A 100 ms deadline, lost or invalid tracking, disagreement, or a flight-envelope violation before clearance cuts motor output and latches the supervisor. The envelope retains the 2 cm estimated rise, 0.4 m/s upward speed, tilt, and lateral bounds. The emergency stop takes precedence.
+
+The runner checks for `hlCommander.liftPulseApi=2` before preflight when using `--onboard-liftoff`. The mandatory status telemetry records the firmware's reason and the elapsed time from acceptance to actual boost start, boost end, and confirmed clearance. The runner records hover entry on its monotonic clock. The `liftoff` section of `summary.json` reports the onboard boost-to-clearance duration and bounds the separate handoff-to-hover interval using host request and acknowledgement times. When present, `stabilizer.liftPulse` reports the override and `stabilizer.thrust` reports the nominal height controller output.
+
+The patch builds against a clean 2026.08 checkout. Run the propellers-off check before any powered validation. Have an experienced adult supervise powered validation in a protected test area. Hardware results for this revision are pending. [Props-off instructions](#onboard-pulse-check) · [Validation record](../../docs/validation.md#bounded-aruco-liftoff)
 
 ## Still required before takeoff
 

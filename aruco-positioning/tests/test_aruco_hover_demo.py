@@ -21,7 +21,7 @@ import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'tools'))
 from aruco_hover_demo import (ASCENT_S, CAN_FLY, DESCENT_S, FASTER_ASCENT_S, HEIGHT_SETTLE_S, HIGH_LEVEL_ACTIVE,
-                              HOLD_S, IN_FLIGHT, LOCKED, STOP_CONFIRM_S, Demo, HoverGuide, KeyboardCut,
+                              HOLD_S, IN_FLIGHT, LIFTOFF_REPORT_FIELDS, LOCKED, STOP_CONFIRM_S, Demo, HoverGuide, KeyboardCut,
                               OnboardLiftoff, OnboardLimit, collect_start,
                               parse_args, read_controls, read_key, run_loop, run_motor_bench, run_vertical_sweep,
                               run_simulated_liftoff, save_lift_telemetry, start_frame, telemetry, wait_for_axis_startup)
@@ -46,7 +46,7 @@ class SimulatedLiftoffTests(unittest.TestCase):
                 self.assertEqual(result['phase'], 'landed')
                 self.assertTrue(result['hold_completed'])
                 self.assertEqual(result['max_thrust_fraction'], 1.)
-                self.assertGreaterEqual(result['handoff_rise_cm'], 2.)
+                self.assertGreaterEqual(result['handoff_rise_cm'], 1.)
                 self.assertLess(result['boost_seconds'], .1)
                 self.assertAlmostEqual(result['peak_rise_cm'], rise * 100, delta=1.)
 
@@ -69,10 +69,28 @@ class SimulatedLiftoffTests(unittest.TestCase):
         longer = SimulatedLiftoff(pad_delay_ms=120, boost_limit_ms=220)
         result = run_simulated_liftoff(.08, .5, simulator=longer)
         self.assertEqual(result['status'], 'simulated')
-        self.assertEqual(result['boost_seconds'], .19)
-        self.assertGreaterEqual(result['handoff_rise_cm'], 2.)
+        self.assertEqual(result['boost_seconds'], .20)
+        self.assertGreaterEqual(result['handoff_rise_cm'], 1.)
         self.assertTrue(result['hold_completed'])
         self.assertEqual(result['phase'], 'landed')
+
+    def test_camera_delay_missing_frames_and_disagreement(self):
+        delayed = run_simulated_liftoff(.08, .5, simulator=SimulatedLiftoff(frame_delay_ms=10))
+        self.assertEqual(delayed['status'], 'simulated')
+        events = delayed['liftoff']
+        self.assertEqual(events['boost_to_clearance_s'], .09)
+        self.assertGreater(events['handoff_to_hover_s'], 0.)
+        self.assertEqual(events['clearance_confirmed_s'], events['boost_end_s'])
+        for options, reason in ((dict(frame_delay_ms=20), 'deadline_expired'),
+                                (dict(frame_delay_ms=70), 'tracking_lost'),
+                                (dict(drop_frames=True), 'tracking_lost'),
+                                (dict(camera_bias_m=.03), 'height_disagreement')):
+            with self.subTest(options=options):
+                outcome = run_simulated_liftoff(.08, .5, simulator=SimulatedLiftoff(**options))
+                self.assertEqual(outcome['status'], 'simulation_failed')
+                self.assertEqual(outcome['liftoff']['outcome'], reason)
+                self.assertIsNone(outcome['liftoff']['hover_entry_s'])
+                self.assertNotIn('boost_to_clearance_s', outcome['liftoff'])
 
     def test_direct_thrust_mode_excludes_hardware_modes(self):
         args = ['--simulate-direct-liftoff', '--rise-cm', '8']
@@ -197,7 +215,7 @@ class HoverDemoTests(unittest.TestCase):
         crtp = ModuleType('cflib.crtp.crtpstack')
         crtp.CRTPPacket = SimpleNamespace
         crtp.CRTPPort = SimpleNamespace(SETPOINT_HL=8)
-        self.cf.param.get_value.return_value = '1'
+        self.cf.param.get_value.return_value = '2'
         with patch.dict(sys.modules, {crtp.__name__: crtp}):
             liftoff = OnboardLiftoff(self.cf)
         self.demo.onboard_liftoff = liftoff
@@ -227,6 +245,46 @@ class HoverDemoTests(unittest.TestCase):
         self.cf.high_level_commander.takeoff.assert_not_called()
         liftoff.close()
         self.cf.remove_port_callback.assert_called_once_with(8, callback)
+
+    def test_onboard_liftoff_ignores_stale_and_duplicate_observations_and_records_handoff(self):
+        crtp = ModuleType('cflib.crtp.crtpstack')
+        crtp.CRTPPacket = SimpleNamespace
+        crtp.CRTPPort = SimpleNamespace(SETPOINT_HL=8)
+        self.cf.param.get_value.return_value = '2'
+        with patch.dict(sys.modules, {crtp.__name__: crtp}):
+            liftoff = OnboardLiftoff(self.cf, clock=lambda: self.now)
+        self.now = 1.
+        liftoff.request(.08, ASCENT_S)
+        liftoff.offer_frame(frame(1, 1.001), (0., 0., .012), 1.002)
+        self.cf.send_packet.assert_called_once()
+
+        self.now = 1.005
+        liftoff.on_response(SimpleNamespace(channel=0, data=liftoff.request_id + bytes([0])))
+        liftoff.offer_frame(frame(1, 1.004), (0., 0., .012), 1.010)
+        liftoff.offer_frame(frame(2, 1.010), (0., 0., .013), 1.090)
+        liftoff.offer_frame(frame(3, 1.040, digest='original'), (0., 0., .014), 1.045)
+        liftoff.offer_frame(frame(4, 1.050, digest='original'), (0., 0., .014), 1.055)
+        liftoff.offer_frame(frame(3, 1.055), (0., 0., .014), 1.060)
+        self.assertEqual(self.cf.send_packet.call_count, 2)
+        packet = self.cf.send_packet.call_args.args[0]
+        command, nonce, index, after_ack, rise = struct.unpack('<BHIIf', packet.data)
+        self.assertEqual((command, nonce, index), (0x71, int.from_bytes(liftoff.request_id[1:], 'little'), 3))
+        self.assertAlmostEqual(after_ack, 35_000, delta=1)
+        self.assertAlmostEqual(rise, .014)
+        liftoff.offer_frame(frame(5, 1.060, eligible=False), None, 1.065)
+        self.assertTrue(math.isnan(struct.unpack('<BHIIf', self.cf.send_packet.call_args.args[0].data)[-1]))
+
+        self.now = 1.090
+        liftoff.on_status(85, dict(zip(LIFTOFF_REPORT_FIELDS, (nonce ^ 1, 2, 1_000, 70_000, 70_000))))
+        self.assertIsNone(liftoff.terminal)
+        liftoff.on_status(85, dict(zip(LIFTOFF_REPORT_FIELDS, (nonce, 2, 1_000, 70_000, 70_000))))
+        liftoff.require_clearance(.1)
+        summary = liftoff.summary(3.7)
+        self.assertEqual(summary['boost_to_clearance_s'], .069)
+        low, high = summary['handoff_to_hover_host_bounds_s']
+        self.assertAlmostEqual(low, 2.625)
+        self.assertAlmostEqual(high, 2.630)
+        liftoff.close()
 
     def test_onboard_liftoff_option_requires_live_flight_mode(self):
         args = ['--onboard-liftoff', '--marker-mm', '40', '--rise-cm', '8']
@@ -698,6 +756,12 @@ class PropsOffBenchTests(unittest.TestCase):
             cut_at = self.now
 
         def sample_state():
+            elapsed_ms = round((self.now - takeoff_at) * 1000) if takeoff_at is not None else -1
+            if test == 'liftoff' and pulse_ms > 0 and elapsed_ms >= 20 + pulse_ms and cut_at is None:
+                self.demo.onboard_liftoff.terminal = dict(outcome='deadline_expired',
+                                                        boost_start_elapsed_us=20_000,
+                                                        boost_end_elapsed_us=(20 + pulse_ms) * 1000)
+                cut()
             active = takeoff_at is not None and self.now - takeoff_at >= .05 and cut_at is None
             status = LOCKED if cut_at is not None else CAN_FLY
             if active:
@@ -707,7 +771,6 @@ class PropsOffBenchTests(unittest.TestCase):
             self.values.update(state=(self.now, state), motors=(self.now, (100,) * 4 if active else (0,) * 4),
                                variance=(self.now, (.001,) * 3))
             if test == 'liftoff':
-                elapsed_ms = round((self.now - takeoff_at) * 1000) if takeoff_at is not None else -1
                 pulse_active = cut_at is None and 20 <= elapsed_ms < 20 + pulse_ms
                 self.values['liftoff'].append((self.now, round(self.now * 1000), int(pulse_active)))
 
@@ -737,7 +800,7 @@ class PropsOffBenchTests(unittest.TestCase):
             self.values['liftoff'] = deque(maxlen=64)
             self.demo.trace = LaunchTrace()
             self.demo.trace.blocks['liftoff'] = dict(period_ms=10)
-            self.demo.onboard_liftoff = Mock(request=Mock(side_effect=takeoff), response=0)
+            self.demo.onboard_liftoff = Mock(request=Mock(side_effect=takeoff), response=0, terminal=None)
         else:
             self.cf.high_level_commander.takeoff.side_effect = takeoff
         self.cf.extpos.send_extpos.side_effect = lambda *unused: self.values.update(input_s=self.now)
@@ -789,16 +852,16 @@ class PropsOffBenchTests(unittest.TestCase):
         self.assertTrue(bench.onboard_liftoff)
         self.assertTrue(bench.log_lift)
 
-    def test_liftoff_bench_cuts_after_observing_the_completed_pulse(self):
-        report = self.exercise_motor_bench('liftoff')
-        self.assertEqual(report['cut_trigger'], 'pulse_finished')
-        self.assertEqual(report['liftoff_pulse'], dict(observed_ms=100, sample_period_ms=10, contiguous=True))
-        self.cf.supervisor.send_emergency_stop.assert_called()
+    def test_liftoff_bench_observes_onboard_stop_without_a_host_cut(self):
+        report = self.exercise_motor_bench('liftoff', pulse_ms=80)
+        self.assertEqual(report['cut_trigger'], 'onboard_liftoff_stop')
+        self.assertEqual(report['liftoff_pulse'], dict(observed_ms=80, sample_period_ms=10, contiguous=True))
+        self.cf.supervisor.send_emergency_stop.assert_not_called()
         self.assertLess(self.now - self.demo.takeoff_host_s, .3)
 
     def test_liftoff_bench_cuts_when_no_pulse_is_observed(self):
         report = self.exercise_motor_bench('liftoff', pulse_ms=0, expected_pass=False)
-        self.assertEqual(report['cut_trigger'], 'pulse_bench_deadline')
+        self.assertEqual(report['cut_trigger'], 'pulse_bench_backup_stop')
         self.assertIsNone(report['liftoff_pulse'])
         self.cf.supervisor.send_emergency_stop.assert_called()
 

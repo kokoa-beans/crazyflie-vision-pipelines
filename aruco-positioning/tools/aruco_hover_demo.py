@@ -57,6 +57,11 @@ STOP_CONFIRM_S = 2.5
 LIFTOFF_BENCH_DEADLINE_S = .30
 LIFTOFF_PULSE_LIMIT_MS = 100
 LIFTOFF_FIELD = 'stabilizer.liftPulse'
+LIFTOFF_REPORT_FIELDS = tuple(f'arucoLift.{field}' for field in
+                               ('requestId', 'result', 'startUs', 'endUs', 'clearUs'))
+LIFTOFF_TERMINAL = {2: 'clearance_confirmed', 3: 'deadline_expired', 4: 'tracking_lost',
+                    5: 'height_disagreement', 6: 'flight_envelope', 7: 'interrupted'}
+LIFTOFF_TIME_UNSET = 0xFFFFFFFF
 CAN_FLY = (1 << 3)
 IN_FLIGHT = (1 << 4)
 LOCKED = (1 << 6)
@@ -312,7 +317,7 @@ class Demo:
         self.gate = SafetyGate(*supervisor_callbacks(cf), clock=clock)
         self.last_pose_s = self.last_digest = self.pose = None
         self.phase, self.phase_s = 'preflight', None
-        self.takeoff_host_s = None
+        self.takeoff_host_s = self.hover_entry_host_s = None
         self.flying_seen, self.healthy_since = False, None
         self.height_samples = deque()
         self.held = False
@@ -332,6 +337,10 @@ class Demo:
         result = self.bridge.update(row, self.clock())
         if self.phase != 'preflight' and result['reason'] == 'outside_diagnostic_bounds':
             raise RuntimeError('ArUco position left the demo envelope')
+        if self.onboard_liftoff is not None and self.phase in ('takeoff', 'bench_motor'):
+            if result['reason'] in ('accepted_marker_center_only', 'XYZ_rejected', 'invalid_XYZ'):
+                self.gate.send_control(lambda: self.onboard_liftoff.offer_frame(
+                    row, result['world_marker_m'], self.clock()))
         if not result['bench_eligible']:
             return
         point = result['world_marker_m']
@@ -439,11 +448,14 @@ class Demo:
         elapsed = now - self.phase_s
         if self.phase in ('takeoff', 'bench_motor') and self.onboard_liftoff is not None:
             self.onboard_liftoff.check_response(elapsed)
+            if self.phase == 'takeoff':
+                self.onboard_liftoff.require_clearance(elapsed)
         if self.phase == 'bench_motor' and elapsed >= 6:
             raise TimeoutError('bench motor command reached its time limit')
         if self.phase == 'takeoff' and elapsed >= self.ascent_s:
             if self.height_settled(row, accepted, xyz[2], speed_z, status):
                 self.phase, self.phase_s = 'hold', now
+                self.hover_entry_host_s = now
             elif elapsed >= self.ascent_s + .8:
                 if not self.flying_seen:
                     raise RuntimeError('takeoff was not confirmed by the supervisor')
@@ -474,17 +486,23 @@ class OnboardLiftoff:
 
     API_PARAM = 'hlCommander.liftPulseApi'
     COMMAND = 0x70
+    FRAME_COMMAND = 0x71
 
-    def __init__(self, cf):
+    def __init__(self, cf, clock=time.monotonic):
         if (cf.param.toc.get_element_by_complete_name(self.API_PARAM) is None or
-                cf.param.get_value(self.API_PARAM) != '1'):
-            raise RuntimeError('onboard liftoff requires firmware with hlCommander.liftPulseApi=1')
+                cf.param.get_value(self.API_PARAM) != '2'):
+            raise RuntimeError('onboard liftoff requires firmware with hlCommander.liftPulseApi=2')
         from cflib.crtp.crtpstack import CRTPPacket, CRTPPort
 
         self.cf = cf
         self.packet_type, self.port = CRTPPacket, CRTPPort.SETPOINT_HL
         self.request_id = bytes([self.COMMAND]) + os.urandom(2)
+        self.clock = clock
         self.response = None
+        self.request_s = self.ack_s = None
+        self.terminal = None
+        self.last_frame_index = -1
+        self.frame_digests = set()
         self.listening = False
 
     def request(self, rise_m, ascent_s):
@@ -496,11 +514,75 @@ class OnboardLiftoff:
         packet.port = self.port
         packet.channel = 0
         packet.data = self.request_id + struct.pack('<ff', rise_m, ascent_s)
+        self.request_s = self.clock()
+        self.cf.send_packet(packet)
+
+    def offer_frame(self, row, point, now):
+        ack_s = self.ack_s
+        received = row['host_payload_received_s']
+        if (ack_s is None or self.terminal is not None or not ack_s < received <= now
+                or now - received >= .060 or now - self.request_s >= .100):
+            return
+        index = row['capture_index']
+        digest = row.get('jpeg_sha256')
+        if not self.last_frame_index < index <= 0xFFFFFFFF or (digest and digest in self.frame_digests):
+            return
+        self.last_frame_index = index
+        if digest:
+            self.frame_digests.add(digest)
+        packet = self.packet_type()
+        packet.port = self.port
+        packet.channel = 0
+        # None identifies an explicitly unusable fresh camera observation.
+        packet.data = bytes([self.FRAME_COMMAND]) + self.request_id[1:] + struct.pack(
+            '<IIf', index, int((received - ack_s) * 1_000_000), point[2] if point is not None else math.nan)
         self.cf.send_packet(packet)
 
     def on_response(self, packet):
         if packet.channel == 0 and len(packet.data) == 4 and packet.data[:3] == self.request_id:
+            if packet.data[3] == 0 and self.ack_s is None:
+                self.ack_s = self.clock()
             self.response = packet.data[3]
+
+    def on_status(self, stamp, data, _config=None):
+        request_id, result, start_us, end_us, clear_us = (data[field] for field in LIFTOFF_REPORT_FIELDS)
+        received_s = self.clock()
+        if (self.request_s is None or request_id != int.from_bytes(self.request_id[1:], 'little')
+                or result not in LIFTOFF_TERMINAL or self.terminal is not None or end_us == LIFTOFF_TIME_UNSET):
+            return
+        if start_us != LIFTOFF_TIME_UNSET and not start_us <= end_us:
+            return
+        if result == 2 and not (start_us < clear_us == end_us < 100_000):
+            return
+        self.terminal = dict(outcome=LIFTOFF_TERMINAL[result], telemetry_received_host_s=received_s,
+                             telemetry_onboard_ms=stamp, acceptance_elapsed_us=0,
+                             boost_start_elapsed_us=None if start_us == LIFTOFF_TIME_UNSET else start_us,
+                             boost_end_elapsed_us=end_us,
+                             clearance_elapsed_us=clear_us if result == 2 else None)
+
+    def require_clearance(self, elapsed):
+        terminal = self.terminal
+        if terminal is None:
+            if elapsed >= LIFTOFF_BENCH_DEADLINE_S:
+                raise RuntimeError('the firmware did not report a liftoff outcome')
+        elif terminal['outcome'] != 'clearance_confirmed':
+            raise RuntimeError(f"onboard liftoff aborted ({terminal['outcome']})")
+
+    def summary(self, hover_entry_host_s):
+        terminal = self.terminal
+        report = dict(request_host_s=self.request_s, acknowledged_host_s=self.ack_s,
+                      hover_entry_host_s=hover_entry_host_s, **(terminal or {}))
+        if terminal is None or terminal['outcome'] != 'clearance_confirmed':
+            return report
+        report['boost_to_clearance_s'] = (terminal['clearance_elapsed_us'] -
+                                          terminal['boost_start_elapsed_us']) / 1_000_000
+        if hover_entry_host_s is not None and self.ack_s is not None:
+            offset_s = terminal['boost_end_elapsed_us'] / 1_000_000
+            latest_handoff = min(self.ack_s + offset_s, terminal['telemetry_received_host_s'])
+            earliest_handoff = self.request_s + offset_s
+            report['handoff_to_hover_host_bounds_s'] = [hover_entry_host_s - latest_handoff,
+                                                        hover_entry_host_s - earliest_handoff]
+        return report
 
     def check_response(self, elapsed):
         response = self.response
@@ -515,7 +597,8 @@ class OnboardLiftoff:
 
 
 @contextmanager
-def telemetry(cf, *, bench_samples=None, axes_diagnostics=False, lift_samples=None, trace=None):
+def telemetry(cf, *, bench_samples=None, axes_diagnostics=False, lift_samples=None, trace=None,
+              onboard_liftoff=None):
     from cflib.crazyflie.log import LogConfig
 
     state_names = ('stateEstimate.x', 'stateEstimate.y', 'stateEstimate.z', 'stateEstimate.vz',
@@ -570,6 +653,8 @@ def telemetry(cf, *, bench_samples=None, axes_diagnostics=False, lift_samples=No
     try:
         blocks = [('ArUco demo state', 50, state_names, on_state),
                   ('ArUco demo variance', 100, variance_names, on_variance)]
+        if onboard_liftoff is not None:
+            blocks.append(('ArUco liftoff outcome', 20, LIFTOFF_REPORT_FIELDS, onboard_liftoff.on_status))
         if lift_samples is not None:
             blocks.append(('ArUco lift diagnostics', LIFT_PERIOD_MS, LIFT_FIELDS, on_motors))
         elif bench_samples is not None:
@@ -766,7 +851,7 @@ def measure_liftoff_pulse(samples, request_s, period_ms):
 def run_motor_bench(demo, camera, radio, values, fd, test, report, guide=None):
     cues = dict(manual='Press Q now.', tracking='COVER the tag and keep it covered.',
                 watchdog='Withholding watchdog keepalives. Keep the tag visible.',
-                liftoff='Motors started. The pulse check will stop them automatically.')
+                liftoff='Motors started. Checking that the firmware stops them on its own.')
     if test == 'liftoff' and (demo.trace is None or 'liftoff' not in demo.trace.blocks):
         raise RuntimeError('the liftoff bench requires onboard pulse telemetry')
     preflight_deadline = time.monotonic() + 30
@@ -809,7 +894,7 @@ def run_motor_bench(demo, camera, radio, values, fd, test, report, guide=None):
                         'manual': ('STOP THE MOTORS', 'Click Stop, or press Q in the window or terminal.'),
                         'tracking': ('COVER THE TAG', 'Block the camera’s view from the side until UNCOVER appears.'),
                         'watchdog': ('WATCHDOG CHECK', 'Keep the tag visible while the Crazyflie stops on its own.'),
-                        'liftoff': ('CHECKING THE PULSE', 'Keep clear of the motors. The runner will stop them automatically.'),
+                        'liftoff': ('CHECKING THE PULSE', 'Keep clear of the motors. The firmware will stop them automatically.'),
                     }[test]
                     guide.cue(action, instruction, color='amber', feed='Motor output detected')
                 if test == 'watchdog':
@@ -820,14 +905,22 @@ def run_motor_bench(demo, camera, radio, values, fd, test, report, guide=None):
                 elapsed = now - demo.phase_s
                 pulse = measure_liftoff_pulse(values['liftoff'], demo.phase_s,
                                               demo.trace.blocks['liftoff']['period_ms'])
-                pulse_finished = pulse is not None and demo.onboard_liftoff.response == 0
+                terminal = demo.onboard_liftoff.terminal
+                pulse_finished = terminal is not None and (pulse is not None
+                                                            or terminal['outcome'] == 'clearance_confirmed')
                 if pulse_finished or elapsed >= LIFTOFF_BENCH_DEADLINE_S:
                     trigger_s = now
                     report['liftoff_pulse'] = pulse
-                    report['cut_trigger'] = 'pulse_finished' if pulse_finished else 'pulse_bench_deadline'
-                    report['cut'] = demo.abort(report['cut_trigger'])
-                    demo.trace.record('stop', now, phase='bench_motor', reason=report['cut_trigger'])
+                    if terminal is None or terminal['outcome'] == 'clearance_confirmed':
+                        report['cut_trigger'] = 'pulse_bench_backup_stop'
+                        report['cut'] = demo.abort(report['cut_trigger'])
+                        demo.trace.record('stop', now, phase='bench_motor', reason=report['cut_trigger'])
+                    else:
+                        report['cut_trigger'] = 'onboard_liftoff_stop'
                     break
+                if terminal is not None or state.get('supervisor.info', 0) & LOCKED:
+                    time.sleep(.01)
+                    continue
             row = camera.next()
             if row and 'detected' in row.get('marker', {}):
                 last_miss_s = None if row['marker']['detected'] else row['host_payload_received_s']
@@ -857,12 +950,19 @@ def run_motor_bench(demo, camera, radio, values, fd, test, report, guide=None):
         pulse = report['liftoff_pulse']
         if demo.onboard_liftoff.response != 0:
             report['error'] = 'Liftoff bench: The firmware did not acknowledge the pulse request.'
-        elif pulse is None:
-            report['error'] = 'Liftoff bench: No complete pulse was observed before the bench stop.'
-        elif not pulse['contiguous'] or pulse['observed_ms'] > LIFTOFF_PULSE_LIMIT_MS:
+        elif terminal is None or terminal['outcome'] != 'deadline_expired':
+            report['error'] = 'Liftoff bench: The firmware did not report a deadline cutoff.'
+        elif (pulse is None or not pulse['contiguous'] or pulse['observed_ms'] > LIFTOFF_PULSE_LIMIT_MS
+              or terminal['boost_start_elapsed_us'] is None
+              or not 100_000 <= terminal['boost_end_elapsed_us'] <= 102_000):
             report['error'] = 'Liftoff bench: The samples did not verify the pulse timing.'
         elif not motor_started or not observed:
             report['error'] = 'Liftoff bench: Motor start or zero output and supervisor lock could not be verified.'
+        if report['cut_trigger'] == 'onboard_liftoff_stop':
+            if observed:
+                demo.phase = 'killed'
+            else:
+                report['cut'] = demo.abort('onboard liftoff stop could not be verified')
         return 'error' not in report
     if not observed:
         raise RuntimeError('watchdog stop was not confirmed by telemetry')
@@ -944,7 +1044,7 @@ def run_demo(args, output, report, guide=None):
                             ascent_s=args.ascent_s, trace=trace, onboard_liftoff=onboard_liftoff)
                 try:
                     with telemetry(cf, bench_samples=bench_samples, axes_diagnostics=args.bench == 'axes',
-                                   lift_samples=lift_samples, trace=trace) as values:
+                                   lift_samples=lift_samples, trace=trace, onboard_liftoff=onboard_liftoff) as values:
                         try:
                             if args.bench == 'axes':
                                 wait_for_axis_startup(demo, radio, values, fd, guide, report)
@@ -982,6 +1082,7 @@ def run_demo(args, output, report, guide=None):
                 finally:
                     if onboard_liftoff is not None:
                         onboard_liftoff.close()
+                        report['liftoff'] = onboard_liftoff.summary(demo.hover_entry_host_s)
                     report.update(phase=demo.phase, positions_sent=demo.sent, cut_reason=demo.gate.reason,
                                   takeoff_host_s=demo.takeoff_host_s, hold_completed=demo.held)
     finally:
@@ -1080,10 +1181,17 @@ def run_simulated_liftoff(rise_m, loss_seconds, *, ascent_s=ASCENT_S, simulator=
     except (RuntimeError, TimeoutError) as error:
         demo.abort(str(error))
         outcome.update(status='simulation_failed', error=str(error))
+    events = dict(sim.events, hover_entry_s=demo.hover_entry_host_s)
+    if sim.outcome == 'clearance_confirmed':
+        events['boost_to_clearance_s'] = sim.boost_seconds
+        if demo.hover_entry_host_s is not None:
+            events['handoff_to_hover_s'] = demo.hover_entry_host_s - events['boost_end_s']
     outcome.update(phase=demo.phase, hold_completed=demo.held, peak_rise_cm=sim.peak_m * 100,
+                   liftoff=dict(outcome=sim.outcome, **events),
                    max_thrust_fraction=sim.max_thrust_fraction, boost_seconds=sim.boost_seconds,
                    handoff_rise_cm=sim.handoff_rise_cm, sim_pad_delay_ms=sim.pad_delay_ms,
-                   sim_boost_limit_ms=sim.boost_limit_ms)
+                   sim_boost_limit_ms=sim.boost_limit_ms, sim_frame_delay_ms=sim.frame_delay_ms,
+                   sim_drop_frames=sim.drop_frames)
     return outcome
 
 
@@ -1099,6 +1207,8 @@ def parse_args(argv=None):
                         help='hold the model at its starting height during this opening part of the boost')
     parser.add_argument('--sim-boost-limit-ms', type=int,
                         help='set the simulated thrust cutoff independently of the lift threshold')
+    parser.add_argument('--sim-frame-delay-ms', type=int, help='delay simulated ArUco observations during boost')
+    parser.add_argument('--sim-drop-frames', action='store_true', help='drop all simulated ArUco observations during boost')
     parser.add_argument('--props-off', action='store_true', help='confirm all four propellers are removed')
     parser.add_argument('--no-cue-window', action='store_true', help='show bench instructions in the terminal only')
     parser.add_argument('--record-video', action='store_true', help='save a timestamped camera video in the session folder')
@@ -1115,7 +1225,8 @@ def parse_args(argv=None):
     parser.add_argument('--output', type=Path)
     args = parser.parse_args(argv)
     for option, value, minimum in (('--sim-pad-delay-ms', args.sim_pad_delay_ms, 0),
-                                   ('--sim-boost-limit-ms', args.sim_boost_limit_ms, SimulatedLiftoff.STEP_MS)):
+                                   ('--sim-boost-limit-ms', args.sim_boost_limit_ms, SimulatedLiftoff.STEP_MS),
+                                   ('--sim-frame-delay-ms', args.sim_frame_delay_ms, 0)):
         if value is None:
             continue
         if not args.simulate_direct_liftoff:
@@ -1125,6 +1236,8 @@ def parse_args(argv=None):
                          f'in {SimulatedLiftoff.STEP_MS} ms increments')
     if bool(args.bench) != args.props_off:
         parser.error('use --bench together with --props-off')
+    if args.sim_drop_frames and not args.simulate_direct_liftoff:
+        parser.error('--sim-drop-frames requires --simulate-direct-liftoff')
     if args.onboard_liftoff and not args.fly:
         parser.error('--onboard-liftoff requires --fly and compatible firmware')
     if args.bench == 'liftoff':
@@ -1163,7 +1276,8 @@ def main():
     guide = HoverGuide(output, args.bench) if (args.bench or args.fly) and not args.no_cue_window else None
     if args.simulate_direct_liftoff:
         model = SimulatedLiftoff(pad_delay_ms=args.sim_pad_delay_ms or 0,
-                                 boost_limit_ms=args.sim_boost_limit_ms or SimulatedLiftoff.DEFAULT_BOOST_LIMIT_MS)
+                                 boost_limit_ms=args.sim_boost_limit_ms or SimulatedLiftoff.DEFAULT_BOOST_LIMIT_MS,
+                                 frame_delay_ms=args.sim_frame_delay_ms or 0, drop_frames=args.sim_drop_frames)
         report = dict(rise_cm=args.rise_cm, ascent_seconds=args.ascent_s,
                       **run_simulated_liftoff(args.rise_cm / 100, args.loss_seconds, ascent_s=args.ascent_s,
                                              simulator=model))
@@ -1174,7 +1288,10 @@ def main():
             if args.bench != 'axes':
                 print(f'Takeoff request is {args.rise_cm:g} cm above launch over {args.ascent_s:g} seconds.')
             if args.onboard_liftoff:
-                print('Onboard direct-thrust liftoff requested. This mode requires the experimental firmware.')
+                print('Onboard full-thrust liftoff requested. This mode requires firmware API 2.')
+                if args.fly:
+                    print('Complete the props-off cutoff check first. Have an experienced adult supervise '
+                          'powered validation in a protected test area.')
             print('Use a level, stable launch surface with the underside tag visible from the upward-facing phone.')
             print('Center the tag under the body, printed top toward the nose. Keep the flight area clear.')
             if args.bench:

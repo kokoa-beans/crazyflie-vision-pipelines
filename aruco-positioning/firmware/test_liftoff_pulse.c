@@ -1,51 +1,78 @@
 #include <assert.h>
 #include <math.h>
+#include <stddef.h>
 
 #include "liftoff_pulse.h"
 
+static const uint64_t accepted = UINT64_C(123000000);
+
+static bool update(liftoffPulse_t* pulse, uint32_t elapsed, float rise, const liftoffFrame_t* frame)
+{
+  return liftoffPulseUpdate(pulse, accepted + elapsed, rise, 0.f, true, true, frame);
+}
+
 int main(void)
 {
-  const uint64_t started = 600000;
-  const liftoffPulse_t requested = {.requestedAtUs = started, .pending = true};
-
   liftoffPulse_t pulse = {0};
-  assert(!liftoffPulseUpdate(&pulse, started, 0.f, 0.f, true, true));
+  assert(!update(&pulse, 0, 0.f, NULL));
 
-  pulse = requested;
-  assert(!liftoffPulseUpdate(&pulse, started, 0.f, 0.f, true, false));
-  assert(pulse.pending);
-  assert(liftoffPulseUpdate(&pulse, started + 10000, 0.f, 0.f, true, true));
-  // The deadline is measured from the request, including the wait for the first position setpoint.
-  assert(liftoffPulseUpdate(&pulse, started + 99999, 0.f, 0.f, true, true));
-  assert(!liftoffPulseUpdate(&pulse, started + 100000, 0.f, 0.f, true, true));
-  assert(!pulse.pending);
+  pulse = liftoffPulseStart(accepted, 0.f);
+  assert(!liftoffPulseUpdate(&pulse, accepted + 1000, 0.f, 0.f, true, false, NULL));
+  assert(update(&pulse, 3000, 0.f, NULL));
+  assert(pulse.startUs == 3000);
 
-  pulse = requested;
-  assert(liftoffPulseUpdate(&pulse, started + 20000, 0.01f, 0.2f, true, true));
-  assert(!liftoffPulseUpdate(&pulse, started + 30000, LIFTOFF_CLEARANCE_M, 0.2f, true, true));
-  assert(!liftoffPulseUpdate(&pulse, started + 40000, 0.01f, 0.2f, true, true));
+  liftoffFrame_t sample = {10, 20000, 0.012f};
+  assert(update(&pulse, 30000, 0.012f, &sample));
+  assert(update(&pulse, 31000, 0.012f, &sample));  // Duplicate.
+  sample = (liftoffFrame_t){12, 40000, 0.013f};  // Skipped frame resets the run.
+  assert(update(&pulse, 50000, 0.013f, &sample));
+  sample = (liftoffFrame_t){13, 55000, 0.014f};
+  assert(!update(&pulse, 60000, 0.014f, &sample));
+  assert(pulse.result == liftoffConfirmed && pulse.confirmedUs == 60000 && pulse.endUs == 60000);
+  assert(!update(&pulse, 61000, 0.011f, NULL));
 
-  pulse = requested;
-  assert(!liftoffPulseUpdate(&pulse, started, 0.f, LIFTOFF_MAX_UPWARD_SPEED_M_S, true, true));
-  assert(!pulse.pending);
+  pulse = liftoffPulseStart(accepted, 0.f);
+  assert(update(&pulse, 1000, 0.f, NULL));
+  sample = (liftoffFrame_t){20, 10000, 0.011f};
+  assert(update(&pulse, 70000, 0.011f, &sample));  // Stale. It cannot renew tracking.
+  assert(!update(&pulse, LIFTOFF_TRACKING_LIMIT_US, 0.011f, NULL));
+  assert(pulse.result == liftoffTrackingLost && pulse.confirmedUs == LIFTOFF_TIME_UNSET);
+  assert(!update(&pulse, LIFTOFF_TRACKING_LIMIT_US + 1000, 0.011f, &sample));
 
-  pulse = requested;
-  assert(!liftoffPulseUpdate(&pulse, started, NAN, 0.f, true, true));
-  assert(!pulse.pending);
+  pulse = liftoffPulseStart(accepted, 0.f);
+  assert(update(&pulse, 1000, 0.f, NULL));
+  sample = (liftoffFrame_t){30, 25000, 0.f};
+  assert(update(&pulse, 30000, 0.f, &sample));
+  sample = (liftoffFrame_t){31, 85000, 0.011f};
+  assert(update(&pulse, 95000, 0.011f, &sample));
+  sample = (liftoffFrame_t){32, 97000, 0.011f};
+  assert(!update(&pulse, LIFTOFF_PULSE_LIMIT_US, 0.011f, &sample));
+  assert(pulse.result == liftoffDeadline && pulse.endUs == LIFTOFF_PULSE_LIMIT_US);
+  assert(pulse.confirmedUs == LIFTOFF_TIME_UNSET);
 
-  pulse = requested;
-  assert(liftoffPulseUpdate(&pulse, started + 1000, 0.f, 0.f, true, true));
-  assert(!liftoffPulseUpdate(&pulse, started + 2000, 0.f, 0.f, false, true));
-  assert(!liftoffPulseUpdate(&pulse, started + 3000, 0.f, 0.f, true, true));
+  pulse = liftoffPulseStart(accepted, 0.f);
+  sample = (liftoffFrame_t){42, 25000, 0.030f};
+  assert(!update(&pulse, 30000, 0.f, &sample));
+  assert(pulse.result == liftoffDisagreement);
 
-  pulse = requested;
-  assert(liftoffPulseUpdate(&pulse, started + 1000, 0.f, 0.f, true, true));
-  assert(!liftoffPulseUpdate(&pulse, started + 2000, 0.f, 0.f, true, false));
-  assert(!liftoffPulseUpdate(&pulse, started + 3000, 0.f, 0.f, true, true));
+  pulse = liftoffPulseStart(accepted, 0.f);
+  sample = (liftoffFrame_t){43, 25000, NAN};
+  assert(!update(&pulse, 30000, 0.f, &sample));
+  assert(pulse.result == liftoffTrackingLost);
+
+  pulse = liftoffPulseStart(accepted, 0.f);
+  assert(!update(&pulse, 2000, LIFTOFF_MAX_RISE_M, NULL));
+  assert(pulse.result == liftoffEnvelope);
+  pulse = liftoffPulseStart(accepted, 0.f);
+  assert(!liftoffPulseUpdate(&pulse, accepted + 2000, 0.f, LIFTOFF_MAX_UPWARD_SPEED_M_S,
+                             true, true, NULL));
+  assert(pulse.result == liftoffEnvelope);
+  pulse = liftoffPulseStart(accepted, 0.f);
+  assert(!update(&pulse, 2000, NAN, NULL));
+  assert(pulse.result == liftoffEnvelope);
 
   assert(liftoffPoseInBounds(0.04f, -0.04f, 10.f, -10.f));
   assert(!liftoffPoseInBounds(0.05f, 0.f, 0.f, 0.f));
-  assert(!liftoffPoseInBounds(0.f, 0.f, 0.f, 11.f));
+  assert(!liftoffPoseInBounds(0.f, 0.f, 11.f, 0.f));
   assert(!liftoffPoseInBounds(0.f, 0.f, NAN, 0.f));
-  return 0;
 }
