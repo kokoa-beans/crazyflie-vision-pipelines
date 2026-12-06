@@ -49,6 +49,12 @@ The December 6 propellers-off bench with two OpenCV threads passed. It verified 
 
 In this run, all 143 forwarded preflight poses were under 60 ms old at forwarding, compared with 399 of 630 in the preceding run. The median capture-payload receipt-to-forward time was 33.8 ms versus 57.1 ms. The median wait before camera processing was 0.08 ms versus 17.8 ms, and median JPEG-to-pose time was 26.1 ms versus 32.5 ms. The sessions were separate live runs. Even with faster forwarding, the previous pose reached 60 ms before the next update in 139 of 142 preflight intervals. This stationary bench establishes the API 5 deadline and comparison logging. The powered controller handoff remains unverified.
 
+### API 5 powered attempt
+
+The December 6 powered attempt used an 8 cm target and logged `tracking_lost` at 431.293 ms after acceptance. The final comparison at 397.848 ms recorded a 7.15 mm camera rise and a 15.91 mm matched onboard rise. Their 8.76 mm difference was within the 12 mm agreement limit. The stop followed that comparison by 33.445 ms. In this firmware, the tracking result can come from a fresh explicitly invalid observation or a 75 ms gap since the last usable observation. That timing identifies the invalid-observation path.
+
+Frame 1033 still showed tag ID 1 with a short edge of 210 pixels. Its square pose fit had a 2.061 px reprojection RMS against a 2.0 px threshold. It was the only position-rejected payload received after acknowledgement and before the earliest estimated cutoff. The frame took about 25 ms from payload receipt to pose completion. The receiver had no saved JPEG for frame 1033, so the source of the fit error is unresolved. The firmware logged no clearance or hover entry. The host observed supervisor lock and all four PWM values subsequently reached zero in the lift telemetry.
+
 ## 5 cm boost rise guard
 
 Firmware API 4 raises the upper onboard rise guard during boost to 5 cm. The deadline remains 500 ms, and two usable ArUco observations are still required to confirm 1 cm of clearance. Desktop C checks verified that the boost can continue through 2 cm and 4.9 cm when otherwise eligible, aborts at 5 cm, and can hand off after two agreeing frames above the former guard. The ARM binary contains the 5 cm guard and the 500 ms deadline. The clean positioning suite passed 216 tests with one skip. The prior powered run below used the 2 cm guard. [Current bench instructions](../aruco-positioning/docs/estimator_bench.md#onboard-pulse-check)
