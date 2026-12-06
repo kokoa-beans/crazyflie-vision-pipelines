@@ -24,6 +24,14 @@ The onboard liftoff runner now decodes directly to grayscale and allows an expli
 
 Paired replay of 132 saved 1920×1080 JPEGs from three powered runs and one props-off run showed identical marker IDs and position-geometry acceptance. Across the 114 images screened for position in their source runs, median JPEG-to-pose time fell from 27.6 to 21.4 ms with two OpenCV threads. The largest absolute camera Z difference was under 0.001 mm. This offline replay excludes receiver queue, preview, and radio timing. The host update's live effect remains to be measured. The clean Python suite ran 222 tests with one skip.
 
+### API 7 powered ramp and post-handoff descent
+
+The December 6 powered run confirmed clearance 440.619 ms after firmware acceptance and ended the boost at 447.616 ms. The applied collective command had already begun to fall before clearance. The 10 ms onboard samples show a reduction from 60,000 to the configured trim of 36,000 over about 100–110 ms. The largest drop between successive samples with the override active was about 2,349 command units. The adjoining samples at override release read 36,000 and 35,945.
+
+After release, the onboard height estimate peaked at 5.24 cm about 0.61 s after the takeoff request and dropped to 2.43 cm about 0.81 s after the request. During the reversal to upward motion, the PID collective command fell from about 46,800 to 32,000 over 40 ms while the height reference remained near 5.1 cm. The ramp's rate limit had ended by then. These readings capture the motor command before mixing and the onboard height estimate. Physical thrust and contact with the stand remain unverified.
+
+The operator pressed the terminal kill key about 1.58 s after the takeoff request. The log then showed a supervisor lock and zero on all four motor outputs. The run ended before hover entry.
+
 ## API 6 gradual thrust handoff
 
 After the two-frame clearance check, the firmware starts a vertical reference at the measured height and speed, brakes the initial motion, and finishes at the original height target. The PID starts its vertical loops against the new reference and uses the reference velocity together with position feedback. The motor command blends from the boost collective to the live PID output. The taper window after clearance is limited by the 30 ms maximum, the 500 ms deadline, and the time to the 5 cm guard at the allowed 0.4 m/s upward speed. Without at least one 10 ms control period to start a blend with valid feedback, the firmware cuts the motors.

@@ -126,7 +126,7 @@ Before preflight, the runner requires both `hlCommander.liftPulseApi=7` and `hlC
 
 With `--log-lift`, `launch_telemetry.jsonl` records each distinct `liftoff_comparison` received from the firmware, including the frame index, comparison and matched times, receipt-age bound, exact operands and host receipt time. The `liftoff` block is requested every 10 ms. It records `stabilizer.liftPulse` for the override flag, `stabilizer.liftCmd` for the collective sent to motor mixing, `stabilizer.thrust` for the PID output, and the target height and vertical speed. The telemetry inventory records the configured `posCtlPid.thrustBase` when available.
 
-The patch builds against a clean 2026.08 checkout. An API 7 propellers-off run verified the deadline at 500.373 ms. The subsequent powered attempt stopped on tracking loss before clearance. The updated host camera and start cue await another propellers-off check. Have an experienced adult supervise powered validation in a protected test area. [Props-off instructions](#onboard-pulse-check) · [API 7 bench and powered results](../../docs/validation.md#api-7-bench-and-powered-tracking-results)
+The patch builds against a clean 2026.08 checkout. An API 7 propellers-off run verified the deadline at 500.373 ms. A powered run completed the gradual handoff and then descended under normal PID control before the operator cut the motors. Have an experienced adult supervise powered validation in a protected test area. [Props-off instructions](#onboard-pulse-check) · [API 7 powered ramp results](../../docs/validation.md#api-7-powered-ramp-and-post-handoff-descent)
 
 ## Still required before takeoff
 
