@@ -488,13 +488,20 @@ class OnboardLiftoff:
 
     API_PARAM = 'hlCommander.liftPulseApi'
     API_VERSION = '3'
+    LIMIT_PARAM = 'hlCommander.liftLimitMs'
     COMMAND = 0x70
     FRAME_COMMAND = 0x71
 
     def __init__(self, cf, clock=time.monotonic):
-        if (cf.param.toc.get_element_by_complete_name(self.API_PARAM) is None or
-                cf.param.get_value(self.API_PARAM) != self.API_VERSION):
+        available = cf.param.toc.get_element_by_complete_name
+        if available(self.API_PARAM) is None or cf.param.get_value(self.API_PARAM) != self.API_VERSION:
             raise RuntimeError(f'onboard liftoff requires firmware with {self.API_PARAM}={self.API_VERSION}')
+        if available(self.LIMIT_PARAM) is None:
+            raise RuntimeError('the firmware does not report its onboard liftoff limit')
+        reported_limit = cf.param.get_value(self.LIMIT_PARAM)
+        if reported_limit != str(LIFTOFF_PULSE_LIMIT_MS):
+            raise RuntimeError(f'firmware reports a {reported_limit} ms liftoff limit. '
+                               f'This runner requires {LIFTOFF_PULSE_LIMIT_MS} ms.')
         from cflib.crtp.crtpstack import CRTPPacket, CRTPPort
 
         self.cf = cf
@@ -573,7 +580,8 @@ class OnboardLiftoff:
 
     def summary(self, hover_entry_host_s):
         terminal = self.terminal
-        report = dict(boost_limit_ms=LIFTOFF_PULSE_LIMIT_MS, request_host_s=self.request_s,
+        report = dict(boost_limit_ms=LIFTOFF_PULSE_LIMIT_MS, firmware_limit_verified=True,
+                      request_host_s=self.request_s,
                       acknowledged_host_s=self.ack_s,
                       hover_entry_host_s=hover_entry_host_s, **(terminal or {}))
         if terminal is None or terminal['outcome'] != 'clearance_confirmed':

@@ -215,11 +215,23 @@ class HoverDemoTests(unittest.TestCase):
                     OnboardLiftoff(self.cf)
         self.cf.send_packet.assert_not_called()
 
+    def test_onboard_liftoff_rejects_missing_or_mismatched_firmware_limit(self):
+        for values, error in (({OnboardLiftoff.API_PARAM: '3'}, 'does not report its onboard liftoff limit'),
+                              ({OnboardLiftoff.API_PARAM: '3', OnboardLiftoff.LIMIT_PARAM: '100'},
+                               'firmware reports a 100 ms liftoff limit')):
+            with self.subTest(values=values):
+                self.cf.param.toc.get_element_by_complete_name.side_effect = values.get
+                self.cf.param.get_value.side_effect = values.__getitem__
+                with self.assertRaisesRegex(RuntimeError, error):
+                    OnboardLiftoff(self.cf)
+                self.cf.send_packet.assert_not_called()
+
     def test_onboard_liftoff_uses_one_firmware_takeoff_request_and_requires_ack(self):
         crtp = ModuleType('cflib.crtp.crtpstack')
         crtp.CRTPPacket = SimpleNamespace
         crtp.CRTPPort = SimpleNamespace(SETPOINT_HL=8)
-        self.cf.param.get_value.return_value = '3'
+        self.cf.param.get_value.side_effect = {OnboardLiftoff.API_PARAM: '3',
+                                             OnboardLiftoff.LIMIT_PARAM: '500'}.__getitem__
         with patch.dict(sys.modules, {crtp.__name__: crtp}):
             liftoff = OnboardLiftoff(self.cf)
         self.demo.onboard_liftoff = liftoff
@@ -254,7 +266,8 @@ class HoverDemoTests(unittest.TestCase):
         crtp = ModuleType('cflib.crtp.crtpstack')
         crtp.CRTPPacket = SimpleNamespace
         crtp.CRTPPort = SimpleNamespace(SETPOINT_HL=8)
-        self.cf.param.get_value.return_value = '3'
+        self.cf.param.get_value.side_effect = {OnboardLiftoff.API_PARAM: '3',
+                                             OnboardLiftoff.LIMIT_PARAM: '500'}.__getitem__
         with patch.dict(sys.modules, {crtp.__name__: crtp}):
             liftoff = OnboardLiftoff(self.cf, clock=lambda: self.now)
         self.now = 1.
@@ -293,6 +306,7 @@ class HoverDemoTests(unittest.TestCase):
         summary = liftoff.summary(3.7)
         self.assertEqual(summary['boost_to_clearance_s'], .469)
         self.assertEqual(summary['boost_limit_ms'], 500)
+        self.assertTrue(summary['firmware_limit_verified'])
         low, high = summary['handoff_to_hover_host_bounds_s']
         self.assertAlmostEqual(low, 2.225)
         self.assertAlmostEqual(high, 2.230)

@@ -149,7 +149,7 @@ index 0000000..c933fea
 +
 +#endif
 diff --git a/src/modules/src/crtp_commander_high_level.c b/src/modules/src/crtp_commander_high_level.c
-index 08cdd5e..ad88c03 100644
+index 08cdd5e..ad89da7 100644
 --- a/src/modules/src/crtp_commander_high_level.c
 +++ b/src/modules/src/crtp_commander_high_level.c
 @@ -57,6 +57,12 @@ such as: take-off, landing, polynomial trajectories.
@@ -160,12 +160,12 @@ index 08cdd5e..ad88c03 100644
 +#include "platform.h"
 +#include "controller.h"
 +#include "usec_time.h"
-+#include "liftoff_pulse.h"
++#include "../interface/liftoff_pulse.h"
 +#include "crtp_supervisor.h"
 
  // Local types
  enum TrajectoryLocation_e {
-@@ -107,6 +113,14 @@ static struct piecewise_traj_compressed  compressed_trajectory;
+@@ -107,6 +113,15 @@ static struct piecewise_traj_compressed  compressed_trajectory;
  // makes sure that we don't evaluate the trajectory while it is being changed
  static xSemaphoreHandle lockTraj;
  static StaticSemaphore_t lockTrajBuffer;
@@ -173,6 +173,7 @@ index 08cdd5e..ad88c03 100644
 +static bool liftoffSetpointReady;  // Protected by lockTraj.
 +static float liftoffTrajectoryStart;  // Protected by lockTraj.
 +static const uint8_t liftoffApi = 3;
++static const uint16_t liftoffLimitMs = LIFTOFF_PULSE_LIMIT_US / 1000;
 +static uint16_t liftoffRequestId;  // Protected by lockTraj.
 +static liftoffFrame_t liftoffFrame;
 +static bool liftoffFrameReady;
@@ -180,7 +181,7 @@ index 08cdd5e..ad88c03 100644
 
  // safe default settings for takeoff and landing velocity
  static float defaultTakeoffVelocity = 0.5f;
-@@ -351,6 +365,7 @@ bool crtpCommanderHighLevelGetSetpoint(setpoint_t* setpoint, const state_t *stat
+@@ -351,6 +366,7 @@ bool crtpCommanderHighLevelGetSetpoint(setpoint_t* setpoint, const state_t *stat
    xSemaphoreTake(lockTraj, portMAX_DELAY);
    float t = usecTimestamp() / 1e6;
    struct traj_eval ev = plan_current_goal(&planner, t);
@@ -188,7 +189,7 @@ index 08cdd5e..ad88c03 100644
    xSemaphoreGive(lockTraj);
 
    // If we are not actively following a trajectory, then update the "last
-@@ -411,8 +426,137 @@ bool crtpCommanderHighLevelGetSetpoint(setpoint_t* setpoint, const state_t *stat
+@@ -411,8 +427,137 @@ bool crtpCommanderHighLevelGetSetpoint(setpoint_t* setpoint, const state_t *stat
    }
  }
 
@@ -326,7 +327,7 @@ index 08cdd5e..ad88c03 100644
    int ret = 0;
 
    switch(command)
-@@ -475,7 +619,16 @@ void crtpCommanderHighLevelTask(void * prm)
+@@ -475,7 +620,16 @@ void crtpCommanderHighLevelTask(void * prm)
    while(1) {
      crtpReceivePacketBlock(CRTP_PORT_SETPOINT_HL, &p);
 
@@ -344,11 +345,12 @@ index 08cdd5e..ad88c03 100644
 
      //answer
      p.data[3] = ret;
-@@ -1102,4 +1255,14 @@ PARAM_ADD_CORE(PARAM_FLOAT, vland, &defaultLandingVelocity)
+@@ -1102,4 +1256,15 @@ PARAM_ADD_CORE(PARAM_FLOAT, vland, &defaultLandingVelocity)
   */
  PARAM_ADD_CORE(PARAM_UINT8, groupmask, &group_mask)
 
 +PARAM_ADD_CORE(PARAM_UINT8 | PARAM_RONLY, liftPulseApi, &liftoffApi)
++PARAM_ADD_CORE(PARAM_UINT16 | PARAM_RONLY, liftLimitMs, &liftoffLimitMs)
 +
  PARAM_GROUP_STOP(hlCommander)
 +
@@ -360,7 +362,7 @@ index 08cdd5e..ad88c03 100644
 +LOG_ADD(LOG_UINT32, clearUs, &liftoffPulse.confirmedUs)
 +LOG_GROUP_STOP(arucoLift)
 diff --git a/src/modules/src/crtp_localization_service.c b/src/modules/src/crtp_localization_service.c
-index b5080ef..f00c0b6 100644
+index b5080ef..3aa1203 100644
 --- a/src/modules/src/crtp_localization_service.c
 +++ b/src/modules/src/crtp_localization_service.c
 @@ -31,6 +31,9 @@
@@ -369,7 +371,7 @@ index b5080ef..f00c0b6 100644
  #include "crtp_localization_service.h"
 +#include <math.h>
 +#include "usec_time.h"
-+#include "liftoff_pulse.h"
++#include "../interface/liftoff_pulse.h"
  #include "crtp_supervisor.h"
  #include "log.h"
  #include "param.h"
