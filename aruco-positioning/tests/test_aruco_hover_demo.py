@@ -21,7 +21,8 @@ import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'tools'))
 from aruco_hover_demo import (ASCENT_S, CAN_FLY, DESCENT_S, FASTER_ASCENT_S, HEIGHT_SETTLE_S, HIGH_LEVEL_ACTIVE,
-                              HOLD_S, IN_FLIGHT, LIFTOFF_REPORT_FIELDS, LIFTOFF_TRACE_SAMPLES, LOCKED, STOP_CONFIRM_S,
+                              HOLD_S, IN_FLIGHT, LIFTOFF_COMPARISON_FIELDS, LIFTOFF_REPORT_FIELDS,
+                              LIFTOFF_TRACE_SAMPLES, LOCKED, STOP_CONFIRM_S,
                               Demo, HoverGuide, KeyboardCut,
                               OnboardLiftoff, OnboardLimit, collect_start,
                               parse_args, read_controls, read_key, run_loop, run_motor_bench, run_vertical_sweep,
@@ -76,7 +77,8 @@ class SimulatedLiftoffTests(unittest.TestCase):
         self.assertEqual(result['phase'], 'landed')
 
     def test_camera_delay_missing_frames_and_disagreement(self):
-        delayed = run_simulated_liftoff(.08, .5, simulator=SimulatedLiftoff(frame_delay_ms=10))
+        delayed = run_simulated_liftoff(.08, .5, simulator=SimulatedLiftoff(
+            frame_delay_ms=10, camera_launch_offset_m=.009))
         self.assertEqual(delayed['status'], 'simulated')
         events = delayed['liftoff']
         self.assertEqual(events['boost_to_clearance_s'], .09)
@@ -85,7 +87,7 @@ class SimulatedLiftoffTests(unittest.TestCase):
         for options, reason in ((dict(frame_delay_ms=20), 'flight_envelope'),
                                 (dict(frame_delay_ms=70), 'tracking_lost'),
                                 (dict(drop_frames=True), 'tracking_lost'),
-                                (dict(camera_bias_m=.03), 'height_disagreement')):
+                                (dict(frame_delay_ms=10, camera_bias_m=.013), 'height_disagreement')):
             with self.subTest(options=options):
                 outcome = run_simulated_liftoff(.08, .5, simulator=SimulatedLiftoff(**options))
                 self.assertEqual(outcome['status'], 'simulation_failed')
@@ -207,7 +209,7 @@ class HoverDemoTests(unittest.TestCase):
         self.assertEqual(self.demo.phase, 'takeoff')
 
     def test_onboard_liftoff_requires_matching_firmware_api(self):
-        for field, version in ((None, None), (Mock(), '2'), (Mock(), '3')):
+        for field, version in ((None, None), (Mock(), '2'), (Mock(), '3'), (Mock(), '4')):
             with self.subTest(version=version):
                 self.cf.param.toc.get_element_by_complete_name.return_value = field
                 self.cf.param.get_value.return_value = version
@@ -216,8 +218,8 @@ class HoverDemoTests(unittest.TestCase):
         self.cf.send_packet.assert_not_called()
 
     def test_onboard_liftoff_rejects_missing_or_mismatched_firmware_limit(self):
-        for values, error in (({OnboardLiftoff.API_PARAM: '4'}, 'does not report its onboard liftoff limit'),
-                              ({OnboardLiftoff.API_PARAM: '4', OnboardLiftoff.LIMIT_PARAM: '100'},
+        for values, error in (({OnboardLiftoff.API_PARAM: '5'}, 'does not report its onboard liftoff limit'),
+                              ({OnboardLiftoff.API_PARAM: '5', OnboardLiftoff.LIMIT_PARAM: '100'},
                                'firmware reports a 100 ms liftoff limit')):
             with self.subTest(values=values):
                 self.cf.param.toc.get_element_by_complete_name.side_effect = values.get
@@ -226,28 +228,33 @@ class HoverDemoTests(unittest.TestCase):
                     OnboardLiftoff(self.cf)
                 self.cf.send_packet.assert_not_called()
 
-    def test_onboard_liftoff_uses_one_firmware_takeoff_request_and_requires_ack(self):
+    def make_onboard_liftoff(self):
         crtp = ModuleType('cflib.crtp.crtpstack')
         crtp.CRTPPacket = SimpleNamespace
         crtp.CRTPPort = SimpleNamespace(SETPOINT_HL=8)
-        self.cf.param.get_value.side_effect = {OnboardLiftoff.API_PARAM: '4',
+        self.cf.param.get_value.side_effect = {OnboardLiftoff.API_PARAM: '5',
                                              OnboardLiftoff.LIMIT_PARAM: '500'}.__getitem__
         with patch.dict(sys.modules, {crtp.__name__: crtp}):
-            liftoff = OnboardLiftoff(self.cf)
+            return OnboardLiftoff(self.cf, clock=lambda: self.now)
+
+    def test_onboard_liftoff_uses_one_firmware_takeoff_request_and_requires_ack(self):
+        liftoff = self.make_onboard_liftoff()
         self.demo.onboard_liftoff = liftoff
         self.tick(start=True)
         self.cf.send_packet.assert_not_called()
         for _ in range(42):
             self.tick()
-        self.tick(start=True)
+        self.tick(start=True, camera_altitude=.006)
         self.cf.high_level_commander.takeoff.assert_not_called()
         self.cf.commander.send_setpoint.assert_not_called()
         self.cf.send_packet.assert_called_once()
         packet = self.cf.send_packet.call_args.args[0]
-        command, _, rise, ascent = struct.unpack('<BHff', packet.data)
+        command, _, rise, ascent, camera_height = struct.unpack('<BHfff', packet.data)
         self.assertEqual((packet.port, packet.channel, command), (8, 0, 0x70))
         self.assertAlmostEqual(rise, .18)
         self.assertEqual(ascent, ASCENT_S)
+        self.assertAlmostEqual(camera_height, .006)
+        self.assertEqual(liftoff.summary(None)['camera_launch_height_m'], camera_height)
         callback = self.cf.add_port_callback.call_args.args[1]
         other_request = packet.data[:1] + bytes([packet.data[1] ^ 1]) + packet.data[2:3]
         callback(SimpleNamespace(channel=0, data=other_request + b'\x00'))
@@ -262,16 +269,27 @@ class HoverDemoTests(unittest.TestCase):
         liftoff.close()
         self.cf.remove_port_callback.assert_called_once_with(8, callback)
 
+    def test_liftoff_start_uses_fresh_usable_camera_reference(self):
+        self.demo.onboard_liftoff = self.make_onboard_liftoff()
+        for _ in range(43):
+            self.tick()
+        self.assertTrue(self.demo.ready_to_start(self.now))
+        self.tick(camera_frame=False)
+        self.tick(start=True, camera_frame=False)  # Last accepted payload is 100 ms old.
+        self.assertFalse(self.demo.ready_to_start(self.now))
+        self.tick()
+        self.tick(start=True, eligible=False)  # A rejected new frame supersedes the reference.
+        self.assertFalse(self.demo.ready_to_start(self.now))
+        self.cf.send_packet.assert_not_called()
+        self.tick(start=True, camera_altitude=.007)
+        self.cf.send_packet.assert_called_once()
+        self.assertEqual(self.demo.phase, 'takeoff')
+        self.assertAlmostEqual(self.demo.onboard_liftoff.camera_launch_height_m, .007)
+
     def test_onboard_liftoff_ignores_stale_and_duplicate_observations_and_records_handoff(self):
-        crtp = ModuleType('cflib.crtp.crtpstack')
-        crtp.CRTPPacket = SimpleNamespace
-        crtp.CRTPPort = SimpleNamespace(SETPOINT_HL=8)
-        self.cf.param.get_value.side_effect = {OnboardLiftoff.API_PARAM: '4',
-                                             OnboardLiftoff.LIMIT_PARAM: '500'}.__getitem__
-        with patch.dict(sys.modules, {crtp.__name__: crtp}):
-            liftoff = OnboardLiftoff(self.cf, clock=lambda: self.now)
+        liftoff = self.make_onboard_liftoff()
         self.now = 1.
-        liftoff.request(.08, ASCENT_S)
+        liftoff.request(.08, ASCENT_S, .006)
         liftoff.offer_frame(frame(1, 1.001), (0., 0., .012), 1.002)
         self.cf.send_packet.assert_called_once()
 
@@ -311,6 +329,51 @@ class HoverDemoTests(unittest.TestCase):
         self.assertAlmostEqual(low, 2.225)
         self.assertAlmostEqual(high, 2.230)
         liftoff.close()
+
+    def test_liftoff_logs_exact_comparison_only_when_snapshot_matches_request_and_decision(self):
+        liftoff = self.make_onboard_liftoff()
+        self.now = 1.
+        liftoff.request(.08, ASCENT_S, .006)
+        module = ModuleType('cflib.crazyflie.log')
+        module.LogConfig = Mock(side_effect=lambda name, period: Mock())
+        self.cf.log.toc.toc = {}
+        self.cf.param.values = {}
+        trace = LaunchTrace()
+        with patch.dict(sys.modules, {module.__name__: module}), \
+                telemetry(self.cf, lift_samples=[], trace=trace, onboard_liftoff=liftoff):
+            config = self.cf.log.add_config.call_args_list[3].args[0]
+            self.assertEqual(tuple(call.args[0] for call in config.add_variable.call_args_list),
+                             LIFTOFF_COMPARISON_FIELDS)
+            callback = config.data_received_cb.add_callback.call_args.args[0]
+
+            def receive(index, compared_us, *, nonce=liftoff.nonce, revision_end=4):
+                data = dict(zip(LIFTOFF_COMPARISON_FIELDS,
+                                (4, nonce, index, compared_us, 45_000, .005, .018, revision_end)))
+                callback(330, data, config)
+
+            receive(851, 320_000, nonce=liftoff.nonce ^ 1)
+            receive(851, 320_000, revision_end=5)
+            receive(0xFFFFFFFF, 320_000)
+            self.assertIsNone(liftoff.summary(None)['final_comparison'])
+            receive(851, 320_000)
+            receive(851, 320_000)
+            liftoff.on_status(350, dict(zip(LIFTOFF_REPORT_FIELDS, (liftoff.nonce, 5, 1_000, 355_362, 0xFFFFFFFF))))
+            self.assertFalse(liftoff.summary(None)['final_comparison_is_disagreement_decision'])
+            self.now = 1.4
+            receive(852, 355_362)
+            receive(850, 290_000)
+        report = liftoff.summary(None)
+        self.assertTrue(report['final_comparison_is_disagreement_decision'])
+        final = report['final_comparison']
+        self.assertEqual((final['frame_index'], final['matched_elapsed_us']), (852, 310_362))
+        self.assertEqual((final['camera_rise_m'], final['onboard_rise_m']), (.005, .018))
+        self.assertEqual(final['telemetry_received_host_s'], 1.4)
+        with TemporaryDirectory() as directory:
+            output = Path(directory)
+            trace.save(output, report)
+            entries = [json.loads(line) for line in (output / 'launch_telemetry.jsonl').read_text().splitlines()]
+        self.assertEqual({entry['frame_index'] for entry in entries}, {850, 851, 852})
+        self.assertEqual(report['launch_telemetry']['samples_by_kind'], {'liftoff_comparison': 3})
 
     def test_onboard_liftoff_option_requires_live_flight_mode(self):
         args = ['--onboard-liftoff', '--marker-mm', '40', '--rise-cm', '8']
@@ -494,7 +557,9 @@ class HoverDemoTests(unittest.TestCase):
             self.cf.high_level_commander.takeoff.assert_not_called()
 
     def test_flight_window_waits_past_old_preflight_deadline_and_shows_each_phase(self):
-        demo = Mock(phase='preflight', healthy_since=None, last_pose_s=8., rise_m=.08, pose=[0, 0, .04], trace=None)
+        demo = Mock(phase='preflight', healthy_since=None, last_pose_s=8., rise_m=.08, pose=[0, 0, .04],
+                    trace=None, onboard_liftoff=None)
+        demo.ready_to_start = Demo.ready_to_start.__get__(demo)
         phases = [('preflight', None), ('preflight', 5.), ('takeoff', 5.), ('hold', 5.),
                   ('land', 5.), ('stopping', 5.), ('landed', 5.)]
 
@@ -836,7 +901,7 @@ class PropsOffBenchTests(unittest.TestCase):
               patch('aruco_hover_demo.read_key', side_effect=key)):
             passed = run_motor_bench(self.demo, Mock(next=camera_row), self.radio, self.values, None, test, report)
         if test == 'liftoff':
-            self.demo.onboard_liftoff.request.assert_called_once_with(.08, ASCENT_S)
+            self.demo.onboard_liftoff.request.assert_called_once_with(.08, ASCENT_S, 0.)
             self.cf.high_level_commander.takeoff.assert_not_called()
         else:
             self.cf.high_level_commander.takeoff.assert_called_once_with(.08, ASCENT_S)

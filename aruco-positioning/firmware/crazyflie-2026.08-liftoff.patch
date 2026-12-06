@@ -20,10 +20,10 @@ index 120837d..d15325f 100644
  /**
 diff --git a/src/modules/interface/liftoff_pulse.h b/src/modules/interface/liftoff_pulse.h
 new file mode 100755
-index 0000000..410a7c6
+index 0000000..a10d805
 --- /dev/null
 +++ b/src/modules/interface/liftoff_pulse.h
-@@ -0,0 +1,124 @@
+@@ -0,0 +1,216 @@
 +#ifndef ARUCO_LIFTOFF_PULSE_H
 +#define ARUCO_LIFTOFF_PULSE_H
 +
@@ -35,6 +35,8 @@ index 0000000..410a7c6
 +#define LIFTOFF_POSITION_MAX_AGE_US UINT64_C(100000)
 +#define LIFTOFF_FRAME_MAX_AGE_US UINT32_C(60000)
 +#define LIFTOFF_TRACKING_LIMIT_US UINT32_C(75000)
++#define LIFTOFF_HEIGHT_SAMPLE_US UINT32_C(5000)
++#define LIFTOFF_HEIGHT_HISTORY_SIZE 16
 +#define LIFTOFF_CONFIRM_RISE_M 0.01f
 +#define LIFTOFF_HEIGHT_AGREEMENT_M 0.012f
 +#define LIFTOFF_MAX_RISE_M 0.05f
@@ -57,17 +59,35 @@ index 0000000..410a7c6
 +typedef struct {
 +  uint32_t frameIndex;
 +  uint32_t hostAfterAckUs;
-+  float riseM;
++  float heightM;
 +} liftoffFrame_t;
++
++typedef struct {
++  uint32_t elapsedUs;
++  float riseM;
++} liftoffHeightSample_t;
++
++typedef struct {
++  uint32_t frameIndex;
++  uint32_t comparedAtUs;
++  uint16_t frameAgeUs;
++  float cameraRiseM;
++  float onboardRiseM;
++} liftoffComparison_t;
 +
 +typedef struct {
 +  uint64_t requestedAtUs;
 +  float launchHeightM;
++  float launchCameraHeightM;
 +  uint32_t startUs;
 +  uint32_t endUs;
 +  uint32_t confirmedUs;
 +  uint32_t lastFrameUs;
 +  uint32_t lastFrameIndex;
++  liftoffComparison_t comparison;
++  liftoffHeightSample_t history[LIFTOFF_HEIGHT_HISTORY_SIZE];
++  uint8_t nextHeightSample;
++  uint8_t heightSampleCount;
 +  uint8_t consecutive;
 +  bool haveFrame;
 +  uint8_t result;
@@ -78,11 +98,13 @@ index 0000000..410a7c6
 +  return fabsf(x) <= 0.04f && fabsf(y) <= 0.04f && fabsf(roll) <= 10.f && fabsf(pitch) <= 10.f;
 +}
 +
-+static inline liftoffPulse_t liftoffPulseStart(uint64_t nowUs, float heightM)
++static inline liftoffPulse_t liftoffPulseStart(uint64_t nowUs, float heightM, float cameraHeightM)
 +{
 +  return (liftoffPulse_t){
-+    .requestedAtUs = nowUs, .launchHeightM = heightM, .startUs = LIFTOFF_TIME_UNSET,
-+    .endUs = LIFTOFF_TIME_UNSET, .confirmedUs = LIFTOFF_TIME_UNSET, .result = liftoffPending,
++    .requestedAtUs = nowUs, .launchHeightM = heightM, .launchCameraHeightM = cameraHeightM,
++    .startUs = LIFTOFF_TIME_UNSET, .endUs = LIFTOFF_TIME_UNSET,
++    .confirmedUs = LIFTOFF_TIME_UNSET, .result = liftoffPending,
++    .comparison = {.frameIndex = UINT32_MAX}, .nextHeightSample = 1, .heightSampleCount = 1,
 +  };
 +}
 +
@@ -93,6 +115,95 @@ index 0000000..410a7c6
 +    pulse->confirmedUs = elapsedUs;
 +  }
 +  pulse->result = result;
++}
++
++static inline void liftoffRememberHeight(liftoffPulse_t* pulse, liftoffHeightSample_t current)
++{
++  const uint8_t newest = (pulse->nextHeightSample + LIFTOFF_HEIGHT_HISTORY_SIZE - 1) %
++                         LIFTOFF_HEIGHT_HISTORY_SIZE;
++  if (current.elapsedUs - pulse->history[newest].elapsedUs >= LIFTOFF_HEIGHT_SAMPLE_US) {
++    pulse->history[pulse->nextHeightSample] = current;
++    pulse->nextHeightSample = (pulse->nextHeightSample + 1) % LIFTOFF_HEIGHT_HISTORY_SIZE;
++    if (pulse->heightSampleCount < LIFTOFF_HEIGHT_HISTORY_SIZE) {
++      pulse->heightSampleCount++;
++    }
++  }
++}
++
++static inline bool liftoffHeightAt(const liftoffPulse_t* pulse, liftoffHeightSample_t newer,
++                                   uint32_t requestedUs, float* riseM)
++{
++  for (uint8_t age = 1; age <= pulse->heightSampleCount; age++) {
++    if (newer.elapsedUs == requestedUs) {
++      *riseM = newer.riseM;
++      return true;
++    }
++    const uint8_t index = (pulse->nextHeightSample + LIFTOFF_HEIGHT_HISTORY_SIZE - age) %
++                          LIFTOFF_HEIGHT_HISTORY_SIZE;
++    const liftoffHeightSample_t older = pulse->history[index];
++    if (older.elapsedUs == requestedUs) {
++      *riseM = older.riseM;
++      return true;
++    }
++    if (older.elapsedUs < requestedUs) {
++      const uint32_t intervalUs = newer.elapsedUs - older.elapsedUs;
++      if (intervalUs > 2 * LIFTOFF_HEIGHT_SAMPLE_US) {
++        return false;
++      }
++      const float fraction = (float)(requestedUs - older.elapsedUs) / intervalUs;
++      *riseM = older.riseM + fraction * (newer.riseM - older.riseM);
++      return true;
++    }
++    newer = older;
++  }
++  return false;
++}
++
++static inline void liftoffCompareFrame(liftoffPulse_t* pulse, const liftoffFrame_t* frame,
++                                       liftoffHeightSample_t current)
++{
++  // Receipt after the acknowledgement gives a lower bound on when the payload
++  // reached the host, relative to onboard acceptance. Exposure time is unknown.
++  if (!frame || frame->frameIndex == UINT32_MAX ||
++      (pulse->haveFrame && frame->frameIndex <= pulse->lastFrameIndex) ||
++      frame->hostAfterAckUs > current.elapsedUs ||
++      current.elapsedUs - frame->hostAfterAckUs >= LIFTOFF_FRAME_MAX_AGE_US) {
++    return;
++  }
++  if (!isfinite(frame->heightM)) {
++    liftoffPulseFinish(pulse, liftoffTrackingLost, current.elapsedUs);
++    return;
++  }
++  float matchedRiseM;
++  if (!liftoffHeightAt(pulse, current, frame->hostAfterAckUs, &matchedRiseM)) {
++    pulse->consecutive = 0;
++    return;
++  }
++
++  const float cameraRiseM = frame->heightM - pulse->launchCameraHeightM;
++  pulse->comparison = (liftoffComparison_t){
++    .frameIndex = frame->frameIndex, .comparedAtUs = current.elapsedUs,
++    .frameAgeUs = current.elapsedUs - frame->hostAfterAckUs,
++    .cameraRiseM = cameraRiseM, .onboardRiseM = matchedRiseM,
++  };
++  if (fabsf(cameraRiseM - matchedRiseM) > LIFTOFF_HEIGHT_AGREEMENT_M) {
++    liftoffPulseFinish(pulse, liftoffDisagreement, current.elapsedUs);
++    return;
++  }
++
++  if (!pulse->haveFrame || frame->frameIndex - pulse->lastFrameIndex != 1) {
++    pulse->consecutive = 0;
++  }
++  if (cameraRiseM < LIFTOFF_CONFIRM_RISE_M || matchedRiseM < LIFTOFF_CONFIRM_RISE_M ||
++      current.riseM < LIFTOFF_CONFIRM_RISE_M || pulse->startUs == LIFTOFF_TIME_UNSET ||
++      frame->hostAfterAckUs <= pulse->startUs) {
++    pulse->consecutive = 0;
++  } else if (++pulse->consecutive == 2) {
++    liftoffPulseFinish(pulse, liftoffConfirmed, current.elapsedUs);
++  }
++  pulse->haveFrame = true;
++  pulse->lastFrameUs = current.elapsedUs;
++  pulse->lastFrameIndex = frame->frameIndex;
 +}
 +
 +static inline bool liftoffPulseUpdate(liftoffPulse_t* pulse, uint64_t nowUs,
@@ -113,29 +224,10 @@ index 0000000..410a7c6
 +    liftoffPulseFinish(pulse, liftoffEnvelope, elapsedUs);
 +  } else if (elapsedUs - pulse->lastFrameUs >= LIFTOFF_TRACKING_LIMIT_US) {
 +    liftoffPulseFinish(pulse, liftoffTrackingLost, elapsedUs);
-+  } else if (frame && (!pulse->haveFrame || frame->frameIndex > pulse->lastFrameIndex) &&
-+             frame->hostAfterAckUs <= elapsedUs &&
-+             elapsedUs - frame->hostAfterAckUs < LIFTOFF_FRAME_MAX_AGE_US) {
-+    // The host receives the acknowledgement after acceptance, making this a
-+    // conservative upper bound on age since the camera payload reached the host.
-+    if (!isfinite(frame->riseM)) {
-+      liftoffPulseFinish(pulse, liftoffTrackingLost, elapsedUs);
-+    } else if (fabsf(frame->riseM - riseM) > LIFTOFF_HEIGHT_AGREEMENT_M) {
-+      liftoffPulseFinish(pulse, liftoffDisagreement, elapsedUs);
-+    } else {
-+      if (!pulse->haveFrame || frame->frameIndex - pulse->lastFrameIndex != 1) {
-+        pulse->consecutive = 0;
-+      }
-+      if (frame->riseM < LIFTOFF_CONFIRM_RISE_M || riseM < LIFTOFF_CONFIRM_RISE_M ||
-+          pulse->startUs == LIFTOFF_TIME_UNSET || frame->hostAfterAckUs <= pulse->startUs) {
-+        pulse->consecutive = 0;
-+      } else if (++pulse->consecutive == 2) {
-+        liftoffPulseFinish(pulse, liftoffConfirmed, elapsedUs);
-+      }
-+      pulse->haveFrame = true;
-+      pulse->lastFrameUs = elapsedUs;
-+      pulse->lastFrameIndex = frame->frameIndex;
-+    }
++  } else {
++    const liftoffHeightSample_t current = {.elapsedUs = elapsedUs, .riseM = riseM};
++    liftoffRememberHeight(pulse, current);
++    liftoffCompareFrame(pulse, frame, current);
 +  }
 +
 +  if (pulse->result != liftoffPending || !controllerReady) {
@@ -149,7 +241,7 @@ index 0000000..410a7c6
 +
 +#endif
 diff --git a/src/modules/src/crtp_commander_high_level.c b/src/modules/src/crtp_commander_high_level.c
-index 08cdd5e..60c8e74 100644
+index 08cdd5e..da62cbc 100644
 --- a/src/modules/src/crtp_commander_high_level.c
 +++ b/src/modules/src/crtp_commander_high_level.c
 @@ -57,6 +57,12 @@ such as: take-off, landing, polynomial trajectories.
@@ -165,23 +257,27 @@ index 08cdd5e..60c8e74 100644
 
  // Local types
  enum TrajectoryLocation_e {
-@@ -107,6 +113,15 @@ static struct piecewise_traj_compressed  compressed_trajectory;
+@@ -107,6 +113,19 @@ static struct piecewise_traj_compressed  compressed_trajectory;
  // makes sure that we don't evaluate the trajectory while it is being changed
  static xSemaphoreHandle lockTraj;
  static StaticSemaphore_t lockTrajBuffer;
 +static liftoffPulse_t liftoffPulse;  // Protected by lockTraj.
 +static bool liftoffSetpointReady;  // Protected by lockTraj.
 +static float liftoffTrajectoryStart;  // Protected by lockTraj.
-+static const uint8_t liftoffApi = 4;
++static const uint8_t liftoffApi = 5;
 +static const uint16_t liftoffLimitMs = LIFTOFF_PULSE_LIMIT_US / 1000;
 +static uint16_t liftoffRequestId;  // Protected by lockTraj.
++// The logger reads this revision before and after the comparison fields.
++static volatile uint8_t comparisonRevision;
++static uint16_t comparisonRequestId;
++static liftoffComparison_t comparisonSnapshot = {.frameIndex = UINT32_MAX};
 +static liftoffFrame_t liftoffFrame;
 +static bool liftoffFrameReady;
 +static volatile bool liftoffOutputPending;  // Read by the stabilizer on lock contention.
 
  // safe default settings for takeoff and landing velocity
  static float defaultTakeoffVelocity = 0.5f;
-@@ -351,6 +366,7 @@ bool crtpCommanderHighLevelGetSetpoint(setpoint_t* setpoint, const state_t *stat
+@@ -351,6 +370,7 @@ bool crtpCommanderHighLevelGetSetpoint(setpoint_t* setpoint, const state_t *stat
    xSemaphoreTake(lockTraj, portMAX_DELAY);
    float t = usecTimestamp() / 1e6;
    struct traj_eval ev = plan_current_goal(&planner, t);
@@ -189,25 +285,37 @@ index 08cdd5e..60c8e74 100644
    xSemaphoreGive(lockTraj);
 
    // If we are not actively following a trajectory, then update the "last
-@@ -411,8 +427,137 @@ bool crtpCommanderHighLevelGetSetpoint(setpoint_t* setpoint, const state_t *stat
+@@ -411,8 +431,153 @@ bool crtpCommanderHighLevelGetSetpoint(setpoint_t* setpoint, const state_t *stat
    }
  }
 
-+// Project-local CRTP command. The packet carries only the normal takeoff target and duration.
++// Project-local CRTP commands for takeoff and camera observations.
 +#define COMMAND_ARUCO_LIFTOFF 0x70
 +#define COMMAND_ARUCO_FRAME 0x71
++
++static void publishLiftoffComparison(void)
++{
++  taskENTER_CRITICAL();
++  comparisonRequestId = liftoffRequestId;
++  comparisonSnapshot = liftoffPulse.comparison;
++  comparisonRevision++;
++  taskEXIT_CRITICAL();
++}
 +
 +static int takeoffWithLiftoff(const CRTPPacket* packet)
 +{
 +  // Bytes 1 and 2 identify the request in the commander's normal response.
-+  if (packet->channel != 0 || packet->size != 3 + 2 * sizeof(float)) {
++  if (packet->channel != 0 || packet->size != 3 + 3 * sizeof(float)) {
 +    return EINVAL;
 +  }
 +  float heightM;
 +  float durationS;
++  float cameraHeightM;
 +  memcpy(&heightM, &packet->data[3], sizeof(heightM));
 +  memcpy(&durationS, &packet->data[3 + sizeof(heightM)], sizeof(durationS));
-+  if (!(heightM >= 0.08f && heightM <= 0.25f && durationS >= 2.f && durationS <= 2.5f)) {
++  memcpy(&cameraHeightM, &packet->data[3 + 2 * sizeof(float)], sizeof(cameraHeightM));
++  if (!(heightM >= 0.08f && heightM <= 0.25f && durationS >= 2.f && durationS <= 2.5f &&
++        fabsf(cameraHeightM) <= 0.04f)) {
 +    return EINVAL;
 +  }
 +  if (strcmp(platformConfigGetDeviceType(), "CF21") != 0) {
@@ -222,13 +330,14 @@ index 08cdd5e..60c8e74 100644
 +    commanderGetActivePriority() <= COMMANDER_PRIORITY_HIGHLEVEL &&
 +    fabsf(pos.x) <= 0.04f && fabsf(pos.y) <= 0.04f && fabsf(pos.z) <= 0.04f &&
 +    fabsf(vel.x) <= 0.06f && fabsf(vel.y) <= 0.06f && fabsf(vel.z) <= 0.06f &&
-+    locSrvArucoPositionIsFresh();
++    fabsf(cameraHeightM - pos.z) <= LIFTOFF_HEIGHT_AGREEMENT_M && locSrvArucoPositionIsFresh();
 +  int result = EBUSY;
 +  if (eligible) {
 +    result = plan_takeoff(&planner, pos, yaw, heightM, yaw, durationS, (float)nowUs / 1e6f);
 +    if (result == 0) {
-+      liftoffPulse = liftoffPulseStart(usecTimestamp(), pos.z);
++      liftoffPulse = liftoffPulseStart(usecTimestamp(), pos.z, cameraHeightM);
 +      memcpy(&liftoffRequestId, &packet->data[1], sizeof(liftoffRequestId));
++      publishLiftoffComparison();
 +      liftoffFrameReady = false;
 +      liftoffOutputPending = true;
 +      liftoffTrajectoryStart = planner.planned_trajectory.t_begin;
@@ -249,7 +358,7 @@ index 08cdd5e..60c8e74 100644
 +  memcpy(&requestId, &packet->data[1], sizeof(requestId));
 +  memcpy(&frame.frameIndex, &packet->data[3], sizeof(frame.frameIndex));
 +  memcpy(&frame.hostAfterAckUs, &packet->data[7], sizeof(frame.hostAfterAckUs));
-+  memcpy(&frame.riseM, &packet->data[11], sizeof(frame.riseM));
++  memcpy(&frame.heightM, &packet->data[11], sizeof(frame.heightM));
 +
 +  xSemaphoreTake(lockTraj, portMAX_DELAY);
 +  if (liftoffPulse.result == liftoffPending && requestId == liftoffRequestId &&
@@ -296,6 +405,9 @@ index 08cdd5e..60c8e74 100644
 +                                          eligible, controllerReady,
 +                                          liftoffFrameReady ? &liftoffFrame : NULL);
 +    liftoffFrameReady = false;
++    if (comparisonSnapshot.frameIndex != liftoffPulse.comparison.frameIndex) {
++      publishLiftoffComparison();
++    }
 +    if (liftoffPulse.result > liftoffConfirmed) {
 +      abortLiftoff();
 +    }
@@ -327,7 +439,7 @@ index 08cdd5e..60c8e74 100644
    int ret = 0;
 
    switch(command)
-@@ -475,7 +620,16 @@ void crtpCommanderHighLevelTask(void * prm)
+@@ -475,7 +640,16 @@ void crtpCommanderHighLevelTask(void * prm)
    while(1) {
      crtpReceivePacketBlock(CRTP_PORT_SETPOINT_HL, &p);
 
@@ -345,7 +457,7 @@ index 08cdd5e..60c8e74 100644
 
      //answer
      p.data[3] = ret;
-@@ -1102,4 +1256,15 @@ PARAM_ADD_CORE(PARAM_FLOAT, vland, &defaultLandingVelocity)
+@@ -1102,4 +1276,26 @@ PARAM_ADD_CORE(PARAM_FLOAT, vland, &defaultLandingVelocity)
   */
  PARAM_ADD_CORE(PARAM_UINT8, groupmask, &group_mask)
 
@@ -361,6 +473,17 @@ index 08cdd5e..60c8e74 100644
 +LOG_ADD(LOG_UINT32, endUs, &liftoffPulse.endUs)
 +LOG_ADD(LOG_UINT32, clearUs, &liftoffPulse.confirmedUs)
 +LOG_GROUP_STOP(arucoLift)
++
++LOG_GROUP_START(arucoCmp)
++LOG_ADD(LOG_UINT8, revBegin, &comparisonRevision)
++LOG_ADD(LOG_UINT16, requestId, &comparisonRequestId)
++LOG_ADD(LOG_UINT32, frameIdx, &comparisonSnapshot.frameIndex)
++LOG_ADD(LOG_UINT32, comparedUs, &comparisonSnapshot.comparedAtUs)
++LOG_ADD(LOG_UINT16, ageUs, &comparisonSnapshot.frameAgeUs)
++LOG_ADD(LOG_FLOAT, cameraRise, &comparisonSnapshot.cameraRiseM)
++LOG_ADD(LOG_FLOAT, onboardRise, &comparisonSnapshot.onboardRiseM)
++LOG_ADD(LOG_UINT8, revEnd, &comparisonRevision)
++LOG_GROUP_STOP(arucoCmp)
 diff --git a/src/modules/src/crtp_localization_service.c b/src/modules/src/crtp_localization_service.c
 index b5080ef..3aa1203 100644
 --- a/src/modules/src/crtp_localization_service.c

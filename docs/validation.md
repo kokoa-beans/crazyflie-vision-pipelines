@@ -2,6 +2,32 @@
 
 This record includes software checks, simulator results, and user-run physical benches. [Illustrated ArUco results](aruco_bench_results.md) · [Evidence index](evidence/README.md)
 
+## API 5 liftoff height timing
+
+API 5 uses a fresh camera height as its camera launch reference and matches each later camera rise to the onboard history at the conservative host-receipt time. Firmware reports the exact two heights, frame index and comparison timestamp. The 500 ms deadline, 5 cm rise guard, 0.4 m/s upward speed limit, 12 mm agreement check, tracking and pose limits, and two-frame clearance requirement still apply. Camera exposure time remains unknown. [Liftoff implementation and log fields](../aruco-positioning/docs/estimator_bench.md#onboard-liftoff-firmware)
+
+The patch applied and built with `make cf2_defconfig` and the ARM toolchain on Bitcraze 2026.08 at `54f31e243a0b`. Inspection of the flashing image verified API 5, the 500 ms readback, the compiled deadline, and the rise, speed, tracking and agreement thresholds. Desktop C checks exercised delayed agreement, separate launch offsets, missing history, tracking loss, cutoff priority and a genuine disagreement. The clean positioning suite ran 219 tests with one skip. API 5 has no physical test result.
+
+### Replay through the compiled C comparison
+
+The replay estimated host-side acceptance at the midpoint of request and ACK. It used the last forwarded pre-request camera height and interpolated onboard height at estimated acceptance for the two launch references. It resampled the 50 ms onboard telemetry on its host receipt clock to a 5 ms grid. The camera match used time since ACK. The replay used logged forwarding as a proxy for when the firmware could compare and excluded state telemetry received after the original cutoff. Radio timing and the exact firmware tick are unknown.
+
+| Recording | Original cutoff | Compared before cutoff | Largest absolute difference |
+| --- | --- | ---: | ---: |
+| API 3 powered attempt | `flight_envelope` at 405.623 ms | 11 frames | 2.15 mm |
+| API 4 powered attempt | `height_disagreement` at 355.362 ms | 9 frames | 1.91 mm |
+
+Adding a 13 mm camera/onboard difference to the last usable comparison in each recording triggered the C check. The forwarding record for API 4 frame 852 was 3.06 ms after the estimated cutoff, although the camera payload arrived before it. Evaluating that frame at the original cutoff as a timing sensitivity check gave a 3.82 mm difference. API 3 frame 1527 also crossed the estimated cutoff and lacked enough pre-cutoff onboard telemetry to bracket its match. The recordings cannot establish which pair triggered the API 4 stop or whether API 5 would have reached clearance.
+
+From the repository root, run the replay against a firmware checkout with the patch applied and the two local session directories.
+
+```bash
+/usr/bin/python3 -B aruco-positioning/tools/replay_liftoff_comparison.py \
+  --firmware /path/to/patched-crazyflie-firmware \
+  aruco-positioning/data/aruco-hover-20261206-011310-851591 \
+  aruco-positioning/data/aruco-hover-20261206-012334-298348
+```
+
 ## 5 cm boost rise guard
 
 Firmware API 4 raises the upper onboard rise guard during boost to 5 cm. The deadline remains 500 ms, and two usable ArUco observations are still required to confirm 1 cm of clearance. Desktop C checks verified that the boost can continue through 2 cm and 4.9 cm when otherwise eligible, aborts at 5 cm, and can hand off after two agreeing frames above the former guard. The ARM binary contains the 5 cm guard and the 500 ms deadline. The clean positioning suite passed 216 tests with one skip. The prior powered run below used the 2 cm guard. [Current bench instructions](../aruco-positioning/docs/estimator_bench.md#onboard-pulse-check)

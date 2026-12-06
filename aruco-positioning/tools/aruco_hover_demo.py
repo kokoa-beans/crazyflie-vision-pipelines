@@ -59,8 +59,13 @@ LIFTOFF_PULSE_LIMIT_US = LIFTOFF_PULSE_LIMIT_MS * 1000
 LIFTOFF_STATUS_TIMEOUT_S = (LIFTOFF_PULSE_LIMIT_MS + 200) / 1000
 LIFTOFF_TRACE_SAMPLES = 96
 LIFTOFF_FIELD = 'stabilizer.liftPulse'
+LIFTOFF_FRAME_MAX_AGE_US = 60_000
+LIFTOFF_COMPARISON_PERIOD_MS = 10
 LIFTOFF_REPORT_FIELDS = tuple(f'arucoLift.{field}' for field in
                                ('requestId', 'result', 'startUs', 'endUs', 'clearUs'))
+LIFTOFF_COMPARISON_FIELDS = tuple(f'arucoCmp.{field}' for field in
+                                  ('revBegin', 'requestId', 'frameIdx', 'comparedUs', 'ageUs',
+                                   'cameraRise', 'onboardRise', 'revEnd'))
 LIFTOFF_TERMINAL = {2: 'clearance_confirmed', 3: 'deadline_expired', 4: 'tracking_lost',
                     5: 'height_disagreement', 6: 'flight_envelope', 7: 'interrupted'}
 LIFTOFF_TIME_UNSET = 0xFFFFFFFF
@@ -318,6 +323,7 @@ class Demo:
         self.onboard_liftoff = onboard_liftoff
         self.gate = SafetyGate(*supervisor_callbacks(cf), clock=clock)
         self.last_pose_s = self.last_digest = self.pose = None
+        self.launch_frame_usable = False
         self.phase, self.phase_s = 'preflight', None
         self.takeoff_host_s = self.hover_entry_host_s = None
         self.flying_seen, self.healthy_since = False, None
@@ -333,10 +339,19 @@ class Demo:
     def fresh(self, received, age):
         return received is not None and 0 <= self.clock() - received < age
 
+    def ready_to_start(self, now):
+        return (self.phase == 'preflight' and self.healthy_since is not None
+                and now - self.healthy_since >= 2
+                and (self.onboard_liftoff is None
+                     or (self.launch_frame_usable
+                         and self.fresh(self.last_pose_s, LIFTOFF_FRAME_MAX_AGE_US / 1_000_000))))
+
     def feed(self, row):
         if row is None or (row.get('jpeg_sha256') and row['jpeg_sha256'] == self.last_digest):
             return
         result = self.bridge.update(row, self.clock())
+        if self.phase == 'preflight' and result['reason'] != 'old_or_duplicate_frame':
+            self.launch_frame_usable = result['bench_eligible']
         if self.phase != 'preflight' and result['reason'] == 'outside_diagnostic_bounds':
             raise RuntimeError('ArUco position left the demo envelope')
         if self.onboard_liftoff is not None and self.phase in ('takeoff', 'bench_motor'):
@@ -435,7 +450,7 @@ class Demo:
                 self.healthy_since = None
             elif self.healthy_since is None:
                 self.healthy_since = now
-            if start and self.healthy_since is not None and now - self.healthy_since >= 2:
+            if start and self.ready_to_start(now):
                 self.phase, self.phase_s = ('bench_motor' if bench_motor else 'takeoff'), now
                 self.gate.renew_control_lease()
                 if not self.gate.service_watchdog():
@@ -443,7 +458,8 @@ class Demo:
                 if self.onboard_liftoff is None:
                     self.gate.send_control(lambda: self.cf.high_level_commander.takeoff(self.rise_m, self.ascent_s))
                 else:
-                    self.gate.send_control(lambda: self.onboard_liftoff.request(self.rise_m, self.ascent_s))
+                    self.gate.send_control(lambda: self.onboard_liftoff.request(
+                        self.rise_m, self.ascent_s, self.pose[2]))
                 self.takeoff_host_s = now
             return
         self.flying_seen |= bool(status & IN_FLIGHT)
@@ -487,7 +503,7 @@ class OnboardLiftoff:
     """One takeoff request to firmware that owns the thrust limit and handoff."""
 
     API_PARAM = 'hlCommander.liftPulseApi'
-    API_VERSION = '4'
+    API_VERSION = '5'
     LIMIT_PARAM = 'hlCommander.liftLimitMs'
     COMMAND = 0x70
     FRAME_COMMAND = 0x71
@@ -507,15 +523,19 @@ class OnboardLiftoff:
         self.cf = cf
         self.packet_type, self.port = CRTPPacket, CRTPPort.SETPOINT_HL
         self.request_id = bytes([self.COMMAND]) + os.urandom(2)
+        self.nonce = int.from_bytes(self.request_id[1:], 'little')
         self.clock = clock
         self.response = None
         self.request_s = self.ack_s = None
         self.terminal = None
+        self.camera_launch_height_m = None
+        self.final_comparison = None
+        self.seen_comparisons = set()
         self.last_frame_index = -1
         self.frame_digests = set()
         self.listening = False
 
-    def request(self, rise_m, ascent_s):
+    def request(self, rise_m, ascent_s, camera_height_m):
         if self.listening:
             raise RuntimeError('onboard liftoff was already requested')
         self.cf.add_port_callback(self.port, self.on_response)
@@ -523,7 +543,8 @@ class OnboardLiftoff:
         packet = self.packet_type()
         packet.port = self.port
         packet.channel = 0
-        packet.data = self.request_id + struct.pack('<ff', rise_m, ascent_s)
+        packet.data = self.request_id + struct.pack('<fff', rise_m, ascent_s, camera_height_m)
+        self.camera_launch_height_m = struct.unpack_from('<f', packet.data, 11)[0]
         self.request_s = self.clock()
         self.cf.send_packet(packet)
 
@@ -531,11 +552,12 @@ class OnboardLiftoff:
         ack_s = self.ack_s
         received = row['host_payload_received_s']
         if (ack_s is None or self.terminal is not None or not ack_s < received <= now
-                or now - received >= .060 or now - self.request_s >= LIFTOFF_PULSE_LIMIT_MS / 1000):
+                or now - received >= LIFTOFF_FRAME_MAX_AGE_US / 1_000_000
+                or now - self.request_s >= LIFTOFF_PULSE_LIMIT_MS / 1000):
             return
         index = row['capture_index']
         digest = row.get('jpeg_sha256')
-        if not self.last_frame_index < index <= 0xFFFFFFFF or (digest and digest in self.frame_digests):
+        if not self.last_frame_index < index < LIFTOFF_TIME_UNSET or (digest and digest in self.frame_digests):
             return
         self.last_frame_index = index
         if digest:
@@ -557,7 +579,7 @@ class OnboardLiftoff:
     def on_status(self, stamp, data, _config=None):
         request_id, result, start_us, end_us, clear_us = (data[field] for field in LIFTOFF_REPORT_FIELDS)
         received_s = self.clock()
-        if (self.request_s is None or request_id != int.from_bytes(self.request_id[1:], 'little')
+        if (self.request_s is None or request_id != self.nonce
                 or result not in LIFTOFF_TERMINAL or self.terminal is not None or end_us == LIFTOFF_TIME_UNSET):
             return
         if start_us != LIFTOFF_TIME_UNSET and not start_us <= end_us:
@@ -569,6 +591,30 @@ class OnboardLiftoff:
                              boost_start_elapsed_us=None if start_us == LIFTOFF_TIME_UNSET else start_us,
                              boost_end_elapsed_us=end_us,
                              clearance_elapsed_us=clear_us if result == 2 else None)
+
+    def on_comparison(self, stamp, data):
+        received_s = self.clock()
+        begin, request_id, index, compared_us, age_us, camera_rise, onboard_rise, end = (
+            data[field] for field in LIFTOFF_COMPARISON_FIELDS)
+        key = (index, compared_us)
+        if (self.request_s is None or request_id != self.nonce or begin != end or index == LIFTOFF_TIME_UNSET
+                or not 0 <= age_us <= compared_us < LIFTOFF_PULSE_LIMIT_US
+                or age_us >= LIFTOFF_FRAME_MAX_AGE_US
+                or not all(math.isfinite(rise) for rise in (camera_rise, onboard_rise))
+                or key in self.seen_comparisons):
+            return
+        self.seen_comparisons.add(key)
+        sample = dict(request_id=request_id, revision=begin, frame_index=index,
+                      compared_elapsed_us=compared_us, receipt_age_upper_bound_us=age_us,
+                      matched_elapsed_us=compared_us - age_us, camera_rise_m=camera_rise,
+                      onboard_rise_m=onboard_rise, telemetry_received_host_s=received_s, telemetry_onboard_ms=stamp)
+        if self.final_comparison is None or compared_us > self.final_comparison['compared_elapsed_us']:
+            self.final_comparison = sample
+        return sample
+
+    def disagreement_comparison_observed(self):
+        return (self.final_comparison is not None
+                and self.final_comparison['compared_elapsed_us'] == self.terminal['boost_end_elapsed_us'])
 
     def require_clearance(self, elapsed):
         terminal = self.terminal
@@ -583,7 +629,11 @@ class OnboardLiftoff:
         report = dict(boost_limit_ms=LIFTOFF_PULSE_LIMIT_MS, firmware_limit_verified=True,
                       request_host_s=self.request_s,
                       acknowledged_host_s=self.ack_s,
+                      camera_launch_height_m=self.camera_launch_height_m,
+                      final_comparison=self.final_comparison,
                       hover_entry_host_s=hover_entry_host_s, **(terminal or {}))
+        if terminal is not None and terminal['outcome'] == 'height_disagreement':
+            report['final_comparison_is_disagreement_decision'] = self.disagreement_comparison_observed()
         if terminal is None or terminal['outcome'] != 'clearance_confirmed':
             return report
         report['boost_to_clearance_s'] = (terminal['clearance_elapsed_us'] -
@@ -661,12 +711,19 @@ def telemetry(cf, *, bench_samples=None, axes_diagnostics=False, lift_samples=No
         if bench_samples is not None:
             bench_samples.append(dict(host_s=now, onboard_ms=stamp, **data))
 
+    def on_comparison(stamp, data, _config):
+        sample = onboard_liftoff.on_comparison(stamp, data)
+        if sample is not None and trace is not None:
+            trace.record('liftoff_comparison', sample['telemetry_received_host_s'], **sample)
+
     configs = []
     try:
         blocks = [('ArUco demo state', 50, state_names, on_state),
                   ('ArUco demo variance', 100, variance_names, on_variance)]
         if onboard_liftoff is not None:
             blocks.append(('ArUco liftoff outcome', 20, LIFTOFF_REPORT_FIELDS, onboard_liftoff.on_status))
+            blocks.append(('ArUco height comparison', LIFTOFF_COMPARISON_PERIOD_MS,
+                           LIFTOFF_COMPARISON_FIELDS, on_comparison))
         if lift_samples is not None:
             blocks.append(('ArUco lift diagnostics', LIFT_PERIOD_MS, LIFT_FIELDS, on_motors))
         elif bench_samples is not None:
@@ -689,6 +746,9 @@ def telemetry(cf, *, bench_samples=None, axes_diagnostics=False, lift_samples=No
             trace.blocks.update(state=dict(period_ms=50, fields=state_names),
                                 variance=dict(period_ms=100, fields=variance_names),
                                 lift=dict(period_ms=LIFT_PERIOD_MS, fields=LIFT_FIELDS))
+            if onboard_liftoff is not None:
+                trace.blocks['liftoff_comparison'] = dict(period_ms=LIFTOFF_COMPARISON_PERIOD_MS,
+                                                          fields=LIFTOFF_COMPARISON_FIELDS)
 
             def on_optional(kind, stamp, data, config):
                 now = time.monotonic()
@@ -885,16 +945,7 @@ def run_motor_bench(demo, camera, radio, values, fd, test, report, guide=None):
                     samples = values['liftoff']
                     pulse_s, _, flag = samples[-1] if samples else (None, None, None)
                     idle = idle and demo.fresh(pulse_s, .1) and flag == 0
-                ready = (idle and demo.healthy_since is not None and now - demo.healthy_since >= 2)
-                if ready and not ready_shown:
-                    print('Bench ready. Press T once for the short motor test.', flush=True)
-                if guide is not None:
-                    guide.cue('READY' if ready else 'HOLD STILL',
-                              'Switch to the terminal and press T once.' if ready else
-                              'Leave the drone level on its support while the readings settle.',
-                              color='green' if ready else 'blue', feed=tracking_status(demo, values))
-                ready_shown = ready
-                start = start and ready
+                start = start and idle
             elif (not motor_started and demo.fresh(state_s, .2) and state_s > demo.phase_s
                   and state['supervisor.info'] & HIGH_LEVEL_ACTIVE
                   and demo.fresh(motor_s, .2) and motor_s > demo.phase_s and all(motors)):
@@ -937,6 +988,16 @@ def run_motor_bench(demo, camera, radio, values, fd, test, report, guide=None):
             if row and 'detected' in row.get('marker', {}):
                 last_miss_s = None if row['marker']['detected'] else row['host_payload_received_s']
             demo.tick(row, values['state'], values['variance'], values['input_s'], start, bench_motor=True)
+            if demo.phase == 'preflight':
+                ready = idle and demo.ready_to_start(time.monotonic())
+                if ready and not ready_shown:
+                    print('Bench ready. Press T once for the short motor test.', flush=True)
+                if guide is not None:
+                    guide.cue('READY' if ready else 'HOLD STILL',
+                              'Switch to the terminal and press T once.' if ready else
+                              'Leave the drone level on its support while the readings settle.',
+                              color='green' if ready else 'blue', feed=tracking_status(demo, values))
+                ready_shown = ready
             time.sleep(.01)
     except (KeyboardCut, TrackingLost) as error:
         trigger_s = time.monotonic()
@@ -1087,6 +1148,15 @@ def run_demo(args, output, report, guide=None):
                                     break
                                 time.sleep(.02)
                             raise
+                        finally:
+                            if (onboard_liftoff is not None and onboard_liftoff.terminal is not None
+                                    and onboard_liftoff.terminal['outcome'] == 'height_disagreement'):
+                                # The outcome and exact operands arrive in separate log packets.
+                                # Retry receipt briefly after the existing stop handling.
+                                deadline = time.monotonic() + .060
+                                while (radio.is_link_open() and time.monotonic() < deadline
+                                       and not onboard_liftoff.disagreement_comparison_observed()):
+                                    time.sleep(.01)
                 except BaseException as error:
                     if demo.phase not in ('killed', 'landed'):
                         report['cut'] = demo.abort(f'{type(error).__name__}: {error}')
@@ -1146,8 +1216,7 @@ def run_loop(demo, camera, radio, values, fd, guide=None):
             if demo.trace is not None:
                 demo.trace.record('phase', now, phase=demo.phase)
             previous = demo.phase
-        ready = (demo.phase == 'preflight' and demo.healthy_since is not None
-                 and now - demo.healthy_since >= 2)
+        ready = demo.ready_to_start(now)
         if ready and not ready_shown:
             print('Estimator is ready. Press T once to take off.', flush=True)
         if guide is not None and demo.phase != 'landed' and (phase_changed or ready != ready_shown or now >= next_cue_s):

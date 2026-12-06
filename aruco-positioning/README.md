@@ -10,7 +10,7 @@ A fixed iPhone streams JPEGs to the laptop over a USB tether. The laptop tracks 
 | Watch the tag and record a camera-only sweep | [Upward-facing ArUco height test](docs/camera_benches.md#upward-facing-aruco-height-test) · [Bent-tag preview](docs/camera_benches.md#compare-the-bent-tag-position-estimate) |
 | Check the onboard position estimate and stop behavior | [Propellers-off bench](docs/estimator_bench.md#propellers-off-hover-checks) |
 | Review the ArUco height check, launch telemetry, and simulated delayed liftoff | [ArUco-assisted hover](docs/estimator_bench.md#short-aruco-assisted-hover-demo) · [Direct-thrust simulation](docs/estimator_bench.md#simulate-direct-thrust-at-liftoff) |
-| Verify the 500 ms firmware cutoff and limit readback with propellers off | [Propellers-off pulse check](docs/estimator_bench.md#onboard-pulse-check) · [Current boost guard validation](../docs/validation.md#5-cm-boost-rise-guard) |
+| Verify the 500 ms firmware cutoff and limit readback with propellers off | [Propellers-off pulse check](docs/estimator_bench.md#onboard-pulse-check) · [API 5 timing validation](../docs/validation.md#api-5-liftoff-height-timing) |
 | Check timing or try the upright-marker setup | [Camera-to-estimator timing](docs/estimator_bench.md#measure-camera-to-estimator-latency) · [Upright-marker bench](docs/estimator_bench.md#upright-marker-estimator-bench) |
 | Review saved footage without a printed tag | [Markerless motor-hub bench](docs/camera_benches.md#markerless-iphone-pose-bench) |
 
@@ -38,6 +38,7 @@ Camera coordinates are in metres. X points image-right, Y image-down, and Z alon
 | `webcam_bench/pose.py`, `webcam_bench/pose_quality.py` | Calibration, pose estimation and screening |
 | `webcam_bench/extpos_bridge.py` | Coordinate transform and position feed screening |
 | `tools/aruco_hover_demo.py`, `tools/bench_cue_window.py` | Guided estimator and stop checks, camera preview and orientation display |
+| `tools/replay_liftoff_comparison.py` | Offline height comparison using the compiled firmware routine and local logs |
 | `tools/aruco_height_test.py`, `tools/iphone_drone_pose_bench.py` | Camera-only height sweep and saved-frame motor-hub review |
 
 ## Environment
