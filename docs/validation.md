@@ -6,7 +6,7 @@ This record includes software checks, simulator results, and user-run physical b
 
 API 5 uses a fresh camera height as its camera launch reference and matches each later camera rise to the onboard history at the conservative host-receipt time. Firmware reports the exact two heights, frame index and comparison timestamp. The 500 ms deadline, 5 cm rise guard, 0.4 m/s upward speed limit, 12 mm agreement check, tracking and pose limits, and two-frame clearance requirement still apply. Camera exposure time remains unknown. [Liftoff implementation and log fields](../aruco-positioning/docs/estimator_bench.md#onboard-liftoff-firmware)
 
-The patch applied and built with `make cf2_defconfig` and the ARM toolchain on Bitcraze 2026.08 at `54f31e243a0b`. Inspection of the flashing image verified API 5, the 500 ms readback, the compiled deadline, and the rise, speed, tracking and agreement thresholds. Desktop C checks exercised delayed agreement, separate launch offsets, missing history, tracking loss, cutoff priority and a genuine disagreement. The clean positioning suite ran 219 tests with one skip. API 5 has no physical test result.
+The patch applied and built with `make cf2_defconfig` and the ARM toolchain on Bitcraze 2026.08 at `54f31e243a0b`. Inspection of the flashing image verified API 5, the 500 ms readback, the compiled deadline, and the rise, speed, tracking and agreement thresholds. Desktop C checks exercised delayed agreement, separate launch offsets, missing history, tracking loss, cutoff priority and a genuine disagreement. The clean positioning suite ran 219 tests with one skip. [API 5 propellers-off result](#api-5-propellers-off-pass)
 
 ### Replay through the compiled C comparison
 
@@ -30,7 +30,7 @@ From the repository root, run the replay against a firmware checkout with the pa
 
 ## ArUco processing time during API 5 bench tests
 
-In the last December 6 bench run, 630 forwarded preflight poses had a median host receipt-to-forward time of 57.1 ms, with a p95 of 71.8 ms. The median components were 17.8 ms waiting for processing, 32.5 ms for JPEG decode through pose estimation, and 6.1 ms from pose completion to forwarding. Those are medians of separate stages and need not sum to the end-to-end median. The 60 ms launch-reference limit explains why READY could come and go between camera updates while the tag stayed still.
+In the last December 6 bench run before the thread change, 630 forwarded preflight poses had a median host receipt-to-forward time of 57.1 ms, with a p95 of 71.8 ms. The median components were 17.8 ms waiting for processing, 32.5 ms for JPEG decode through pose estimation, and 6.1 ms from pose completion to forwarding. Those are medians of separate stages and need not sum to the end-to-end median. The 60 ms launch-reference limit explains why READY could come and go between camera updates while the tag stayed still.
 
 The bench produced an onboard deadline at 500.266 ms with both height operands logged, all four PWM outputs at zero and supervisor lock. A gap in sampled pulse telemetry caused the bench to report a failure. Two subsequent motor tests stopped on tracking loss at 75.367 and 75.167 ms. Their first position-eligible payloads received after acknowledgement finished processing 60.3 and 63.2 ms after acknowledgement, before host forwarding and radio delivery. These times are relative to host acknowledgement, so they cannot identify the onboard comparison tick.
 
@@ -41,7 +41,13 @@ On the same 60 saved 1920×1080 JPEGs screened for position during five API 5 be
 | One | 32.3–32.9 ms | 33.3–39.1 ms |
 | Two | 25.5–25.9 ms | 26.2–26.6 ms |
 
-A second comparison across all 256 saved JPEGs from the five sessions produced identical marker and pose records for one and two threads. The hover runner now requests two OpenCV threads and logs per-stage processing times. Replay timing excludes camera transport, receiver queue, preview and radio delivery. Live improvement and the effect on the tracking cutoffs await a props-off rerun.
+A second comparison across all 256 saved JPEGs from the five sessions produced identical marker and pose records for one and two threads. The hover runner now requests two OpenCV threads and logs per-stage processing times. Replay timing excludes camera transport, receiver queue, preview and radio delivery.
+
+### API 5 propellers-off pass
+
+The December 6 propellers-off bench with two OpenCV threads passed. It verified the 500 ms firmware limit and recorded `deadline_expired` at 500.043 ms after acceptance. The pulse was contiguous in the 10 ms samples. Fresh telemetry showed zero PWM on all four outputs and supervisor lock, and the launch trace contained no laptop stop command. Firmware reported 13 matched camera/onboard comparisons. The median absolute height difference was 1.04 mm and the maximum was 2.02 mm. Its first comparison was at 72.529 ms, 2.471 ms before the initial 75 ms tracking cutoff.
+
+In this run, all 143 forwarded preflight poses were under 60 ms old at forwarding, compared with 399 of 630 in the preceding run. The median capture-payload receipt-to-forward time was 33.8 ms versus 57.1 ms. The median wait before camera processing was 0.08 ms versus 17.8 ms, and median JPEG-to-pose time was 26.1 ms versus 32.5 ms. The sessions were separate live runs. Even with faster forwarding, the previous pose reached 60 ms before the next update in 139 of 142 preflight intervals. This stationary bench establishes the API 5 deadline and comparison logging. The powered controller handoff remains unverified.
 
 ## 5 cm boost rise guard
 

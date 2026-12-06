@@ -10,7 +10,7 @@ A fixed iPhone streams JPEGs to the laptop over a USB tether. The laptop tracks 
 | Watch the tag and record a camera-only sweep | [Upward-facing ArUco height test](docs/camera_benches.md#upward-facing-aruco-height-test) · [Bent-tag preview](docs/camera_benches.md#compare-the-bent-tag-position-estimate) |
 | Check the onboard position estimate and stop behavior | [Propellers-off bench](docs/estimator_bench.md#propellers-off-hover-checks) |
 | Review the ArUco height check, launch telemetry, and simulated delayed liftoff | [ArUco-assisted hover](docs/estimator_bench.md#short-aruco-assisted-hover-demo) · [Direct-thrust simulation](docs/estimator_bench.md#simulate-direct-thrust-at-liftoff) |
-| Verify the 500 ms firmware cutoff and limit readback with propellers off | [Propellers-off pulse check](docs/estimator_bench.md#onboard-pulse-check) · [API 5 timing validation](../docs/validation.md#api-5-liftoff-height-timing) |
+| Verify the 500 ms firmware cutoff and limit readback with propellers off | [Propellers-off pulse check](docs/estimator_bench.md#onboard-pulse-check) · [API 5 bench result](../docs/validation.md#api-5-propellers-off-pass) |
 | Check timing or try the upright-marker setup | [ArUco processing timing](../docs/validation.md#aruco-processing-time-during-api-5-bench-tests) · [Camera-to-estimator timing](docs/estimator_bench.md#measure-camera-to-estimator-latency) · [Upright-marker bench](docs/estimator_bench.md#upright-marker-estimator-bench) |
 | Review saved footage without a printed tag | [Markerless motor-hub bench](docs/camera_benches.md#markerless-iphone-pose-bench) |
 

@@ -120,7 +120,7 @@ Before preflight, the runner requires both `hlCommander.liftPulseApi=5` and `hlC
 
 With `--log-lift`, `launch_telemetry.jsonl` records each distinct `liftoff_comparison` received from the firmware, including the frame index, comparison and matched times, receipt-age bound, exact operands and host receipt time. The comparison block is requested every 10 ms. When present, `stabilizer.liftPulse` reports the override and `stabilizer.thrust` reports the nominal height controller output.
 
-The patch builds against a clean 2026.08 checkout. API 5 has offline coverage and awaits its propellers-off check. Run that check before considering powered validation. Have an experienced adult supervise powered validation in a protected test area. The recorded API 3 propellers-off run captured the 500 ms cutoff and all four motor outputs reaching zero. [Props-off instructions](#onboard-pulse-check) · [API 5 timing validation](../../docs/validation.md#api-5-liftoff-height-timing)
+The patch builds against a clean 2026.08 checkout. The December 6 API 5 propellers-off run confirmed the 500 ms cutoff, zero output on all four motors, supervisor lock and the height comparison telemetry. Run the propellers-off check before considering powered validation of a new build. Have an experienced adult supervise powered validation in a protected test area. [Props-off instructions](#onboard-pulse-check) · [API 5 bench result](../../docs/validation.md#api-5-propellers-off-pass)
 
 ## Still required before takeoff
 
