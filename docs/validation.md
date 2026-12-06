@@ -19,7 +19,11 @@ These timings use synthetic camera observations and 10 ms model steps. The cutof
 
 A user-run session on December 6 reported `bench_passed`. The firmware started the boost 9.620 ms after acceptance and ended it at the onboard deadline 100.338 ms after acceptance. The pulse lasted 90.718 ms by firmware timestamps and 90 ms in the contiguous 10 ms radio samples. The radio trace showed nonzero motor commands during boost, then zero commands and a supervisor lock before any laptop stop command.
 
-The operator reported a props-off pass. The original image received by the laptop 842 ms before the request shows propellers attached, and the next saved image, received 158 ms after the request, shows no visible blades. Both images show the drone being held. Camera exposure timestamps are unavailable, so the images leave the propeller state during the pulse unresolved. Supervised liftoff, controller handoff, and powered hover remain unmeasured.
+The operator reported a props-off pass. The original image received by the laptop 842 ms before the request shows propellers attached, and the next saved image, received 158 ms after the request, shows no visible blades. Both images show the drone being held. Camera exposure timestamps are unavailable, so the images leave the propeller state during the pulse unresolved. That run left physical clearance and controller handoff unverified.
+
+### First powered attempt with clearance-gated firmware
+
+A separate December 6 run used an 8 cm target and returned `deadline_expired`. The firmware started the boost 9.776 ms after acceptance and stopped it at 100.487 ms, for a 90.711 ms commanded boost. Three usable camera payloads reached the laptop between the request and the earliest possible cutoff. Their tag-height estimates ranged from −3.05 to −2.89 mm relative to the launch reference, below the 10 mm clearance threshold. These timestamps describe payload receipt. The run saved no detailed onboard height or motor PWM trace. The supervisor lock was observed, and the runner recorded no confirmed clearance or hover entry.
 
 ## ArUco height confirmation before hover
 
