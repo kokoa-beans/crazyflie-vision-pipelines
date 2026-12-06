@@ -122,7 +122,7 @@ Before preflight, the runner requires both `hlCommander.liftPulseApi=6` and `hlC
 
 With `--log-lift`, `launch_telemetry.jsonl` records each distinct `liftoff_comparison` received from the firmware, including the frame index, comparison and matched times, receipt-age bound, exact operands and host receipt time. The `liftoff` block is requested every 10 ms. It records `stabilizer.liftPulse` for the override flag, `stabilizer.liftCmd` for the collective sent to motor mixing, `stabilizer.thrust` for the PID output, and the target height and vertical speed.
 
-The patch builds against a clean 2026.08 checkout. API 6 awaits a propellers-off check. The December 6 API 5 propellers-off run confirmed the 500 ms cutoff, zero output on all four motors, supervisor lock and the height comparison telemetry. Have an experienced adult supervise powered validation in a protected test area. [Props-off instructions](#onboard-pulse-check) · [API 6 offline checks](../../docs/validation.md#api-6-gradual-thrust-handoff)
+The patch builds against a clean 2026.08 checkout. The December 6 API 6 propellers-off run confirmed the onboard cutoff at 500.170 ms, zero outputs, supervisor lock and the new collective and vertical target telemetry. The taper starts on clearance and awaits powered validation. Have an experienced adult supervise powered validation in a protected test area. [Props-off instructions](#onboard-pulse-check) · [API 6 bench result](../../docs/validation.md#api-6-propellers-off-pass)
 
 ## Still required before takeoff
 

@@ -8,7 +8,13 @@ After the two-frame clearance check, the firmware starts a vertical reference at
 
 The desktop C checks use a fixture based on the powered API 5 handoff at 461.759 ms and verify that the reference starts at the given height and speed, decelerates, and reaches the target. With a fixed feedback command of 36,000 in the fixture, the taper starts at 60,000 and reaches 48,000 halfway through its blend before releasing to the controller. Separate cases exercise late clearance, a missed feedback update, lost feedback, the height envelope, and invalid camera observations during taper. These tests exercise the command and reference calculations. They do not model the aircraft's response to thrust.
 
-The patch applied and built for `cf2` on a clean Bitcraze 2026.08 checkout at `54f31e243a0b`. The flashing image matched the ELF's code and contained API 6, the 500 ms readback and the compiled deadline and envelope constants. The clean positioning suite ran 219 tests with one skip. The two legacy height-comparison replays still rejected the injected 13 mm error. API 6 awaits a user-run propellers-off check. [Bench instructions and telemetry](../aruco-positioning/docs/estimator_bench.md#onboard-liftoff-firmware)
+The patch applied and built for `cf2` on a clean Bitcraze 2026.08 checkout at `54f31e243a0b`. The flashing image matched the ELF's code and contained API 6, the 500 ms readback and the compiled deadline and envelope constants. The clean positioning suite ran 219 tests with one skip. The two legacy height-comparison replays still rejected the injected 13 mm error. [Bench instructions and telemetry](../aruco-positioning/docs/estimator_bench.md#onboard-liftoff-firmware)
+
+### API 6 propellers-off pass
+
+The December 6 user-run bench verified the API 6 and 500 ms readbacks. Firmware reported `deadline_expired` at 500.170 ms after acceptance. The packet trace showed a contiguous pulse at 10 ms sampling resolution, followed by zero motor PWM and supervisor lock. The launch trace contained no laptop stop command.
+
+The new 10 ms telemetry block recorded the applied collective, nominal controller thrust, target height, and target vertical speed together. All 50 pulse-active samples reported an applied collective of 60,000, and the first pulse-off sample reported zero. Firmware logged 14 matched height comparisons, with a median absolute difference of 0.22 mm. The first arrived at 61.687 ms after acceptance, 13.313 ms within the initial 75 ms tracking window. Clearance remained unconfirmed on the stand, so the taper was inactive. The powered transition awaits validation.
 
 ## API 5 liftoff height timing
 
