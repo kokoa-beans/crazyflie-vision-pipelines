@@ -5,6 +5,7 @@ from collections import deque
 from contextlib import contextmanager
 import csv
 from datetime import datetime
+from functools import partial
 import hashlib
 import json
 import math
@@ -23,6 +24,7 @@ from webcam_bench.bench_cues import StageGuide
 from webcam_bench.extpos_bridge import ExtposBridge, deliver_diagnostic
 from webcam_bench.files import safe_new_directory
 from webcam_bench.hover_video import SAMPLE_INTERVAL_S, export_hover_video
+from webcam_bench.launch_telemetry import LaunchTrace
 from webcam_bench.pose import underside_body_in_camera, write_json
 from webcam_bench.preview_snapshot import PREVIEW_FILENAME
 
@@ -289,9 +291,10 @@ def collect_start(camera, fd, rise_m, guide=None, reference=None, *, bench=False
 class Demo:
     """Single owner for external-position packets, trajectory commands and stop."""
 
-    def __init__(self, cf, bridge, rise_m, timeout_s, clock=time.monotonic):
+    def __init__(self, cf, bridge, rise_m, timeout_s, clock=time.monotonic, *, trace=None):
         self.cf, self.bridge, self.rise_m, self.timeout_s = cf, bridge, rise_m, timeout_s
         self.clock = clock
+        self.trace = trace
         self.gate = SafetyGate(*supervisor_callbacks(cf), clock=clock)
         self.last_pose_s = self.last_digest = self.pose = None
         self.phase, self.phase_s = 'preflight', None
@@ -327,6 +330,9 @@ class Demo:
         self.last_digest = row.get('jpeg_sha256')
         self.pose = point
         self.sent += 1
+        if self.trace is not None:
+            self.trace.record('aruco_sent', self.clock(), phase=self.phase, xyz_m=point,
+                              capture_index=row['capture_index'], camera_host_s=self.last_pose_s)
 
     def tick(self, row, state_entry, variance_entry, input_received_s, start=False, *, bench_motor=False):
         now = self.clock()
@@ -422,7 +428,7 @@ class Demo:
 
 
 @contextmanager
-def telemetry(cf, *, bench_samples=None, axes_diagnostics=False, lift_samples=None):
+def telemetry(cf, *, bench_samples=None, axes_diagnostics=False, lift_samples=None, trace=None):
     from cflib.crazyflie.log import LogConfig
 
     state_names = ('stateEstimate.x', 'stateEstimate.y', 'stateEstimate.z', 'stateEstimate.vz',
@@ -445,11 +451,16 @@ def telemetry(cf, *, bench_samples=None, axes_diagnostics=False, lift_samples=No
                 values['input_s'] = now
             values['tick'] = data['locSrvZ.tick']
         values['state'] = now, data
+        if trace is not None:
+            trace.record('state', now, onboard_ms=stamp, **data)
         if bench_samples is not None:
             bench_samples.append(dict(host_s=now, onboard_ms=stamp, **data))
 
     def on_variance(stamp, data, config):
-        values['variance'] = time.monotonic(), tuple(data[name] for name in variance_names)
+        now = time.monotonic()
+        values['variance'] = now, tuple(data[name] for name in variance_names)
+        if trace is not None:
+            trace.record('variance', now, onboard_ms=stamp, **data)
 
     def on_motors(stamp, data, config):
         now = time.monotonic()
@@ -458,6 +469,8 @@ def telemetry(cf, *, bench_samples=None, axes_diagnostics=False, lift_samples=No
             bench_samples.append(dict(host_s=now, onboard_ms=stamp, **data))
         if lift_samples is not None:
             lift_samples.append(dict(host_s=now, onboard_ms=stamp, **data))
+        if trace is not None:
+            trace.record('lift', now, onboard_ms=stamp, **data)
 
     def on_diagnostics(stamp, data, config):
         now = time.monotonic()
@@ -487,6 +500,30 @@ def telemetry(cf, *, bench_samples=None, axes_diagnostics=False, lift_samples=No
             cf.log.add_config(config)
             configs.append(config)
             config.start()
+        if trace is not None:
+            trace.blocks.update(state=dict(period_ms=50, fields=state_names),
+                                variance=dict(period_ms=100, fields=variance_names),
+                                lift=dict(period_ms=LIFT_PERIOD_MS, fields=LIFT_FIELDS))
+
+            def on_optional(kind, stamp, data, config):
+                trace.record(kind, time.monotonic(), onboard_ms=stamp, **data)
+
+            def on_optional_error(kind, config, error):
+                trace.errors[kind] = str(error)
+
+            for kind, period, fields in trace.configure(cf.log.toc.toc, cf.param.values):
+                try:
+                    config = LogConfig(f'ArUco {kind}', period)
+                    for field in fields:
+                        config.add_variable(field)
+                    config.data_received_cb.add_callback(partial(on_optional, kind))
+                    config.error_cb.add_callback(partial(on_optional_error, kind))
+                    cf.log.add_config(config)
+                    configs.append(config)
+                    config.start()
+                    trace.blocks[kind] = dict(period_ms=period, fields=fields)
+                except (AttributeError, KeyError, ValueError, RuntimeError) as error:
+                    trace.errors[kind] = str(error)
         yield values
     finally:
         for config in configs:
@@ -704,10 +741,13 @@ def run_demo(args, output, report, guide=None):
     photo_interval = SAMPLE_INTERVAL_S if args.record_video else BENCH_PHOTO_INTERVAL_S
     if args.record_video or args.bench:
         camera.cmd[camera.cmd.index('--save-frame-every') + 1] = str(photo_interval)
+    if guide is not None or args.log_lift:
+        camera.cmd.append('--underside-angles')
     if guide is not None:
-        camera.cmd += ['--bench-preview', '--underside-angles']
+        camera.cmd.append('--bench-preview')
     bench_samples = [] if args.bench else None
     lift_samples = [] if args.log_lift else None
+    trace = LaunchTrace() if args.log_lift else None
     values = {}
     try:
         with keyboard_mode(fd), shutdown_signals():
@@ -755,10 +795,10 @@ def run_demo(args, output, report, guide=None):
                     if float(cf.param.get_value(name)) != 0:
                         raise RuntimeError(f'{name} must be zero for the launch-relative frame')
                 reset_estimator(cf, True, report['parameter_writes'])
-                demo = Demo(cf, ExtposBridge(config), args.rise_cm / 100, args.loss_seconds)
+                demo = Demo(cf, ExtposBridge(config), args.rise_cm / 100, args.loss_seconds, trace=trace)
                 try:
                     with telemetry(cf, bench_samples=bench_samples, axes_diagnostics=args.bench == 'axes',
-                                   lift_samples=lift_samples) as values:
+                                   lift_samples=lift_samples, trace=trace) as values:
                         try:
                             if args.bench == 'axes':
                                 wait_for_axis_startup(demo, radio, values, fd, guide, report)
@@ -777,6 +817,8 @@ def run_demo(args, output, report, guide=None):
                             report['cut'] = demo.abort(f'{type(error).__name__}: {error}')
                             report['stop'] = dict(host_s=stop_host_s, phase=stop_phase, camera_xyz_m=demo.pose,
                                                   camera_position_host_s=demo.last_pose_s)
+                            if trace is not None:
+                                trace.record('stop', stop_host_s, phase=stop_phase, reason=str(error))
                             if isinstance(error, OnboardLimit):
                                 report['stop'].update(error.details)
                             deadline = time.monotonic() + .4
@@ -804,6 +846,13 @@ def run_demo(args, output, report, guide=None):
                 except OSError as error:
                     report['lift_telemetry'] = dict(error=str(error), samples=len(lift_samples))
                     print(f'Could not save lift telemetry: {error}', file=sys.stderr)
+                if values.get('lift_error') is not None:
+                    trace.errors['lift'] = str(values['lift_error'])
+                try:
+                    trace.save(output, report)
+                except OSError as error:
+                    report['launch_telemetry'] = dict(error=str(error), rows=len(trace.rows))
+                    print(f'Could not save launch telemetry: {error}', file=sys.stderr)
             if bench_samples is not None:
                 photos = camera.folder / 'samples'
                 report['photos'] = dict(interval_s=photo_interval, saved=len(list(photos.glob('*.jpg'))),
@@ -833,6 +882,8 @@ def run_loop(demo, camera, radio, values, fd, guide=None):
         phase_changed = demo.phase != previous
         if phase_changed:
             print(demo.phase.upper(), flush=True)
+            if demo.trace is not None:
+                demo.trace.record('phase', now, phase=demo.phase)
             previous = demo.phase
         ready = (demo.phase == 'preflight' and demo.healthy_since is not None
                  and now - demo.healthy_since >= 2)
@@ -860,7 +911,7 @@ def parse_args(argv=None):
     parser.add_argument('--props-off', action='store_true', help='confirm all four propellers are removed')
     parser.add_argument('--no-cue-window', action='store_true', help='show bench instructions in the terminal only')
     parser.add_argument('--record-video', action='store_true', help='save a timestamped camera video in the session folder')
-    parser.add_argument('--log-lift', action='store_true', help='log onboard height, thrust and four motor outputs together')
+    parser.add_argument('--log-lift', action='store_true', help='log detailed onboard and ArUco launch diagnostics')
     parser.add_argument('--uri', default=DEFAULT_RADIO_URI, help='Crazyradio URI (default: %(default)s)')
     parser.add_argument('--host', default='172.20.10.1')
     parser.add_argument('--marker-mm', type=float, required=True, help='measured black-square side in mm')

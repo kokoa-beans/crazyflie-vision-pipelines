@@ -10,7 +10,7 @@ import shutil
 import subprocess
 import sys
 from tempfile import TemporaryDirectory
-from types import ModuleType
+from types import ModuleType, SimpleNamespace
 import unittest
 from unittest.mock import Mock, patch
 
@@ -24,6 +24,7 @@ from aruco_hover_demo import (ASCENT_S, CAN_FLY, DESCENT_S, HIGH_LEVEL_ACTIVE, H
                               save_lift_telemetry, start_frame, telemetry, wait_for_axis_startup)
 from webcam_bench.extpos_bridge import ExtposBridge
 from webcam_bench.hover_video import export_hover_video
+from webcam_bench.launch_telemetry import LaunchTrace
 
 
 def frame(index, now, altitude=0.0, eligible=True, digest=None):
@@ -33,6 +34,36 @@ def frame(index, now, altitude=0.0, eligible=True, digest=None):
 
 
 class LiftTelemetryTests(unittest.TestCase):
+    def test_launch_trace_aligns_packets_and_reports_missing_firmware_fields(self):
+        module = ModuleType('cflib.crazyflie.log')
+        module.LogConfig = Mock(side_effect=lambda name, period: Mock())
+        cf = Mock()
+        cf.log.toc.toc = {'stabilizer': {'roll': SimpleNamespace(ctype='float', pytype='<f')}}
+        cf.param.values = {'stabilizer': {'controller': '1'}}
+        trace = LaunchTrace()
+        with patch.dict(sys.modules, {module.__name__: module}), \
+                patch('aruco_hover_demo.time.monotonic', return_value=100.25):
+            with telemetry(cf, lift_samples=[], trace=trace) as values:
+                self.assertEqual(module.LogConfig.call_args.args, ('ArUco attitude', 50))
+                attitude = cf.log.add_config.call_args.args[0]
+                attitude.add_variable.assert_called_once_with('stabilizer.roll')
+                attitude.data_received_cb.add_callback.call_args.args[0](123, {'stabilizer.roll': 2.5}, attitude)
+                attitude.error_cb.add_callback.call_args.args[0](attitude, 'lost')
+                self.assertNotIn('error', values)
+        trace.record('aruco_sent', 100.20, capture_index=7, xyz_m=[.01, .02, 0.])
+        report = {'takeoff_host_s': 100.}
+        with TemporaryDirectory() as directory:
+            output = Path(directory)
+            trace.save(output, report)
+            packet, attitude = [json.loads(line) for line in (output / 'launch_telemetry.jsonl').read_text().splitlines()]
+            inventory = json.loads((output / 'telemetry_inventory.json').read_text())
+        self.assertEqual(packet['capture_index'], 7)
+        self.assertEqual(attitude['stabilizer.roll'], 2.5)
+        self.assertEqual(attitude['seconds_from_takeoff'], .25)
+        self.assertIn('controller.roll', inventory['missing_fields'])
+        self.assertEqual(inventory['parameters']['stabilizer.controller'], '1')
+        self.assertEqual(inventory['block_errors'], {'attitude': 'lost'})
+
     def test_lift_packet_is_saved_as_one_takeoff_relative_row(self):
         module = ModuleType('cflib.crazyflie.log')
         module.LogConfig = Mock(side_effect=lambda name, period: Mock())
@@ -193,7 +224,7 @@ class HoverDemoTests(unittest.TestCase):
             self.cf.high_level_commander.takeoff.assert_not_called()
 
     def test_flight_window_waits_past_old_preflight_deadline_and_shows_each_phase(self):
-        demo = Mock(phase='preflight', healthy_since=None, last_pose_s=8., rise_m=.08, pose=[0, 0, .04])
+        demo = Mock(phase='preflight', healthy_since=None, last_pose_s=8., rise_m=.08, pose=[0, 0, .04], trace=None)
         phases = [('preflight', None), ('preflight', 5.), ('takeoff', 5.), ('hold', 5.),
                   ('land', 5.), ('stopping', 5.), ('landed', 5.)]
 
