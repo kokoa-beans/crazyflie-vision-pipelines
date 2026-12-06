@@ -8,7 +8,13 @@ Firmware API 3 allows up to 500 ms from takeoff acceptance. The camera tracking,
 
 The vertical model confirmed clearance at 460 ms with an assumed 380 ms delay before upward motion. It stopped at 500 ms with no motion by the deadline and at 80 ms with missing frames. A 30 ms modeled frame delay triggered the flight-envelope cutoff at 100 ms. These times describe the synthetic model. The previous hardware results below used the 100 ms revision. [Propellers-off cutoff check](../aruco-positioning/docs/estimator_bench.md#onboard-pulse-check)
 
-The first hardware retry with the 500 ms runner reported `tracking_lost` at 75.136 ms. The next reported `deadline_expired` at 100.099 ms. The latter exposed a build mismatch. The flashing image contained the older 100 ms cutoff because the compiler found a sibling checkout's header before the local one. Both firmware consumers now include the header relative to their source files. The runner checks the read-only firmware limit before preflight, even when the firmware API version matches. Inspection of the rebuilt ELF and the corresponding bytes in `cf2.bin` verified the 500,000 µs cutoff and the reported 500 ms limit. The clean positioning suite passed 216 tests with one skip. The rebuilt binary still needs a user-run props-off test.
+The first hardware retry with the 500 ms runner reported `tracking_lost` at 75.136 ms. The next reported `deadline_expired` at 100.099 ms. The latter exposed a build mismatch. The flashing image contained the older 100 ms cutoff because the compiler found a sibling checkout's header before the local one. Both firmware consumers now include the header relative to their source files. The runner checks the read-only firmware limit before preflight, even when the firmware API version matches. Inspection of the rebuilt ELF and the corresponding bytes in `cf2.bin` verified the 500,000 µs cutoff and the reported 500 ms limit. The clean positioning suite passed 216 tests with one skip. The corrected binary subsequently produced the hardware cutoff recorded below.
+
+### 500 ms hardware cutoff observation
+
+The December 6 run reported a verified 500 ms firmware limit. The boost started 7.366 ms after acceptance and ended at 500.018 ms with `deadline_expired`, for 492.652 ms of commanded boost. The 10 ms telemetry samples showed one contiguous pulse, followed by all four PWM outputs at zero and a supervisor lock. The launch trace contained no laptop stop command.
+
+A saved frame received 504 ms before the request shows the drone being held with propellers visible. Frames received 529 ms and 1.562 s after the request show the drone still being held with no blades visible. The available frames leave the propeller state during the pulse unresolved. The timing result verifies the firmware cutoff. A stationary props-off setup and powered liftoff remain unverified.
 
 ## Bounded ArUco liftoff
 
