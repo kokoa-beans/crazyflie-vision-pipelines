@@ -27,6 +27,7 @@ from webcam_bench.hover_video import SAMPLE_INTERVAL_S, export_hover_video
 from webcam_bench.launch_telemetry import LaunchTrace
 from webcam_bench.pose import underside_body_in_camera, write_json
 from webcam_bench.preview_snapshot import PREVIEW_FILENAME
+from webcam_bench.simulated_liftoff import SimulatedLiftoff
 
 sys.path.insert(0, str(ROOT.parent / 'aideck-person-following/tools'))
 from flight_emergency_stop import (SafetyGate, ShutdownRequested, StopLatched, is_cut_key,
@@ -905,19 +906,57 @@ def run_loop(demo, camera, radio, values, fd, guide=None):
         time.sleep(.01)
 
 
+def run_simulated_liftoff(rise_m, loss_seconds, *, ascent_s=ASCENT_S, simulator=None):
+    """Run the hover state machine with synthetic vertical motion and an in-process commander."""
+    sim = SimulatedLiftoff() if simulator is None else simulator
+    config = dict(origin_marker_camera_m=[0., 0., .4],
+                  camera_to_world_rotation=[[1., 0., 0.], [0., 1., 0.], [0., 0., 1.]],
+                  max_abs_world_position_m=[XY_LIMIT_M, XY_LIMIT_M, rise_m + .10],
+                  alignment_confirmed=True, alignment_notes='Synthetic vertical-only pose.')
+    demo = Demo(sim, ExtposBridge(config), rise_m, loss_seconds,
+                clock=lambda: sim.now, ascent_s=ascent_s)
+    outcome = {}
+    try:
+        for index in range(1000):
+            sim.step(index)
+            now = sim.now
+            status = CAN_FLY | (IN_FLIGHT if sim.height_m > .001 else 0)
+            if sim.height_control_active:
+                status |= HIGH_LEVEL_ACTIVE
+            state = {'stateEstimate.x': 0., 'stateEstimate.y': 0., 'stateEstimate.z': sim.height_m,
+                     'stateEstimate.vz': sim.velocity_m_s, 'stabilizer.yaw': 0., 'supervisor.info': status}
+            row = dict(capture_index=index, host_payload_received_s=now,
+                       pose_quality=dict(position_eligible=True, translation_m=[0., 0., .4 + sim.height_m]))
+            demo.tick(row, (now, state), (now, (.001, .001, .001)), now, start=True)
+            if demo.phase == 'landed':
+                break
+        else:
+            raise TimeoutError('simulated hover did not finish')
+        outcome['status'] = 'simulated' if demo.held else 'simulated_landed_before_hold'
+    except (RuntimeError, TimeoutError) as error:
+        demo.abort(str(error))
+        outcome.update(status='simulation_failed', error=str(error))
+    outcome.update(phase=demo.phase, hold_completed=demo.held, peak_rise_cm=sim.peak_m * 100,
+                   max_thrust_fraction=sim.max_thrust_fraction, boost_seconds=sim.boost_seconds,
+                   handoff_rise_cm=sim.handoff_rise_cm)
+    return outcome
+
+
 def parse_args(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     modes = parser.add_mutually_exclusive_group()
     modes.add_argument('--fly', action='store_true', help='enable interactive flight mode')
     modes.add_argument('--bench', choices=('axes', 'manual', 'tracking', 'watchdog'),
                        help='run one propellers-off check')
+    modes.add_argument('--simulate-direct-liftoff', action='store_true',
+                       help='simulate a full-thrust liftoff and height-control handoff without a camera or radio')
     parser.add_argument('--props-off', action='store_true', help='confirm all four propellers are removed')
     parser.add_argument('--no-cue-window', action='store_true', help='show bench instructions in the terminal only')
     parser.add_argument('--record-video', action='store_true', help='save a timestamped camera video in the session folder')
     parser.add_argument('--log-lift', action='store_true', help='log detailed onboard and ArUco launch diagnostics')
     parser.add_argument('--uri', default=DEFAULT_RADIO_URI, help='Crazyradio URI (default: %(default)s)')
     parser.add_argument('--host', default='172.20.10.1')
-    parser.add_argument('--marker-mm', type=float, required=True, help='measured black-square side in mm')
+    parser.add_argument('--marker-mm', type=float, help='measured black-square side in mm (required outside simulation)')
     parser.add_argument('--rise-cm', type=float, help='chosen rise above the launch surface')
     parser.add_argument('--faster-ascent', action='store_true',
                         help=f'request the same rise over {FASTER_ASCENT_S:g} s instead of {ASCENT_S:g} s')
@@ -928,8 +967,12 @@ def parse_args(argv=None):
         parser.error('use --bench together with --props-off')
     if args.bench and args.rise_cm is None:
         args.rise_cm = 8.
-    if not math.isfinite(args.marker_mm) or args.marker_mm <= 0:
+    if args.marker_mm is None and not args.simulate_direct_liftoff:
+        parser.error('--marker-mm is required outside simulation')
+    if args.marker_mm is not None and (not math.isfinite(args.marker_mm) or args.marker_mm <= 0):
         parser.error('marker size must be positive')
+    if args.simulate_direct_liftoff and (args.record_video or args.log_lift):
+        parser.error('camera video and aircraft telemetry require a camera or radio session')
     if args.rise_cm is None or not 8 <= args.rise_cm <= MAX_RISE_CM:
         parser.error(f'rise must be between 8 and {MAX_RISE_CM} cm for this low demo')
     if not .2 <= args.loss_seconds <= .8:
@@ -944,13 +987,18 @@ def main():
     args = parse_args()
     stamp = datetime.now().strftime('%Y%m%d-%H%M%S-%f')
     session = f'aruco-props-off-{args.bench}' if args.bench else 'aruco-hover'
+    if args.simulate_direct_liftoff:
+        session = 'aruco-simulated-liftoff'
     output = safe_new_directory(args.output or ROOT / 'data' / f'{session}-{stamp}')
     report = dict(status='planned', rise_cm=args.rise_cm, ascent_seconds=args.ascent_s,
                   loss_seconds=args.loss_seconds, record_video=args.record_video,
                   log_lift=args.log_lift, parameter_writes=[], source_exposure_time_known=False,
                   supervisor_lock_observed=False)
     guide = HoverGuide(output, args.bench) if (args.bench or args.fly) and not args.no_cue_window else None
-    if args.fly or args.bench:
+    if args.simulate_direct_liftoff:
+        report = dict(rise_cm=args.rise_cm, ascent_seconds=args.ascent_s,
+                      **run_simulated_liftoff(args.rise_cm / 100, args.loss_seconds, ascent_s=args.ascent_s))
+    elif args.fly or args.bench:
         try:
             report['radio_uri'] = args.uri
             print(f'Crazyradio target {args.uri}')
@@ -1018,7 +1066,7 @@ def main():
         finally:
             guide.close()
     print(f"Demo {report['status']}: {output}")
-    return 0 if report['status'] in ('planned', 'completed', 'bench_passed') else 1
+    return 0 if report['status'] in ('planned', 'completed', 'bench_passed', 'simulated') else 1
 
 
 if __name__ == '__main__':

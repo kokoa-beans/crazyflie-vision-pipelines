@@ -72,6 +72,18 @@ The props-off modes also support `--log-lift` for checking that the telemetry ar
 
 The runner has fake-radio coverage and recorded motor output and cutoff observations. Saved frames show propellers attached in those sessions. For future motor tests, disconnect power and remove all four propellers before running the bench. Camera exposure age, marker-to-body offset, and powered hover remain unverified. The printed session contains the camera trace and a summary of position sends, phase reached, and any cutoff.
 
+## Simulate direct thrust at liftoff
+
+From `aruco-positioning/`, run the vertical-only model with system Python.
+
+```bash
+/usr/bin/python3 -B tools/aruco_hover_demo.py --simulate-direct-liftoff --rise-cm 8
+```
+
+The model applies full thrust until it clears 2 cm or reaches its 100 ms cutoff. Clearing the threshold hands control to the simulated height controller. The same runner then checks the target height, hold, and touchdown. `summary.json` records the simulated thrust duration, handoff height, and outcome. The model assumes 8 m/s² net upward acceleration at full thrust and omits pad friction and attitude. Its settings describe the model only.
+
+The simulation opens no camera or radio connection. The aircraft flight mode uses its onboard height controller. A real direct-thrust pulse needs an onboard cutoff because the last radio setpoint can remain active after the laptop loses the link. [Bitcraze commander and watchdog behavior](https://www.bitcraze.io/documentation/repository/crazyflie-firmware/master/functional-areas/sensor-to-control/commanders_setpoints/)
+
 ## Still required before takeoff
 
 - Review the [recorded sweep and cutoff results](../../docs/validation.md#aruco-cutoff-checks--2026-12-04) for the conditions used during the tests.

@@ -2,6 +2,10 @@
 
 This record includes software checks, simulator results, and user-run physical benches. [Illustrated ArUco results](aruco_bench_results.md) · [Evidence index](evidence/README.md)
 
+## Simulated direct-thrust liftoff
+
+In the synthetic 8 cm hover run, the full-thrust phase lasted 70 ms and handed off at 2.24 cm. The runner completed the hover and landing checks. The stalled-lift test stopped after 100 ms without a handoff. The clean positioning suite passed 200 tests with one skip. The model uses ideal vertical motion and exercises the runner with in-process telemetry. Pad sliding, actual thrust, and radio handoff behavior remain unmeasured. [Simulation command and model assumptions](../aruco-positioning/docs/estimator_bench.md#simulate-direct-thrust-at-liftoff)
+
 ## Faster ArUco takeoff profile
 
 The opt-in profile requests the same rise in 2.0 s instead of 2.5 s. For an ideal 8 cm trajectory from rest, the firmware planner's height reference at 0.5 s is 5.64 mm with the faster profile and 2.67 mm with the default. These are computed targets. Offline fake-radio tests checked the takeoff duration, entry into hold when the height check passes, and fallback to landing when it fails. The clean positioning suite passed 197 tests with one skip. Physical rise, overshoot, and sliding have not been measured with the faster profile. [Hover runner guide](../aruco-positioning/docs/estimator_bench.md#short-aruco-assisted-hover-demo) · [Firmware planner](https://github.com/bitcraze/crazyflie-firmware/blob/master/src/modules/src/planner.c#L40-L52)

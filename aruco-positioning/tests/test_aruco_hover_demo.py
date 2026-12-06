@@ -21,16 +21,48 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'tools'))
 from aruco_hover_demo import (ASCENT_S, CAN_FLY, DESCENT_S, FASTER_ASCENT_S, HIGH_LEVEL_ACTIVE, HOLD_S, IN_FLIGHT,
                               LOCKED, STOP_CONFIRM_S, Demo, HoverGuide, KeyboardCut, OnboardLimit, collect_start,
                               parse_args, read_controls, read_key, run_loop, run_motor_bench, run_vertical_sweep,
-                              save_lift_telemetry, start_frame, telemetry, wait_for_axis_startup)
+                              run_simulated_liftoff, save_lift_telemetry, start_frame, telemetry, wait_for_axis_startup)
 from webcam_bench.extpos_bridge import ExtposBridge
 from webcam_bench.hover_video import export_hover_video
 from webcam_bench.launch_telemetry import LaunchTrace
+from webcam_bench.simulated_liftoff import SimulatedLiftoff
 
 
 def frame(index, now, altitude=0.0, eligible=True, digest=None):
     return dict(capture_index=index, host_payload_received_s=now, jpeg_sha256=digest or str(index),
                 pose_quality=dict(position_eligible=eligible, translation_m=[0.0, 0.0, .4 + altitude]),
                 pose=dict(candidates=[dict(rotation_vector_rad=[math.pi, 0., 0.], reprojection_rms_px=.1)]))
+
+
+class SimulatedLiftoffTests(unittest.TestCase):
+    def test_direct_thrust_hands_off_and_completes_hover_at_either_height_limit(self):
+        for rise in (.08, .25):
+            with self.subTest(rise=rise):
+                result = run_simulated_liftoff(rise, .5)
+                self.assertEqual(result['status'], 'simulated')
+                self.assertEqual(result['phase'], 'landed')
+                self.assertTrue(result['hold_completed'])
+                self.assertEqual(result['max_thrust_fraction'], 1.)
+                self.assertGreaterEqual(result['handoff_rise_cm'], 2.)
+                self.assertLess(result['boost_seconds'], .1)
+                self.assertAlmostEqual(result['peak_rise_cm'], rise * 100, delta=1.)
+
+    def test_direct_thrust_times_out_if_the_model_never_lifts(self):
+        model = SimulatedLiftoff(full_thrust_acceleration_m_s2=0.)
+        result = run_simulated_liftoff(.08, .5, simulator=model)
+        self.assertEqual(result['status'], 'simulation_failed')
+        self.assertEqual(result['phase'], 'killed')
+        self.assertEqual(result['boost_seconds'], .1)
+        self.assertIsNone(result['handoff_rise_cm'])
+        self.assertFalse(model.height_control_active)
+
+    def test_direct_thrust_mode_excludes_hardware_modes(self):
+        args = ['--simulate-direct-liftoff', '--rise-cm', '8']
+        self.assertTrue(parse_args(args).simulate_direct_liftoff)
+        with patch('sys.stderr'):
+            for hardware_mode in (['--fly'], ['--bench', 'manual', '--props-off']):
+                with self.subTest(mode=hardware_mode), self.assertRaises(SystemExit):
+                    parse_args(args + hardware_mode)
 
 
 class LiftTelemetryTests(unittest.TestCase):
