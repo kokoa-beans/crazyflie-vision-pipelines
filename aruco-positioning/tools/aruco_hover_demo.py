@@ -3,6 +3,7 @@
 import argparse
 from collections import deque
 from contextlib import contextmanager
+import csv
 from datetime import datetime
 import hashlib
 import json
@@ -50,6 +51,8 @@ LOCKED = (1 << 6)
 HIGH_LEVEL_ACTIVE = (1 << 8)
 FAULT_FLAGS = (1 << 5) | LOCKED | (1 << 7) | (1 << 11)
 MOTOR_FIELDS = tuple(f'motor.m{index}' for index in range(1, 5))
+LIFT_FIELDS = ('stateEstimate.z', 'ctrltarget.z', 'stabilizer.thrust', *MOTOR_FIELDS)
+LIFT_PERIOD_MS = 50
 BENCH_TITLES = {'axes': 'Vertical position check', 'manual': 'Manual stop check',
                 'tracking': 'Tracking-loss check', 'watchdog': 'Onboard watchdog check'}
 
@@ -419,7 +422,7 @@ class Demo:
 
 
 @contextmanager
-def telemetry(cf, *, bench_samples=None, axes_diagnostics=False):
+def telemetry(cf, *, bench_samples=None, axes_diagnostics=False, lift_samples=None):
     from cflib.crazyflie.log import LogConfig
 
     state_names = ('stateEstimate.x', 'stateEstimate.y', 'stateEstimate.z', 'stateEstimate.vz',
@@ -450,8 +453,11 @@ def telemetry(cf, *, bench_samples=None, axes_diagnostics=False):
 
     def on_motors(stamp, data, config):
         now = time.monotonic()
-        values['motors'] = now, tuple(data[name] for name in MOTOR_FIELDS)
-        bench_samples.append(dict(host_s=now, onboard_ms=stamp, **data))
+        if bench_samples is not None:
+            values['motors'] = now, tuple(data[name] for name in MOTOR_FIELDS)
+            bench_samples.append(dict(host_s=now, onboard_ms=stamp, **data))
+        if lift_samples is not None:
+            lift_samples.append(dict(host_s=now, onboard_ms=stamp, **data))
 
     def on_diagnostics(stamp, data, config):
         now = time.monotonic()
@@ -463,7 +469,9 @@ def telemetry(cf, *, bench_samples=None, axes_diagnostics=False):
     try:
         blocks = [('ArUco demo state', 50, state_names, on_state),
                   ('ArUco demo variance', 100, variance_names, on_variance)]
-        if bench_samples is not None:
+        if lift_samples is not None:
+            blocks.append(('ArUco lift diagnostics', LIFT_PERIOD_MS, LIFT_FIELDS, on_motors))
+        elif bench_samples is not None:
             blocks.append(('ArUco bench PWM', 50, MOTOR_FIELDS, on_motors))
         if diagnostic_names:
             blocks.append(('ArUco estimator diagnostics', 100, diagnostic_names, on_diagnostics))
@@ -472,7 +480,10 @@ def telemetry(cf, *, bench_samples=None, axes_diagnostics=False):
             for field in data:
                 config.add_variable(field)
             config.data_received_cb.add_callback(callback)
-            config.error_cb.add_callback(lambda unused, error: values.update(error=error))
+            if data == LIFT_FIELDS and bench_samples is None:
+                config.error_cb.add_callback(lambda unused, error: values.update(lift_error=error))
+            else:
+                config.error_cb.add_callback(lambda unused, error: values.update(error=error))
             cf.log.add_config(config)
             configs.append(config)
             config.start()
@@ -485,6 +496,20 @@ def telemetry(cf, *, bench_samples=None, axes_diagnostics=False):
 def check_link(radio, values):
     if not radio.is_link_open() or values.get('error'):
         raise RuntimeError('radio link or onboard logging failed')
+
+
+def save_lift_telemetry(output, samples, report, log_error):
+    path = output / 'lift_telemetry.csv'
+    takeoff = report.get('takeoff_host_s')
+    with path.open('x', newline='') as stream:
+        writer = csv.DictWriter(stream, ('host_s', 'onboard_ms', 'seconds_from_takeoff', *LIFT_FIELDS))
+        writer.writeheader()
+        for sample in samples:
+            offset = sample['host_s'] - takeoff if takeoff is not None else None
+            writer.writerow(dict(sample, seconds_from_takeoff=offset))
+    report['lift_telemetry'] = dict(path=path.name, samples=len(samples), requested_period_ms=LIFT_PERIOD_MS)
+    if log_error is not None:
+        report['lift_telemetry']['logging_error'] = str(log_error)
 
 
 def wait_for_axis_startup(demo, radio, values, fd, guide, report):
@@ -682,6 +707,8 @@ def run_demo(args, output, report, guide=None):
     if guide is not None:
         camera.cmd += ['--bench-preview', '--underside-angles']
     bench_samples = [] if args.bench else None
+    lift_samples = [] if args.log_lift else None
+    values = {}
     try:
         with keyboard_mode(fd), shutdown_signals():
             if guide is not None:
@@ -730,7 +757,8 @@ def run_demo(args, output, report, guide=None):
                 reset_estimator(cf, True, report['parameter_writes'])
                 demo = Demo(cf, ExtposBridge(config), args.rise_cm / 100, args.loss_seconds)
                 try:
-                    with telemetry(cf, bench_samples=bench_samples, axes_diagnostics=args.bench == 'axes') as values:
+                    with telemetry(cf, bench_samples=bench_samples, axes_diagnostics=args.bench == 'axes',
+                                   lift_samples=lift_samples) as values:
                         try:
                             if args.bench == 'axes':
                                 wait_for_axis_startup(demo, radio, values, fd, guide, report)
@@ -770,6 +798,12 @@ def run_demo(args, output, report, guide=None):
         try:
             camera.close()
         finally:
+            if lift_samples is not None:
+                try:
+                    save_lift_telemetry(output, lift_samples, report, values.get('lift_error'))
+                except OSError as error:
+                    report['lift_telemetry'] = dict(error=str(error), samples=len(lift_samples))
+                    print(f'Could not save lift telemetry: {error}', file=sys.stderr)
             if bench_samples is not None:
                 photos = camera.folder / 'samples'
                 report['photos'] = dict(interval_s=photo_interval, saved=len(list(photos.glob('*.jpg'))),
@@ -826,6 +860,7 @@ def parse_args(argv=None):
     parser.add_argument('--props-off', action='store_true', help='confirm all four propellers are removed')
     parser.add_argument('--no-cue-window', action='store_true', help='show bench instructions in the terminal only')
     parser.add_argument('--record-video', action='store_true', help='save a timestamped camera video in the session folder')
+    parser.add_argument('--log-lift', action='store_true', help='log onboard height, thrust and four motor outputs together')
     parser.add_argument('--uri', default=DEFAULT_RADIO_URI, help='Crazyradio URI (default: %(default)s)')
     parser.add_argument('--host', default='172.20.10.1')
     parser.add_argument('--marker-mm', type=float, required=True, help='measured black-square side in mm')
@@ -854,7 +889,8 @@ def main():
     session = f'aruco-props-off-{args.bench}' if args.bench else 'aruco-hover'
     output = safe_new_directory(args.output or ROOT / 'data' / f'{session}-{stamp}')
     report = dict(status='planned', rise_cm=args.rise_cm, loss_seconds=args.loss_seconds, record_video=args.record_video,
-                  parameter_writes=[], source_exposure_time_known=False, supervisor_lock_observed=False)
+                  log_lift=args.log_lift, parameter_writes=[], source_exposure_time_known=False,
+                  supervisor_lock_observed=False)
     guide = HoverGuide(output, args.bench) if (args.bench or args.fly) and not args.no_cue_window else None
     if args.fly or args.bench:
         try:

@@ -1,5 +1,6 @@
 """Run the complete demo state machine with synthetic camera and radio inputs."""
 
+import csv
 import io
 import json
 import math
@@ -9,6 +10,7 @@ import shutil
 import subprocess
 import sys
 from tempfile import TemporaryDirectory
+from types import ModuleType
 import unittest
 from unittest.mock import Mock, patch
 
@@ -18,8 +20,8 @@ import numpy as np
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'tools'))
 from aruco_hover_demo import (ASCENT_S, CAN_FLY, DESCENT_S, HIGH_LEVEL_ACTIVE, HOLD_S, IN_FLIGHT,
                               LOCKED, STOP_CONFIRM_S, Demo, HoverGuide, KeyboardCut, OnboardLimit, collect_start,
-                              parse_args, read_controls, read_key, run_loop, run_motor_bench, run_vertical_sweep, start_frame,
-                              wait_for_axis_startup)
+                              parse_args, read_controls, read_key, run_loop, run_motor_bench, run_vertical_sweep,
+                              save_lift_telemetry, start_frame, telemetry, wait_for_axis_startup)
 from webcam_bench.extpos_bridge import ExtposBridge
 from webcam_bench.hover_video import export_hover_video
 
@@ -28,6 +30,36 @@ def frame(index, now, altitude=0.0, eligible=True, digest=None):
     return dict(capture_index=index, host_payload_received_s=now, jpeg_sha256=digest or str(index),
                 pose_quality=dict(position_eligible=eligible, translation_m=[0.0, 0.0, .4 + altitude]),
                 pose=dict(candidates=[dict(rotation_vector_rad=[math.pi, 0., 0.], reprojection_rms_px=.1)]))
+
+
+class LiftTelemetryTests(unittest.TestCase):
+    def test_lift_packet_is_saved_as_one_takeoff_relative_row(self):
+        module = ModuleType('cflib.crazyflie.log')
+        module.LogConfig = Mock(side_effect=lambda name, period: Mock())
+        cf = Mock()
+        lift, bench = [], []
+        report = {'takeoff_host_s': 100.}
+        data = {'stateEstimate.z': .01, 'ctrltarget.z': .06, 'stabilizer.thrust': 25000.,
+                'motor.m1': 25001, 'motor.m2': 25002, 'motor.m3': 25003, 'motor.m4': 25004}
+        with patch.dict(sys.modules, {module.__name__: module}), \
+                patch('aruco_hover_demo.time.monotonic', return_value=100.25):
+            with telemetry(cf, bench_samples=bench, lift_samples=lift) as values:
+                self.assertEqual(module.LogConfig.call_count, 3)
+                self.assertEqual(module.LogConfig.call_args.args, ('ArUco lift diagnostics', 50))
+                config = cf.log.add_config.call_args.args[0]
+                self.assertEqual([call.args[0] for call in config.add_variable.call_args_list], list(data))
+                config.data_received_cb.add_callback.call_args.args[0](123, data, config)
+                self.assertEqual(values['motors'], (100.25, (25001, 25002, 25003, 25004)))
+        config.stop.assert_called_once()
+        self.assertEqual(bench, lift)
+        with TemporaryDirectory() as directory:
+            output = Path(directory)
+            save_lift_telemetry(output, lift, report, None)
+            with (output / report['lift_telemetry']['path']).open(newline='') as stream:
+                row, = csv.DictReader(stream)
+            self.assertEqual({name: float(value) for name, value in row.items()},
+                             dict(data, host_s=100.25, onboard_ms=123, seconds_from_takeoff=.25))
+        self.assertEqual(report['lift_telemetry']['samples'], 1)
 
 
 class HoverDemoTests(unittest.TestCase):
