@@ -47,6 +47,10 @@ XY_LIMIT_M = .20
 MAX_RISE_CM = 25
 ASCENT_S = 2.5
 FASTER_ASCENT_S = 2.
+HEIGHT_SETTLE_S = .25
+HEIGHT_FRAME_GAP_S = .2
+HEIGHT_SETTLE_RANGE_M = .02
+HEIGHT_SETTLE_SPEED_M_S = .08
 HOLD_S = 2.
 DESCENT_S = 2.5
 STOP_CONFIRM_S = 2.5
@@ -310,6 +314,7 @@ class Demo:
         self.phase, self.phase_s = 'preflight', None
         self.takeoff_host_s = None
         self.flying_seen, self.healthy_since = False, None
+        self.height_samples = deque()
         self.held = False
         self.sent = 0
 
@@ -343,6 +348,30 @@ class Demo:
         if self.trace is not None:
             self.trace.record('aruco_sent', self.clock(), phase=self.phase, xyz_m=point,
                               capture_index=row['capture_index'], camera_host_s=self.last_pose_s)
+        return True
+
+    def height_settled(self, row, accepted, z, speed_z, status):
+        samples = self.height_samples
+        if (not status & IN_FLIGHT or abs(z - self.rise_m) > POSE_TOLERANCE_M
+                or abs(speed_z) > HEIGHT_SETTLE_SPEED_M_S
+                or not self.fresh(self.last_pose_s, HEIGHT_FRAME_GAP_S)
+                or (row is not None and not accepted)):
+            samples.clear()
+            return False
+        if not accepted:
+            return False
+        height = self.pose[2]
+        if abs(height - self.rise_m) > POSE_TOLERANCE_M:
+            samples.clear()
+            return False
+        if samples and self.last_pose_s - samples[-1][0] >= HEIGHT_FRAME_GAP_S:
+            samples.clear()
+        samples.append((self.last_pose_s, height))
+        heights = [sample_height for _, sample_height in samples]
+        if max(heights) - min(heights) > HEIGHT_SETTLE_RANGE_M:
+            samples.clear()
+            samples.append((self.last_pose_s, height))
+        return self.last_pose_s - samples[0][0] >= HEIGHT_SETTLE_S
 
     def tick(self, row, state_entry, variance_entry, input_received_s, start=False, *, bench_motor=False):
         now = self.clock()
@@ -381,7 +410,7 @@ class Demo:
             self.gate.renew_control_lease()
         elif not self.fresh(self.last_pose_s, .2):
             self.healthy_since = None
-        self.feed(row)
+        accepted = self.feed(row)
         if not active:
             variance_s, variances = variance_entry
             healthy = (self.fresh(self.last_pose_s, .2)
@@ -413,9 +442,7 @@ class Demo:
         if self.phase == 'bench_motor' and elapsed >= 6:
             raise TimeoutError('bench motor command reached its time limit')
         if self.phase == 'takeoff' and elapsed >= self.ascent_s:
-            height_reached = (self.flying_seen and abs(xyz[2] - self.rise_m) <= POSE_TOLERANCE_M
-                              and abs(self.pose[2] - self.rise_m) <= POSE_TOLERANCE_M)
-            if height_reached:
+            if self.height_settled(row, accepted, xyz[2], speed_z, status):
                 self.phase, self.phase_s = 'hold', now
             elif elapsed >= self.ascent_s + .8:
                 if not self.flying_seen:
@@ -985,7 +1012,7 @@ def run_demo(args, output, report, guide=None):
 
 def run_loop(demo, camera, radio, values, fd, guide=None):
     flight_cues = {
-        'takeoff': ('TAKING OFF', 'Watch the drone rise. Use the emergency stop if needed.', 'amber'),
+        'takeoff': ('TAKING OFF', 'Waiting for ArUco to confirm a steady height.', 'amber'),
         'hold': ('HOVERING', 'The Crazyflie is holding above the launch spot.', 'green'),
         'land': ('LANDING', 'Wait for the Crazyflie to confirm touchdown.', 'blue'),
         'stopping': ('CONFIRMING LANDING', 'Waiting for the Crazyflie to report that flight has ended.', 'blue'),

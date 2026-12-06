@@ -2,6 +2,10 @@
 
 This record includes software checks, simulator results, and user-run physical benches. [Illustrated ArUco results](aruco_bench_results.md) · [Evidence index](evidence/README.md)
 
+## ArUco height confirmation before hover
+
+Offline tests exercised steady height confirmation, recovery after a rejected frame, tracking loss, and landing when the camera height fluctuates or the onboard estimate still shows vertical movement. Both 8 cm and 25 cm runs completed in the vertical-only model. The clean positioning suite passed 211 tests with one skip. The height thresholds and dwell time have only been exercised in software. [Hover runner guide](../aruco-positioning/docs/estimator_bench.md#short-aruco-assisted-hover-demo)
+
 ## Onboard liftoff firmware
 
 Desktop C assertions passed for the 100 ms request deadline, the rise and speed cutoffs, non-finite estimates, and cancellation when eligibility or controller readiness is lost. The CrazySim fork's `cf2` target compiled and linked with the changed commander, localization, and stabilizer code. The compatibility build adapted the motor guard and include context to that fork. GitHub DNS resolution and the unavailable ARM toolchain blocked a local build against the official 2026.08 checkout during implementation. [Firmware notes and patch](../aruco-positioning/docs/estimator_bench.md#onboard-liftoff-firmware)

@@ -20,8 +20,9 @@ import cv2
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'tools'))
-from aruco_hover_demo import (ASCENT_S, CAN_FLY, DESCENT_S, FASTER_ASCENT_S, HIGH_LEVEL_ACTIVE, HOLD_S, IN_FLIGHT,
-                              LOCKED, STOP_CONFIRM_S, Demo, HoverGuide, KeyboardCut, OnboardLiftoff, OnboardLimit, collect_start,
+from aruco_hover_demo import (ASCENT_S, CAN_FLY, DESCENT_S, FASTER_ASCENT_S, HEIGHT_SETTLE_S, HIGH_LEVEL_ACTIVE,
+                              HOLD_S, IN_FLIGHT, LOCKED, STOP_CONFIRM_S, Demo, HoverGuide, KeyboardCut,
+                              OnboardLiftoff, OnboardLimit, collect_start,
                               parse_args, read_controls, read_key, run_loop, run_motor_bench, run_vertical_sweep,
                               run_simulated_liftoff, save_lift_telemetry, start_frame, telemetry, wait_for_axis_startup)
 from webcam_bench.extpos_bridge import ExtposBridge
@@ -135,12 +136,15 @@ class HoverDemoTests(unittest.TestCase):
         self.frame = start_frame([frame(i, i * .15) for i in range(8)], .18)
         self.demo = Demo(self.cf, ExtposBridge(self.frame), .18, .5, clock=lambda: self.now)
 
-    def tick(self, altitude=0., status=CAN_FLY, *, start=False, eligible=True, input_s=None, yaw=0.):
+    def tick(self, altitude=0., status=CAN_FLY, *, start=False, eligible=True, input_s=None, yaw=0.,
+             speed_z=0., camera_altitude=None, camera_frame=True):
         self.index += 1
         self.now = self.index * .05
         point = dict(zip(('stateEstimate.x', 'stateEstimate.y', 'stateEstimate.z'), (0., 0., altitude)))
-        point.update({'stateEstimate.vz': 0., 'stabilizer.yaw': yaw, 'supervisor.info': status})
-        self.demo.tick(frame(self.index, self.now, altitude, eligible),
+        point.update({'stateEstimate.vz': speed_z, 'stabilizer.yaw': yaw, 'supervisor.info': status})
+        camera_altitude = altitude if camera_altitude is None else camera_altitude
+        row = frame(self.index, self.now, camera_altitude, eligible) if camera_frame else None
+        self.demo.tick(row,
                        (self.now, point), (self.now, (.001, .001, .001)),
                        self.now if input_s is None else input_s, start)
 
@@ -210,10 +214,11 @@ class HoverDemoTests(unittest.TestCase):
                          ascent_s=args.ascent_s)
         self.enter_takeoff(FASTER_ASCENT_S)
         status = CAN_FLY | IN_FLIGHT | HIGH_LEVEL_ACTIVE
-        for _ in range(round(FASTER_ASCENT_S / .05) - 1):
+        for _ in range(round((FASTER_ASCENT_S + HEIGHT_SETTLE_S) / .05) - 1):
             self.tick(.18, status)
             self.assertEqual(self.demo.phase, 'takeoff')
-        self.tick(.18, status)
+        for _ in range(2):
+            self.tick(.18, status)
         self.assertEqual(self.demo.phase, 'hold')
 
     def test_faster_ascent_still_lands_if_height_is_not_reached(self):
@@ -238,7 +243,7 @@ class HoverDemoTests(unittest.TestCase):
 
     def enter_landing(self):
         self.enter_takeoff()
-        for _ in range(round(ASCENT_S / .05) + 2):
+        for _ in range(round((ASCENT_S + HEIGHT_SETTLE_S) / .05) + 2):
             self.tick(.18, CAN_FLY | IN_FLIGHT | HIGH_LEVEL_ACTIVE)
         self.assertEqual(self.demo.phase, 'hold')
         for _ in range(round(HOLD_S / .05) + 2):
@@ -288,6 +293,48 @@ class HoverDemoTests(unittest.TestCase):
         self.assertEqual(self.cf.supervisor.send_emergency_stop.call_count, 3)
         self.assertEqual(self.cf.extpos.send_extpos.call_count, before)
         self.cf.high_level_commander.land.assert_not_called()
+
+    def test_hover_requires_fresh_aruco_readings_after_a_rejected_frame(self):
+        self.enter_takeoff()
+        status = CAN_FLY | IN_FLIGHT | HIGH_LEVEL_ACTIVE
+        for _ in range(round(ASCENT_S / .05) + 4):
+            self.tick(.18, status)
+        self.assertEqual(self.demo.phase, 'takeoff')
+        self.tick(.18, status, eligible=False)
+        for _ in range(2):
+            self.tick(.18, status)
+        self.assertEqual(self.demo.phase, 'takeoff')
+        for index in range(5):
+            self.tick(.18, status, camera_frame=index != 0)
+        self.assertEqual(self.demo.phase, 'hold')
+
+    def test_no_new_camera_frames_cannot_confirm_a_hover(self):
+        self.enter_takeoff()
+        status = CAN_FLY | IN_FLIGHT | HIGH_LEVEL_ACTIVE
+        for _ in range(round(ASCENT_S / .05) + 4):
+            self.tick(.18, status)
+        for _ in range(7):
+            self.tick(.18, status, camera_frame=False)
+            self.assertEqual(self.demo.phase, 'takeoff')
+        with self.assertRaisesRegex(RuntimeError, 'ArUco position timed out'):
+            for _ in range(4):
+                self.tick(.18, status, camera_frame=False)
+
+    def test_hover_does_not_start_when_aruco_height_fluctuates_at_target(self):
+        self.enter_takeoff()
+        status = CAN_FLY | IN_FLIGHT | HIGH_LEVEL_ACTIVE
+        for index in range(round((ASCENT_S + .8) / .05) + 1):
+            self.tick(.18, status, camera_altitude=.165 if index % 2 else .195)
+        self.assertEqual(self.demo.phase, 'land')
+        self.cf.high_level_commander.land.assert_called_once_with(0., DESCENT_S)
+
+    def test_hover_does_not_start_while_onboard_vertical_speed_is_high(self):
+        self.enter_takeoff()
+        status = CAN_FLY | IN_FLIGHT | HIGH_LEVEL_ACTIVE
+        for _ in range(round((ASCENT_S + .8) / .05) + 1):
+            self.tick(.18, status, speed_z=.12)
+        self.assertEqual(self.demo.phase, 'land')
+        self.cf.high_level_commander.land.assert_called_once_with(0., DESCENT_S)
 
     def test_direct_kill_latches_out_further_control(self):
         self.enter_takeoff()
