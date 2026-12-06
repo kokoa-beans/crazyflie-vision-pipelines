@@ -504,7 +504,7 @@ class OnboardLiftoff:
     """One takeoff request to firmware that owns the thrust limit and handoff."""
 
     API_PARAM = 'hlCommander.liftPulseApi'
-    API_VERSION = '6'
+    API_VERSION = '7'
     LIMIT_PARAM = 'hlCommander.liftLimitMs'
     COMMAND = 0x70
     FRAME_COMMAND = 0x71

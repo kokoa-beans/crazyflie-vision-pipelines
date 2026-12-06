@@ -35,7 +35,7 @@ class LaunchTrace:
         self.inventory = {field: element.ctype for field, element in elements.items()}
         self.parameters = {f'{group}.{name}': parameter_values[group][name]
                            for group, name in (('stabilizer', 'controller'), ('stabilizer', 'estimator'),
-                                               ('locSrv', 'extPosStdDev'))
+                                               ('locSrv', 'extPosStdDev'), ('posCtlPid', 'thrustBase'))
                            if name in parameter_values.get(group, {})}
         for name, period, fields in DIAGNOSTIC_BLOCKS:
             supported = tuple(field for field in fields if field in self.inventory)

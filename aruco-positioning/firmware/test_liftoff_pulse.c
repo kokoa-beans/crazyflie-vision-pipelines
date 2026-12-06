@@ -40,7 +40,7 @@ static void testHandoff(void)
   const float speedM_s = 0.358f;
   const float targetM = 0.08f;
   liftoffHandoff_t handoff = liftoffHandoffStart(clearanceUs, heightM, speedM_s, -0.002f, targetM, 2.5f);
-  float height, speed, collective;
+  float height, speed;
   liftoffHandoffReference(&handoff, 0.f, &height, &speed);
   assert(height == heightM && speed == speedM_s);
   float lastHeight = height;
@@ -52,41 +52,8 @@ static void testHandoff(void)
   }
   assert(fabsf(height - targetM) < 1e-7f && speed == 0.f);
 
-  liftoffPulse_t pulse = {.result = liftoffTapering, .confirmedUs = clearanceUs};
-  assert(handoff.blendEndUs - clearanceUs <= 25000);
-  assert(liftoffHandoffOutput(&pulse, &handoff, clearanceUs, false, 24074.f, &collective));
-  assert(collective == LIFTOFF_FULL_COLLECTIVE);
-  const uint32_t feedbackUs = clearanceUs + 7000;
-  assert(liftoffHandoffOutput(&pulse, &handoff, feedbackUs, true, 36000.f, &collective));
-  assert(collective == LIFTOFF_FULL_COLLECTIVE);
-  const uint32_t halfwayUs = (feedbackUs + handoff.blendEndUs) / 2;
-  assert(liftoffHandoffOutput(&pulse, &handoff, halfwayUs, true, 36000.f, &collective));
-  assert(fabsf(collective - 48000.f) < 2.f);
-  assert(!liftoffHandoffOutput(&pulse, &handoff, handoff.blendEndUs, true, 36000.f, &collective));
-  assert(pulse.result == liftoffConfirmed && pulse.endUs == handoff.blendEndUs);
-  assert(pulse.confirmedUs == clearanceUs);
-
-  // Clear late enough that the deadline truncates the taper.
-  handoff = liftoffHandoffStart(480000, .028f, .2f, 0.f, .08f, 2.5f);
-  pulse = (liftoffPulse_t){.result = liftoffTapering, .confirmedUs = 480000};
-  assert(handoff.blendEndUs == LIFTOFF_PULSE_LIMIT_US);
-  assert(liftoffHandoffOutput(&pulse, &handoff, 485000, true, 36000.f, &collective));
-  assert(!liftoffHandoffOutput(&pulse, &handoff, 500000, true, 36000.f, &collective));
-  assert(pulse.result == liftoffConfirmed);
-
-  // Losing the new reference must not restore the initial boost.
-  pulse.result = liftoffTapering;
-  assert(!liftoffHandoffOutput(&pulse, &handoff, 486000, false, 0.f, &collective));
-  assert(pulse.result == liftoffEnvelope);
-
-  // Clearance too late to blend fails without extending the pulse.
-  handoff = liftoffHandoffStart(495000, .028f, .2f, 0.f, .08f, 2.5f);
-  pulse.result = liftoffTapering;
-  assert(!liftoffHandoffOutput(&pulse, &handoff, 495000, false, 0.f, &collective));
-  assert(pulse.result == liftoffEnvelope);
-
   // The physical envelope and invalid camera observation still cut during taper.
-  pulse = liftoffPulseStart(accepted, 0.f, 0.f);
+  liftoffPulse_t pulse = liftoffPulseStart(accepted, 0.f, 0.f);
   pulse.result = liftoffTapering;
   pulse.lastFrameUs = 450000;
   assert(!update(&pulse, 460000, LIFTOFF_MAX_RISE_M, NULL));
@@ -112,9 +79,53 @@ static void testHandoff(void)
   assert(height == .08f && speed == 0.f);
 }
 
+static void testCollectiveRamp(void)
+{
+  const float trim = 36000.f;
+  const uint32_t clearanceUs = 471000;  // Approximate the API 6 powered run.
+  liftoffPulse_t pulse = liftoffPulseStart(accepted, 0.f, 0.f);
+  float collective = liftoffBoostCollective(&pulse, 358000, .02f, .2f, trim);
+  assert(collective == LIFTOFF_FULL_COLLECTIVE);  // Rise without agreeing camera input.
+  pulse.haveFrame = true;
+  collective = liftoffBoostCollective(&pulse, 359000, .009f, .2f, trim);
+  assert(collective == LIFTOFF_FULL_COLLECTIVE);  // A stationary bench never begins the ramp.
+  for (uint32_t us = 360000; us < clearanceUs; us += 1000) {
+    const float last = collective;
+    collective = liftoffBoostCollective(&pulse, us, .025f, .29f, trim);
+    assert(collective >= trim && collective <= last && last - collective <= 240.f);
+  }
+  assert(pulse.result == liftoffPending && collective == trim);
+  pulse.result = liftoffTapering;
+  pulse.confirmedUs = clearanceUs;
+  assert(liftoffHandoffOutput(&pulse, clearanceUs, trim, false, 25000.f, &collective));
+  assert(collective == trim);  // Wait at trim for the rebased PID reference.
+  assert(liftoffHandoffOutput(&pulse, 480000, trim, true, 35600.f, &collective));
+  assert(collective == 35760.f);  // A missed iteration cannot turn into a larger step.
+  assert(!liftoffHandoffOutput(&pulse, 481000, trim, true, 35600.f, &collective));
+  assert(pulse.result == liftoffConfirmed && pulse.confirmedUs == clearanceUs && pulse.endUs == 481000);
+  assert(collective == 35600.f);
+
+  // Positive feedback error is rate-limited too. If feedback is lost once
+  // acquired, the firmware must not resume the pre-clearance ramp.
+  pulse.result = liftoffTapering;
+  assert(liftoffHandoffOutput(&pulse, 482000, trim, true, 37000.f, &collective));
+  assert(collective == 35840.f);
+  assert(!liftoffHandoffOutput(&pulse, 483000, trim, false, 0.f, &collective));
+  assert(pulse.result == liftoffEnvelope);
+
+  // A late ramp can fail at the deadline, with no excess slew or extra boost.
+  pulse = liftoffPulseStart(accepted, 0.f, 0.f);
+  pulse.result = liftoffTapering;
+  assert(liftoffHandoffOutput(&pulse, 495000, trim, true, 35600.f, &collective));
+  assert(!liftoffHandoffOutput(&pulse, 500000, trim, true, 35600.f, &collective));
+  assert(pulse.result == liftoffDeadline && pulse.endUs == LIFTOFF_PULSE_LIMIT_US);
+  assert(collective == 59760.f);
+}
+
 int main(void)
 {
   testHandoff();
+  testCollectiveRamp();
   liftoffPulse_t pulse = {0};
   assert(!update(&pulse, 0, 0.f, NULL));
 

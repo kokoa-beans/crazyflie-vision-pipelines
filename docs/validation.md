@@ -2,6 +2,14 @@
 
 This record includes software checks, simulator results, and user-run physical benches. [Illustrated ArUco results](aruco_bench_results.md) · [Evidence index](evidence/README.md)
 
+## API 7 thrust ramp
+
+In the API 6 powered capture, the first two 10 ms samples of the late taper dropped by about 10,400 and 14,700 collective units. API 7 begins a linear reduction earlier, once the onboard estimate has risen 1 cm and is climbing with a usable, agreeing camera observation in the tracking window. It moves toward the PID's configured hover trim before the two-frame clearance decision. After clearance, it applies the same rate limit toward the live PID command and releases the override when the commands meet. The rate is capped at 240 units per millisecond, with a 240-unit maximum adjustment per motor-control iteration. The existing boost guards apply until release. An incomplete transfer ends the boost at the 500 ms deadline and latches the motor stop.
+
+In a desktop fixture with timing representative of the API 6 run, the ramp started at 360 ms and reached the example trim of 36,000 around 460 ms. With clearance at 471 ms and a rebased PID output of 35,600 available at 480 ms, release occurred at 481 ms after a final 160-unit step. Other checks covered a stationary start, missing camera agreement, a delayed iteration, losing feedback, and hitting the deadline before commands met. The fixture fixes the observed timing and example PID command. It does not predict the drone's motion under API 7.
+
+The patch applied and built for `cf2` on a clean Bitcraze 2026.08 checkout. Inspection of `cf2.bin` verified API 7, the 500 ms readback, the compiled guards, and the new slew rate. The desktop C checks passed with undefined-behavior sanitization, the Python suite ran 219 tests with one skip, and both archived height-comparison replays still rejected an injected 13 mm discrepancy. API 7 awaits its propellers-off check. [Bench instructions and telemetry](../aruco-positioning/docs/estimator_bench.md#onboard-liftoff-firmware)
+
 ## API 6 gradual thrust handoff
 
 After the two-frame clearance check, the firmware starts a vertical reference at the measured height and speed, brakes the initial motion, and finishes at the original height target. The PID starts its vertical loops against the new reference and uses the reference velocity together with position feedback. The motor command blends from the boost collective to the live PID output. The taper window after clearance is limited by the 30 ms maximum, the 500 ms deadline, and the time to the 5 cm guard at the allowed 0.4 m/s upward speed. Without at least one 10 ms control period to start a blend with valid feedback, the firmware cuts the motors.
