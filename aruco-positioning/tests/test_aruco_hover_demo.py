@@ -7,6 +7,7 @@ import math
 import os
 from pathlib import Path
 import shutil
+import struct
 import subprocess
 import sys
 from tempfile import TemporaryDirectory
@@ -19,7 +20,7 @@ import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'tools'))
 from aruco_hover_demo import (ASCENT_S, CAN_FLY, DESCENT_S, FASTER_ASCENT_S, HIGH_LEVEL_ACTIVE, HOLD_S, IN_FLIGHT,
-                              LOCKED, STOP_CONFIRM_S, Demo, HoverGuide, KeyboardCut, OnboardLimit, collect_start,
+                              LOCKED, STOP_CONFIRM_S, Demo, HoverGuide, KeyboardCut, OnboardLiftoff, OnboardLimit, collect_start,
                               parse_args, read_controls, read_key, run_loop, run_motor_bench, run_vertical_sweep,
                               run_simulated_liftoff, save_lift_telemetry, start_frame, telemetry, wait_for_axis_startup)
 from webcam_bench.extpos_bridge import ExtposBridge
@@ -150,6 +151,56 @@ class HoverDemoTests(unittest.TestCase):
         self.tick(start=True)
         self.cf.high_level_commander.takeoff.assert_called_once_with(.18, ascent_s)
         self.assertEqual(self.demo.phase, 'takeoff')
+
+    def test_onboard_liftoff_requires_matching_firmware_api(self):
+        self.cf.param.toc.get_element_by_complete_name.return_value = None
+        with self.assertRaisesRegex(RuntimeError, 'requires firmware'):
+            OnboardLiftoff(self.cf)
+        self.cf.send_packet.assert_not_called()
+
+    def test_onboard_liftoff_uses_one_firmware_takeoff_request_and_requires_ack(self):
+        crtp = ModuleType('cflib.crtp.crtpstack')
+        crtp.CRTPPacket = SimpleNamespace
+        crtp.CRTPPort = SimpleNamespace(SETPOINT_HL=8)
+        self.cf.param.get_value.return_value = '1'
+        with patch.dict(sys.modules, {crtp.__name__: crtp}):
+            liftoff = OnboardLiftoff(self.cf)
+        self.demo.onboard_liftoff = liftoff
+        self.tick(start=True)
+        self.cf.send_packet.assert_not_called()
+        for _ in range(42):
+            self.tick()
+        self.tick(start=True)
+        self.cf.high_level_commander.takeoff.assert_not_called()
+        self.cf.commander.send_setpoint.assert_not_called()
+        self.cf.send_packet.assert_called_once()
+        packet = self.cf.send_packet.call_args.args[0]
+        command, _, rise, ascent = struct.unpack('<BHff', packet.data)
+        self.assertEqual((packet.port, packet.channel, command), (8, 0, 0x70))
+        self.assertAlmostEqual(rise, .18)
+        self.assertEqual(ascent, ASCENT_S)
+        callback = self.cf.add_port_callback.call_args.args[1]
+        other_request = packet.data[:1] + bytes([packet.data[1] ^ 1]) + packet.data[2:3]
+        callback(SimpleNamespace(channel=0, data=other_request + b'\x00'))
+        with self.assertRaisesRegex(RuntimeError, 'did not acknowledge'):
+            for _ in range(8):
+                self.tick()
+        callback(SimpleNamespace(channel=0, data=packet.data[:3] + b'\x10'))
+        with self.assertRaisesRegex(RuntimeError, 'rejected onboard liftoff'):
+            self.tick()
+        self.cf.send_packet.assert_called_once()
+        self.cf.high_level_commander.takeoff.assert_not_called()
+        liftoff.close()
+        self.cf.remove_port_callback.assert_called_once_with(8, callback)
+
+    def test_onboard_liftoff_option_requires_live_flight_mode(self):
+        args = ['--onboard-liftoff', '--marker-mm', '40', '--rise-cm', '8']
+        with patch('sys.stdin.isatty', return_value=True), patch('sys.stderr'):
+            with self.assertRaises(SystemExit):
+                parse_args(args)
+            with self.assertRaises(SystemExit):
+                parse_args(args + ['--bench', 'tracking', '--props-off'])
+            self.assertTrue(parse_args(args + ['--fly']).onboard_liftoff)
 
     def test_faster_ascent_uses_shorter_trajectory_and_height_check(self):
         args = parse_args(['--marker-mm', '40', '--rise-cm', '18', '--faster-ascent'])

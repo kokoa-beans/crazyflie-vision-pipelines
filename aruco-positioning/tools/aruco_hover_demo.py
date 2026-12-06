@@ -12,6 +12,7 @@ import math
 import os
 from pathlib import Path
 import select
+import struct
 import subprocess
 import sys
 import time
@@ -293,11 +294,13 @@ def collect_start(camera, fd, rise_m, guide=None, reference=None, *, bench=False
 class Demo:
     """Single owner for external-position packets, trajectory commands and stop."""
 
-    def __init__(self, cf, bridge, rise_m, timeout_s, clock=time.monotonic, *, ascent_s=ASCENT_S, trace=None):
+    def __init__(self, cf, bridge, rise_m, timeout_s, clock=time.monotonic, *,
+                 ascent_s=ASCENT_S, trace=None, onboard_liftoff=None):
         self.cf, self.bridge, self.rise_m, self.timeout_s = cf, bridge, rise_m, timeout_s
         self.ascent_s = ascent_s
         self.clock = clock
         self.trace = trace
+        self.onboard_liftoff = onboard_liftoff
         self.gate = SafetyGate(*supervisor_callbacks(cf), clock=clock)
         self.last_pose_s = self.last_digest = self.pose = None
         self.phase, self.phase_s = 'preflight', None
@@ -393,11 +396,16 @@ class Demo:
                 self.gate.renew_control_lease()
                 if not self.gate.service_watchdog():
                     raise StopLatched(self.gate.reason)
-                self.gate.send_control(lambda: self.cf.high_level_commander.takeoff(self.rise_m, self.ascent_s))
+                if self.onboard_liftoff is None:
+                    self.gate.send_control(lambda: self.cf.high_level_commander.takeoff(self.rise_m, self.ascent_s))
+                else:
+                    self.gate.send_control(lambda: self.onboard_liftoff.request(self.rise_m, self.ascent_s))
                 self.takeoff_host_s = now
             return
         self.flying_seen |= bool(status & IN_FLIGHT)
         elapsed = now - self.phase_s
+        if self.phase == 'takeoff' and self.onboard_liftoff is not None:
+            self.onboard_liftoff.check_response(elapsed)
         if self.phase == 'bench_motor' and elapsed >= 6:
             raise TimeoutError('bench motor command reached its time limit')
         if self.phase == 'takeoff' and elapsed >= self.ascent_s:
@@ -428,6 +436,51 @@ class Demo:
     def begin_landing(self, now):
         self.gate.send_control(lambda: self.cf.high_level_commander.land(0., DESCENT_S))
         self.phase, self.phase_s = 'land', now
+
+
+class OnboardLiftoff:
+    """One takeoff request to firmware that owns the thrust limit and handoff."""
+
+    API_PARAM = 'hlCommander.liftPulseApi'
+    COMMAND = 0x70
+
+    def __init__(self, cf):
+        if (cf.param.toc.get_element_by_complete_name(self.API_PARAM) is None or
+                cf.param.get_value(self.API_PARAM) != '1'):
+            raise RuntimeError('onboard liftoff requires firmware with hlCommander.liftPulseApi=1')
+        from cflib.crtp.crtpstack import CRTPPacket, CRTPPort
+
+        self.cf = cf
+        self.packet_type, self.port = CRTPPacket, CRTPPort.SETPOINT_HL
+        self.request_id = bytes([self.COMMAND]) + os.urandom(2)
+        self.response = None
+        self.listening = False
+
+    def request(self, rise_m, ascent_s):
+        if self.listening:
+            raise RuntimeError('onboard liftoff was already requested')
+        self.cf.add_port_callback(self.port, self.on_response)
+        self.listening = True
+        packet = self.packet_type()
+        packet.port = self.port
+        packet.channel = 0
+        packet.data = self.request_id + struct.pack('<ff', rise_m, ascent_s)
+        self.cf.send_packet(packet)
+
+    def on_response(self, packet):
+        if packet.channel == 0 and len(packet.data) == 4 and packet.data[:3] == self.request_id:
+            self.response = packet.data[3]
+
+    def check_response(self, elapsed):
+        response = self.response
+        if response is None and elapsed >= .3:
+            raise RuntimeError('the firmware did not acknowledge onboard liftoff')
+        if response is not None and response != 0:
+            raise RuntimeError(f'the firmware rejected onboard liftoff (status {response})')
+
+    def close(self):
+        if self.listening:
+            self.cf.remove_port_callback(self.port, self.on_response)
 
 
 @contextmanager
@@ -789,6 +842,7 @@ def run_demo(args, output, report, guide=None):
                     raise RuntimeError('start with an idle Crazyflie without supervisor faults')
                 if args.bench != 'axes' and not status & CAN_FLY:
                     raise RuntimeError('the Crazyflie supervisor must be ready for the motor test or flight')
+                onboard_liftoff = OnboardLiftoff(cf) if args.onboard_liftoff else None
                 if guide is not None:
                     guide.check()
                     guide.cue('SETTING UP ESTIMATOR', 'Keep the drone level and still at START.',
@@ -799,7 +853,7 @@ def run_demo(args, output, report, guide=None):
                         raise RuntimeError(f'{name} must be zero for the launch-relative frame')
                 reset_estimator(cf, True, report['parameter_writes'])
                 demo = Demo(cf, ExtposBridge(config), args.rise_cm / 100, args.loss_seconds,
-                            ascent_s=args.ascent_s, trace=trace)
+                            ascent_s=args.ascent_s, trace=trace, onboard_liftoff=onboard_liftoff)
                 try:
                     with telemetry(cf, bench_samples=bench_samples, axes_diagnostics=args.bench == 'axes',
                                    lift_samples=lift_samples, trace=trace) as values:
@@ -838,6 +892,8 @@ def run_demo(args, output, report, guide=None):
                         report['cut'] = demo.abort(f'{type(error).__name__}: {error}')
                     raise
                 finally:
+                    if onboard_liftoff is not None:
+                        onboard_liftoff.close()
                     report.update(phase=demo.phase, positions_sent=demo.sent, cut_reason=demo.gate.reason,
                                   takeoff_host_s=demo.takeoff_host_s, hold_completed=demo.held)
     finally:
@@ -960,11 +1016,15 @@ def parse_args(argv=None):
     parser.add_argument('--rise-cm', type=float, help='chosen rise above the launch surface')
     parser.add_argument('--faster-ascent', action='store_true',
                         help=f'request the same rise over {FASTER_ASCENT_S:g} s instead of {ASCENT_S:g} s')
+    parser.add_argument('--onboard-liftoff', action='store_true',
+                        help='request the bounded thrust pulse from compatible firmware in --fly mode')
     parser.add_argument('--loss-seconds', type=float, default=.5, help='tracking-loss cutoff in seconds')
     parser.add_argument('--output', type=Path)
     args = parser.parse_args(argv)
     if bool(args.bench) != args.props_off:
         parser.error('use --bench together with --props-off')
+    if args.onboard_liftoff and not args.fly:
+        parser.error('--onboard-liftoff requires --fly and compatible firmware')
     if args.bench and args.rise_cm is None:
         args.rise_cm = 8.
     if args.marker_mm is None and not args.simulate_direct_liftoff:
@@ -992,7 +1052,8 @@ def main():
     output = safe_new_directory(args.output or ROOT / 'data' / f'{session}-{stamp}')
     report = dict(status='planned', rise_cm=args.rise_cm, ascent_seconds=args.ascent_s,
                   loss_seconds=args.loss_seconds, record_video=args.record_video,
-                  log_lift=args.log_lift, parameter_writes=[], source_exposure_time_known=False,
+                  log_lift=args.log_lift, onboard_liftoff=args.onboard_liftoff, parameter_writes=[],
+                  source_exposure_time_known=False,
                   supervisor_lock_observed=False)
     guide = HoverGuide(output, args.bench) if (args.bench or args.fly) and not args.no_cue_window else None
     if args.simulate_direct_liftoff:
@@ -1004,6 +1065,8 @@ def main():
             print(f'Crazyradio target {args.uri}')
             if args.bench != 'axes':
                 print(f'Takeoff request is {args.rise_cm:g} cm above launch over {args.ascent_s:g} seconds.')
+            if args.onboard_liftoff:
+                print('Onboard direct-thrust liftoff requested. This mode requires the experimental firmware.')
             print('Use a level, stable launch surface with the underside tag visible from the upward-facing phone.')
             print('Center the tag under the body, printed top toward the nose. Keep the flight area clear.')
             if args.bench:

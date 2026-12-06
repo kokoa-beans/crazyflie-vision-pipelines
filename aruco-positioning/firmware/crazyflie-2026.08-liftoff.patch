@@ -1,0 +1,242 @@
+diff --git a/src/modules/src/crtp_commander_high_level.c b/src/modules/src/crtp_commander_high_level.c
+--- a/src/modules/src/crtp_commander_high_level.c
++++ b/src/modules/src/crtp_commander_high_level.c
+@@ -59,2 +59,7 @@
+ #include "stabilizer.h"
++#include "supervisor.h"
++#include "platform.h"
++#include "controller.h"
++#include "usec_time.h"
++#include "liftoff_pulse.h"
+
+@@ -109,2 +115,6 @@
+ static StaticSemaphore_t lockTrajBuffer;
++static liftoffPulse_t liftoffPulse;  // Protected by lockTraj.
++static bool liftoffSetpointReady;  // Protected by lockTraj.
++static float liftoffTrajectoryStart;  // Protected by lockTraj.
++static const uint8_t liftoffApi = 1;
+
+@@ -312,2 +322,3 @@
+   struct traj_eval ev = plan_current_goal(&planner, t);
++  liftoffSetpointReady = liftoffPulse.pending && is_traj_eval_valid(&ev);
+   xSemaphoreGive(lockTraj);
+@@ -368,4 +379,78 @@
+
++// Project-local CRTP command. The packet carries only the normal takeoff target and duration.
++#define COMMAND_ARUCO_LIFTOFF 0x70
++
++static int takeoffWithLiftoff(const CRTPPacket* packet)
++{
++  // Bytes 1 and 2 identify the request in the commander's normal response.
++  if (packet->size != 3 + 2 * sizeof(float)) {
++    return EINVAL;
++  }
++  float heightM;
++  float durationS;
++  memcpy(&heightM, &packet->data[3], sizeof(heightM));
++  memcpy(&durationS, &packet->data[3 + sizeof(heightM)], sizeof(durationS));
++  if (!(heightM >= 0.08f && heightM <= 0.25f && durationS >= 2.f && durationS <= 2.5f)) {
++    return EINVAL;
++  }
++  if (strcmp(platformConfigGetDeviceType(), "CF21") != 0) {
++    return ENOTSUP;
++  }
++
++  xSemaphoreTake(lockTraj, portMAX_DELAY);
++  const uint64_t nowUs = usecTimestamp();
++  const bool eligible = !isBlocked && supervisorCanFly() && !supervisorIsFlying() &&
++    controllerGetType() == ControllerTypePID &&
++    plan_is_stopped(&planner) &&
++    commanderGetActivePriority() <= COMMANDER_PRIORITY_HIGHLEVEL &&
++    fabsf(pos.x) <= 0.04f && fabsf(pos.y) <= 0.04f && fabsf(pos.z) <= 0.04f &&
++    fabsf(vel.x) <= 0.06f && fabsf(vel.y) <= 0.06f && fabsf(vel.z) <= 0.06f &&
++    locSrvArucoPositionIsFresh();
++  int result = EBUSY;
++  if (eligible) {
++    result = plan_takeoff(&planner, pos, yaw, heightM, yaw, durationS, (float)nowUs / 1e6f);
++    if (result == 0) {
++      liftoffPulse = (liftoffPulse_t){.requestedAtUs = nowUs, .launchHeightM = pos.z, .pending = true};
++      liftoffTrajectoryStart = planner.planned_trajectory.t_begin;
++      liftoffSetpointReady = false;
++    }
++  }
++  xSemaphoreGive(lockTraj);
++  return result;
++}
++
++bool crtpCommanderHighLevelUseLiftoff(const state_t* state, const setpoint_t* setpoint,
++                                      const control_t* control, bool motorsAllowed)
++{
++  // Never block the stabilization loop on a command arriving over CRTP.
++  if (xSemaphoreTake(lockTraj, 0) != pdTRUE) {
++    return false;
++  }
++  bool apply = false;
++  if (liftoffPulse.pending) {
++    const uint64_t nowUs = usecTimestamp();
++    const bool eligible = motorsAllowed && supervisorCanFly() && !isBlocked &&
++      commanderGetActivePriority() <= COMMANDER_PRIORITY_HIGHLEVEL &&
++      planner.state == TRAJECTORY_STATE_FLYING && planner.type == TRAJECTORY_TYPE_PIECEWISE &&
++      planner.trajectory == &planner.planned_trajectory &&
++      planner.planned_trajectory.t_begin == liftoffTrajectoryStart && control->controlMode == controlModeLegacy &&
++      liftoffPoseInBounds(state->position.x, state->position.y, state->attitude.roll, state->attitude.pitch) &&
++      locSrvArucoPositionIsFresh();
++    const bool controllerReady = liftoffSetpointReady &&
++      commanderGetActivePriority() == COMMANDER_PRIORITY_HIGHLEVEL &&
++      setpoint->mode.x == modeAbs && setpoint->mode.y == modeAbs &&
++      setpoint->mode.z == modeAbs && isfinite(control->thrust) && control->thrust > 0.f;
++    apply = liftoffPulseUpdate(&liftoffPulse, nowUs, state->position.z, state->velocity.z,
++                               eligible, controllerReady);
++  }
++  xSemaphoreGive(lockTraj);
++  return apply;
++}
++
+ static int handleCommand(const enum TrajectoryCommand_e command, const uint8_t* data)
+ {
++  // Ordinary commander requests replace any outstanding liftoff pulse.
++  xSemaphoreTake(lockTraj, portMAX_DELAY);
++  liftoffPulse.pending = false;
++  xSemaphoreGive(lockTraj);
+   int ret = 0;
+@@ -423,3 +507,8 @@
+
+-    int ret = handleCommand(p.data[0], &p.data[1]);
++    if (p.size == 0) {
++      continue;
++    }
++    int ret = p.data[0] == COMMAND_ARUCO_LIFTOFF
++      ? takeoffWithLiftoff(&p)
++      : handleCommand(p.data[0], &p.data[1]);
+
+@@ -912,2 +1001,4 @@
+
++PARAM_ADD_CORE(PARAM_UINT8 | PARAM_RONLY, liftPulseApi, &liftoffApi)
++
+ PARAM_GROUP_STOP(hlCommander)
+diff --git a/src/modules/interface/crtp_commander_high_level.h b/src/modules/interface/crtp_commander_high_level.h
+--- a/src/modules/interface/crtp_commander_high_level.h
++++ b/src/modules/interface/crtp_commander_high_level.h
+@@ -74,2 +74,5 @@
+
++bool crtpCommanderHighLevelUseLiftoff(const state_t* state, const setpoint_t* setpoint,
++                                      const control_t* control, bool motorsAllowed);
++
+ // Public API - can be used from an app
+diff --git a/src/modules/src/crtp_localization_service.c b/src/modules/src/crtp_localization_service.c
+--- a/src/modules/src/crtp_localization_service.c
++++ b/src/modules/src/crtp_localization_service.c
+@@ -33,2 +33,5 @@
+ #include "crtp_localization_service.h"
++#include <math.h>
++#include "usec_time.h"
++#include "liftoff_pulse.h"
+ #include "crtp_supervisor.h"
+@@ -181,4 +184,26 @@
+
++// Only ordinary XYZ packets used by the hover runner can qualify the pulse.
++static uint64_t lastValidPositionUs;
++
++bool locSrvArucoPositionIsFresh(void)
++{
++  taskENTER_CRITICAL();
++  const uint64_t lastUs = lastValidPositionUs;
++  taskEXIT_CRITICAL();
++  return lastUs != 0 && usecTimestamp() - lastUs < LIFTOFF_POSITION_MAX_AGE_US;
++}
++
+ static void extPositionHandler(CRTPPacket* pk) {
++  if (pk->size != sizeof(struct CrtpExtPosition)) {
++    return;
++  }
+   const struct CrtpExtPosition* data = (const struct CrtpExtPosition*)pk->data;
++  const bool finitePosition = isfinite(data->x) && isfinite(data->y) && isfinite(data->z);
++  const uint64_t receivedUs = finitePosition ? usecTimestamp() : 0;
++  taskENTER_CRITICAL();
++  lastValidPositionUs = receivedUs;
++  taskEXIT_CRITICAL();
++  if (!finitePosition) {
++    return;
++  }
+
+diff --git a/src/modules/src/stabilizer.c b/src/modules/src/stabilizer.c
+--- a/src/modules/src/stabilizer.c
++++ b/src/modules/src/stabilizer.c
+@@ -70,2 +70,3 @@
+ static control_t control;
++static uint8_t liftoffThrustActive;
+
+@@ -346,4 +347,14 @@
+       // The supervisor will already set thrust to 0 in the setpoint if needed, but to be extra sure prevent motors from running.
+-      if (supervisorAreMotorsAllowedToRun()) {
+-        controlMotors(&control);
++      const bool motorsAllowed = supervisorAreMotorsAllowedToRun();
++      const bool useLiftoff = crtpCommanderHighLevelUseLiftoff(&state, &setpoint, &control, motorsAllowed &&
++                                                              controllerType == ControllerTypePID);
++      liftoffThrustActive = useLiftoff;
++      if (motorsAllowed) {
++        if (useLiftoff) {
++          control_t motorControl = control;
++          motorControl.thrust = 60000.f;  // Maximum nominal collective for the brushed Crazyflie.
++          controlMotors(&motorControl);
++        } else {
++          controlMotors(&control);
++        }
+ #ifdef CONFIG_MOTORS_ESC_PROTOCOL_DSHOT
+@@ -532,2 +543,3 @@
+ LOG_GROUP_START(stabilizer)
++LOG_ADD(LOG_UINT8, liftPulse, &liftoffThrustActive)
+ /**
+diff --git a/src/modules/interface/liftoff_pulse.h b/src/modules/interface/liftoff_pulse.h
+new file mode 100644
+--- /dev/null
++++ b/src/modules/interface/liftoff_pulse.h
+@@ -0,0 +1,48 @@
++#ifndef ARUCO_LIFTOFF_PULSE_H
++#define ARUCO_LIFTOFF_PULSE_H
++
++#include <math.h>
++#include <stdbool.h>
++#include <stdint.h>
++
++#define LIFTOFF_PULSE_LIMIT_US UINT64_C(100000)
++#define LIFTOFF_POSITION_MAX_AGE_US UINT64_C(100000)
++#define LIFTOFF_CLEARANCE_M 0.02f
++#define LIFTOFF_MAX_UPWARD_SPEED_M_S 0.4f
++
++bool locSrvArucoPositionIsFresh(void);
++
++typedef struct {
++  uint64_t requestedAtUs;
++  float launchHeightM;
++  bool pending;
++  bool applied;
++} liftoffPulse_t;
++
++static inline bool liftoffPoseInBounds(float x, float y, float roll, float pitch)
++{
++  return fabsf(x) <= 0.04f && fabsf(y) <= 0.04f && fabsf(roll) <= 10.f && fabsf(pitch) <= 10.f;
++}
++
++static inline bool liftoffPulseUpdate(liftoffPulse_t* pulse, uint64_t nowUs,
++                                      float heightM, float speedM_s, bool eligible, bool controllerReady)
++{
++  if (!pulse->pending) {
++    return false;
++  }
++
++  const float riseM = heightM - pulse->launchHeightM;
++  if (!eligible || nowUs - pulse->requestedAtUs >= LIFTOFF_PULSE_LIMIT_US ||
++      !(riseM >= -0.02f && riseM < LIFTOFF_CLEARANCE_M) ||
++      !(speedM_s >= -0.1f && speedM_s < LIFTOFF_MAX_UPWARD_SPEED_M_S) ||
++      (pulse->applied && !controllerReady)) {
++    pulse->pending = false;
++    return false;
++  }
++
++  // A new trajectory may take a few controller ticks to produce nonzero thrust.
++  pulse->applied = controllerReady;
++  return controllerReady;
++}
++
++#endif

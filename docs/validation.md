@@ -2,6 +2,12 @@
 
 This record includes software checks, simulator results, and user-run physical benches. [Illustrated ArUco results](aruco_bench_results.md) · [Evidence index](evidence/README.md)
 
+## Onboard liftoff firmware
+
+Desktop C assertions passed for the 100 ms request deadline, the rise and speed cutoffs, non-finite estimates, and cancellation when eligibility or controller readiness is lost. The CrazySim fork's `cf2` target compiled and linked with the changed commander, localization, and stabilizer code. The compatibility build adapted the motor guard and include context to that fork. GitHub DNS resolution and the unavailable ARM toolchain blocked a build against the official 2026.08 checkout. No aircraft firmware was flashed and no physical cutoff or hover was measured. [Firmware notes and patch](../aruco-positioning/docs/estimator_bench.md#onboard-liftoff-firmware)
+
+The clean positioning suite passed 203 tests with one skip. The new tests covered the firmware version gate, hardware-mode flag, one-shot request, and mismatched or rejected replies. The installed cflib also encoded the request and handled a matching reply using a fake transport.
+
 ## Simulated direct-thrust liftoff
 
 In the synthetic 8 cm hover run, the full-thrust phase lasted 70 ms and handed off at 2.24 cm. The runner completed the hover and landing checks. The stalled-lift test stopped after 100 ms without a handoff. The clean positioning suite passed 200 tests with one skip. The model uses ideal vertical motion and exercises the runner with in-process telemetry. Pad sliding, actual thrust, and radio handoff behavior remain unmeasured. [Simulation command and model assumptions](../aruco-positioning/docs/estimator_bench.md#simulate-direct-thrust-at-liftoff)
