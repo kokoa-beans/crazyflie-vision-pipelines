@@ -20,7 +20,7 @@ index 120837d..d15325f 100644
  /**
 diff --git a/src/modules/interface/liftoff_pulse.h b/src/modules/interface/liftoff_pulse.h
 new file mode 100755
-index 0000000..60e768f
+index 0000000..c933fea
 --- /dev/null
 +++ b/src/modules/interface/liftoff_pulse.h
 @@ -0,0 +1,124 @@
@@ -31,7 +31,7 @@ index 0000000..60e768f
 +#include <stdbool.h>
 +#include <stdint.h>
 +
-+#define LIFTOFF_PULSE_LIMIT_US UINT64_C(100000)
++#define LIFTOFF_PULSE_LIMIT_US UINT64_C(500000)
 +#define LIFTOFF_POSITION_MAX_AGE_US UINT64_C(100000)
 +#define LIFTOFF_FRAME_MAX_AGE_US UINT32_C(60000)
 +#define LIFTOFF_TRACKING_LIMIT_US UINT32_C(75000)
@@ -149,7 +149,7 @@ index 0000000..60e768f
 +
 +#endif
 diff --git a/src/modules/src/crtp_commander_high_level.c b/src/modules/src/crtp_commander_high_level.c
-index 08cdd5e..5d6fff6 100644
+index 08cdd5e..ad88c03 100644
 --- a/src/modules/src/crtp_commander_high_level.c
 +++ b/src/modules/src/crtp_commander_high_level.c
 @@ -57,6 +57,12 @@ such as: take-off, landing, polynomial trajectories.
@@ -172,7 +172,7 @@ index 08cdd5e..5d6fff6 100644
 +static liftoffPulse_t liftoffPulse;  // Protected by lockTraj.
 +static bool liftoffSetpointReady;  // Protected by lockTraj.
 +static float liftoffTrajectoryStart;  // Protected by lockTraj.
-+static const uint8_t liftoffApi = 2;
++static const uint8_t liftoffApi = 3;
 +static uint16_t liftoffRequestId;  // Protected by lockTraj.
 +static liftoffFrame_t liftoffFrame;
 +static bool liftoffFrameReady;
@@ -216,7 +216,7 @@ index 08cdd5e..5d6fff6 100644
 +  xSemaphoreTake(lockTraj, portMAX_DELAY);
 +  const uint64_t nowUs = usecTimestamp();
 +  const bool eligible = !isBlocked && supervisorCanFly() && !supervisorIsFlying() &&
-+    controllerGetType() == ControllerTypePID &&
++    !crtpSupervisorIsEmergencyStopRequested() && controllerGetType() == ControllerTypePID &&
 +    plan_is_stopped(&planner) &&
 +    commanderGetActivePriority() <= COMMANDER_PRIORITY_HIGHLEVEL &&
 +    fabsf(pos.x) <= 0.04f && fabsf(pos.y) <= 0.04f && fabsf(pos.z) <= 0.04f &&

@@ -11,6 +11,16 @@ static bool update(liftoffPulse_t* pulse, uint32_t elapsed, float rise, const li
   return liftoffPulseUpdate(pulse, accepted + elapsed, rise, 0.f, true, true, frame);
 }
 
+static uint32_t sendStationaryFrames(liftoffPulse_t* pulse, uint32_t lastSampleUs)
+{
+  uint32_t index = 0;
+  for (uint32_t elapsed = 30000; elapsed <= lastSampleUs; elapsed += 30000) {
+    const liftoffFrame_t frame = {++index, elapsed - 5000, 0.f};
+    assert(update(pulse, elapsed, 0.f, &frame));
+  }
+  return index;
+}
+
 int main(void)
 {
   liftoffPulse_t pulse = {0};
@@ -41,14 +51,30 @@ int main(void)
 
   pulse = liftoffPulseStart(accepted, 0.f);
   assert(update(&pulse, 1000, 0.f, NULL));
-  sample = (liftoffFrame_t){30, 25000, 0.f};
-  assert(update(&pulse, 30000, 0.f, &sample));
-  sample = (liftoffFrame_t){31, 85000, 0.011f};
-  assert(update(&pulse, 95000, 0.011f, &sample));
-  sample = (liftoffFrame_t){32, 97000, 0.011f};
+  uint32_t index = sendStationaryFrames(&pulse, 450000);
+  sample = (liftoffFrame_t){++index, 470000, 0.011f};
+  assert(update(&pulse, 480000, 0.011f, &sample));
+  assert(update(&pulse, LIFTOFF_PULSE_LIMIT_US - 1, 0.011f, NULL));
+  sample = (liftoffFrame_t){++index, 490000, 0.011f};
   assert(!update(&pulse, LIFTOFF_PULSE_LIMIT_US, 0.011f, &sample));
   assert(pulse.result == liftoffDeadline && pulse.endUs == LIFTOFF_PULSE_LIMIT_US);
   assert(pulse.confirmedUs == LIFTOFF_TIME_UNSET);
+
+  pulse = liftoffPulseStart(accepted, 0.f);
+  assert(update(&pulse, 1000, 0.f, NULL));
+  index = sendStationaryFrames(&pulse, 420000);
+  sample = (liftoffFrame_t){++index, 445000, 0.011f};
+  assert(update(&pulse, 450000, 0.011f, &sample));
+  sample = (liftoffFrame_t){++index, 475000, 0.011f};
+  assert(!update(&pulse, 480000, 0.011f, &sample));
+  assert(pulse.result == liftoffConfirmed && pulse.endUs == 480000);
+
+  pulse = liftoffPulseStart(accepted, 0.f);
+  assert(update(&pulse, 1000, 0.f, NULL));
+  sendStationaryFrames(&pulse, 300000);
+  assert(update(&pulse, 300000 + LIFTOFF_TRACKING_LIMIT_US - 1, 0.f, NULL));
+  assert(!update(&pulse, 300000 + LIFTOFF_TRACKING_LIMIT_US, 0.f, NULL));
+  assert(pulse.result == liftoffTrackingLost);
 
   pulse = liftoffPulseStart(accepted, 0.f);
   sample = (liftoffFrame_t){42, 25000, 0.030f};

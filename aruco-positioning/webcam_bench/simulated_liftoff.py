@@ -7,7 +7,7 @@ from types import SimpleNamespace
 class SimulatedLiftoff:
     STEP_MS = 10
     STEP_S = STEP_MS / 1000
-    DEFAULT_BOOST_LIMIT_MS = 100
+    DEFAULT_BOOST_LIMIT_MS = 500
     MAX_TIMING_MS = 1000
     CLEARANCE_M = .01
     AGREEMENT_M = .012

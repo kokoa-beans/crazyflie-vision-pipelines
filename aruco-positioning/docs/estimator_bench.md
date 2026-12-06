@@ -43,13 +43,13 @@ The props-off modes save original stream JPEGs about once a second in `camera/sa
 
 ### Onboard pulse check
 
-Disconnect power and remove all four propellers. Secure the Crazyflie level on the stand with the tag visible. The test uses the same 100 ms onboard deadline as the hover demo. Type **props removed**, wait for **READY**, and press **T** once. Keep clear of the motor shafts. The tag should stay visible while the drone remains on its stand. **Q** requests an immediate stop.
+Disconnect power and remove all four propellers. Secure the Crazyflie level on the stand with the tag visible. The test uses the same 500 ms onboard deadline as the hover demo. Type **props removed**, wait for **READY**, and press **T** once. Keep clear of the motor shafts. The tag should stay visible while the drone remains on its stand. **Q** requests an immediate stop.
 
 ```bash
 python -B tools/aruco_hover_demo.py --bench liftoff --props-off --marker-mm 40
 ```
 
-A pass requires the firmware to acknowledge the takeoff, log a deadline abort 100–102 ms after acceptance, and show an uninterrupted pulse at 10 ms sampling resolution. The runner checks for fresh zero PWM on all four outputs and a supervisor lock before sending any backup stop. Missing telemetry triggers the laptop backup stop at 300 ms and fails the check. A tracking or height disagreement abort also fails this deadline check. The session summary includes the firmware's termination reason and pulse timings. The script relies on the operator to remove the propellers and place the drone on the stand. [Firmware details](#onboard-liftoff-firmware)
+A pass requires the firmware to acknowledge the takeoff, log a deadline abort 500–502 ms after acceptance, and show an uninterrupted pulse at 10 ms sampling resolution. The runner checks for fresh zero PWM on all four outputs and a supervisor lock before sending any backup stop. Missing outcome telemetry triggers the laptop backup stop at 700 ms and fails the check. A tracking or height disagreement abort also fails this deadline check. The session summary includes the firmware's termination reason and pulse timings. The script relies on the operator to remove the propellers and place the drone on the stand. [Firmware details](#onboard-liftoff-firmware)
 
 ## Short ArUco-assisted hover demo
 
@@ -92,7 +92,7 @@ From `aruco-positioning/`, run the vertical-only model with system Python.
 /usr/bin/python3 -B tools/aruco_hover_demo.py --simulate-direct-liftoff --rise-cm 8
 ```
 
-The model assumes 4.3 m/s² net upward acceleration at full thrust. In the nominal run, two fresh and agreeing frames confirm at least 1 cm of rise. The simulated height controller then settles to the target before the hold. The model omits pad friction and attitude.
+The model uses a 500 ms default deadline and assumes 4.3 m/s² net upward acceleration at full thrust. In the nominal run, two fresh and agreeing frames confirm at least 1 cm of rise. The simulated height controller then settles to the target before the hold. The model omits pad friction and attitude.
 
 Use `--sim-frame-delay-ms` and `--sim-drop-frames` to exercise delayed delivery and tracking loss. The flags affect observations during boost. Use `--sim-pad-delay-ms` to delay motion and `--sim-boost-limit-ms` to alter only the simulation's deadline. Time options use 10 ms increments.
 
@@ -110,11 +110,11 @@ The source patch targets Bitcraze firmware 2026.08 on the brushed Crazyflie 2.1 
 
 The firmware requires two consecutive usable ArUco observations and onboard estimates at least 1 cm above the launch reference, agreeing within 1.2 cm. The runner rejects repeated JPEGs and frames from before acknowledgement. The firmware rejects old indexes and observations with at least 60 ms of conservative payload age. Capture gaps reset the count. The maximum time without a usable observation during boost is 75 ms. The freshness check measures time since payload receipt on the laptop. Camera exposure age and buffering are still unknown. The onboard height estimate fuses earlier external-position updates.
 
-Confirmed clearance hands collective thrust back to the onboard height controller in the same motor-control iteration. The existing settle check gates the hover hold. A 100 ms deadline, lost or invalid tracking, disagreement, or a flight-envelope violation before clearance cuts motor output and latches the supervisor. The envelope retains the 2 cm estimated rise, 0.4 m/s upward speed, tilt, and lateral bounds. The emergency stop takes precedence.
+Confirmed clearance hands collective thrust back to the onboard height controller in the same motor-control iteration. The existing settle check gates the hover hold. A 500 ms deadline, lost or invalid tracking, disagreement, or a flight-envelope violation before clearance cuts motor output and latches the supervisor. The envelope retains the 2 cm estimated rise, 0.4 m/s upward speed, tilt, and lateral bounds. The emergency stop takes precedence.
 
-The runner checks for `hlCommander.liftPulseApi=2` before preflight when using `--onboard-liftoff`. The mandatory status telemetry records the firmware's reason and the elapsed time from acceptance to actual boost start, boost end, and confirmed clearance. The runner records hover entry on its monotonic clock. The `liftoff` section of `summary.json` reports the onboard boost-to-clearance duration and bounds the separate handoff-to-hover interval using host request and acknowledgement times. When present, `stabilizer.liftPulse` reports the override and `stabilizer.thrust` reports the nominal height controller output.
+The runner checks for `hlCommander.liftPulseApi=3` before preflight when using `--onboard-liftoff`. The mandatory status telemetry records the firmware's reason and the elapsed time from acceptance to actual boost start, boost end, and confirmed clearance. The runner records hover entry on its monotonic clock. The `liftoff` section of `summary.json` reports the onboard boost-to-clearance duration and bounds the separate handoff-to-hover interval using host request and acknowledgement times. When present, `stabilizer.liftPulse` reports the override and `stabilizer.thrust` reports the nominal height controller output.
 
-The patch builds against a clean 2026.08 checkout. Run the propellers-off check before any powered validation. Have an experienced adult supervise powered validation in a protected test area. The hardware trace recorded the firmware deadline and motor stop. Powered clearance and hover are pending. [Props-off instructions](#onboard-pulse-check) · [Hardware deadline observation](../../docs/validation.md#hardware-deadline-observation)
+The patch builds against a clean 2026.08 checkout. Run the propellers-off check before any powered validation. Have an experienced adult supervise powered validation in a protected test area. The 100 ms revision recorded a hardware deadline and motor stop. The 500 ms revision has been checked offline and needs a fresh propellers-off cutoff check. [Props-off instructions](#onboard-pulse-check) · [Hardware deadline observation](../../docs/validation.md#hardware-deadline-observation)
 
 ## Still required before takeoff
 

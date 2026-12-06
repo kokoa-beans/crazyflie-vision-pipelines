@@ -54,8 +54,10 @@ HEIGHT_SETTLE_SPEED_M_S = .08
 HOLD_S = 2.
 DESCENT_S = 2.5
 STOP_CONFIRM_S = 2.5
-LIFTOFF_BENCH_DEADLINE_S = .30
-LIFTOFF_PULSE_LIMIT_MS = 100
+LIFTOFF_PULSE_LIMIT_MS = 500
+LIFTOFF_PULSE_LIMIT_US = LIFTOFF_PULSE_LIMIT_MS * 1000
+LIFTOFF_STATUS_TIMEOUT_S = (LIFTOFF_PULSE_LIMIT_MS + 200) / 1000
+LIFTOFF_TRACE_SAMPLES = 96
 LIFTOFF_FIELD = 'stabilizer.liftPulse'
 LIFTOFF_REPORT_FIELDS = tuple(f'arucoLift.{field}' for field in
                                ('requestId', 'result', 'startUs', 'endUs', 'clearUs'))
@@ -485,13 +487,14 @@ class OnboardLiftoff:
     """One takeoff request to firmware that owns the thrust limit and handoff."""
 
     API_PARAM = 'hlCommander.liftPulseApi'
+    API_VERSION = '3'
     COMMAND = 0x70
     FRAME_COMMAND = 0x71
 
     def __init__(self, cf, clock=time.monotonic):
         if (cf.param.toc.get_element_by_complete_name(self.API_PARAM) is None or
-                cf.param.get_value(self.API_PARAM) != '2'):
-            raise RuntimeError('onboard liftoff requires firmware with hlCommander.liftPulseApi=2')
+                cf.param.get_value(self.API_PARAM) != self.API_VERSION):
+            raise RuntimeError(f'onboard liftoff requires firmware with {self.API_PARAM}={self.API_VERSION}')
         from cflib.crtp.crtpstack import CRTPPacket, CRTPPort
 
         self.cf = cf
@@ -521,7 +524,7 @@ class OnboardLiftoff:
         ack_s = self.ack_s
         received = row['host_payload_received_s']
         if (ack_s is None or self.terminal is not None or not ack_s < received <= now
-                or now - received >= .060 or now - self.request_s >= .100):
+                or now - received >= .060 or now - self.request_s >= LIFTOFF_PULSE_LIMIT_MS / 1000):
             return
         index = row['capture_index']
         digest = row.get('jpeg_sha256')
@@ -552,7 +555,7 @@ class OnboardLiftoff:
             return
         if start_us != LIFTOFF_TIME_UNSET and not start_us <= end_us:
             return
-        if result == 2 and not (start_us < clear_us == end_us < 100_000):
+        if result == 2 and not (start_us < clear_us == end_us < LIFTOFF_PULSE_LIMIT_US):
             return
         self.terminal = dict(outcome=LIFTOFF_TERMINAL[result], telemetry_received_host_s=received_s,
                              telemetry_onboard_ms=stamp, acceptance_elapsed_us=0,
@@ -563,14 +566,15 @@ class OnboardLiftoff:
     def require_clearance(self, elapsed):
         terminal = self.terminal
         if terminal is None:
-            if elapsed >= LIFTOFF_BENCH_DEADLINE_S:
+            if elapsed >= LIFTOFF_STATUS_TIMEOUT_S:
                 raise RuntimeError('the firmware did not report a liftoff outcome')
         elif terminal['outcome'] != 'clearance_confirmed':
             raise RuntimeError(f"onboard liftoff aborted ({terminal['outcome']})")
 
     def summary(self, hover_entry_host_s):
         terminal = self.terminal
-        report = dict(request_host_s=self.request_s, acknowledged_host_s=self.ack_s,
+        report = dict(boost_limit_ms=LIFTOFF_PULSE_LIMIT_MS, request_host_s=self.request_s,
+                      acknowledged_host_s=self.ack_s,
                       hover_entry_host_s=hover_entry_host_s, **(terminal or {}))
         if terminal is None or terminal['outcome'] != 'clearance_confirmed':
             return report
@@ -605,7 +609,7 @@ def telemetry(cf, *, bench_samples=None, axes_diagnostics=False, lift_samples=No
                    'stabilizer.yaw', 'supervisor.info', 'locSrvZ.tick')
     variance_names = ('kalman.varPX', 'kalman.varPY', 'kalman.varPZ')
     values = dict(state=(None, {}), variance=(None, ()), motors=(None, ()), input_s=None, tick=None)
-    values['liftoff'] = deque(maxlen=64)
+    values['liftoff'] = deque(maxlen=LIFTOFF_TRACE_SAMPLES)
     if axes_diagnostics:
         available = cf.log.toc.get_element_by_complete_name
         diagnostic_names = tuple(name for name in ('stabilizer.rtStab', 'kalman.rtUpdate',
@@ -908,7 +912,7 @@ def run_motor_bench(demo, camera, radio, values, fd, test, report, guide=None):
                 terminal = demo.onboard_liftoff.terminal
                 pulse_finished = terminal is not None and (pulse is not None
                                                             or terminal['outcome'] == 'clearance_confirmed')
-                if pulse_finished or elapsed >= LIFTOFF_BENCH_DEADLINE_S:
+                if pulse_finished or elapsed >= LIFTOFF_STATUS_TIMEOUT_S:
                     trigger_s = now
                     report['liftoff_pulse'] = pulse
                     if terminal is None or terminal['outcome'] == 'clearance_confirmed':
@@ -954,7 +958,7 @@ def run_motor_bench(demo, camera, radio, values, fd, test, report, guide=None):
             report['error'] = 'Liftoff bench: The firmware did not report a deadline cutoff.'
         elif (pulse is None or not pulse['contiguous'] or pulse['observed_ms'] > LIFTOFF_PULSE_LIMIT_MS
               or terminal['boost_start_elapsed_us'] is None
-              or not 100_000 <= terminal['boost_end_elapsed_us'] <= 102_000):
+              or not LIFTOFF_PULSE_LIMIT_US <= terminal['boost_end_elapsed_us'] <= LIFTOFF_PULSE_LIMIT_US + 2000):
             report['error'] = 'Liftoff bench: The samples did not verify the pulse timing.'
         elif not motor_started or not observed:
             report['error'] = 'Liftoff bench: Motor start or zero output and supervisor lock could not be verified.'
@@ -1288,7 +1292,8 @@ def main():
             if args.bench != 'axes':
                 print(f'Takeoff request is {args.rise_cm:g} cm above launch over {args.ascent_s:g} seconds.')
             if args.onboard_liftoff:
-                print('Onboard full-thrust liftoff requested. This mode requires firmware API 2.')
+                print(f'Onboard liftoff requested with a {LIFTOFF_PULSE_LIMIT_MS} ms maximum boost. '
+                      f'This mode requires firmware API {OnboardLiftoff.API_VERSION}.')
                 if args.fly:
                     print('Complete the props-off cutoff check first. Have an experienced adult supervise '
                           'powered validation in a protected test area.')

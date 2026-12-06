@@ -2,6 +2,12 @@
 
 This record includes software checks, simulator results, and user-run physical benches. [Illustrated ArUco results](aruco_bench_results.md) · [Evidence index](evidence/README.md)
 
+## 500 ms liftoff deadline
+
+Firmware API 3 allows up to 500 ms from takeoff acceptance. The camera tracking, height agreement, flight-envelope, and emergency-stop checks can end the boost earlier. The 2026.08 `cf2` firmware built successfully. Desktop C tests verified a deadline abort at 500 ms, clearance handoff at 480 ms, and a tracking timeout after observations stopped during the extended window. The fake-radio checks covered observations and handoff beyond 100 ms, an onboard stop without a host stop, and rejection of an overlong pulse.
+
+The vertical model confirmed clearance at 460 ms with an assumed 380 ms delay before upward motion. It stopped at 500 ms with no motion by the deadline and at 80 ms with missing frames. A 30 ms modeled frame delay triggered the flight-envelope cutoff at 100 ms. These times describe the synthetic model. The previous hardware results below used the 100 ms revision. [Propellers-off cutoff check](../aruco-positioning/docs/estimator_bench.md#onboard-pulse-check)
+
 ## Bounded ArUco liftoff
 
 The revised firmware built for the `cf2` target from the 2026.08 checkout at `54f31e243a0b`. Desktop C checks covered two consecutive clearance frames, duplicate and delayed observations, the deadline taking priority over a frame arriving at the cutoff, disagreement, and the onboard envelope. The fake-radio bench verified zero output and a supervisor lock without a host stop in its deadline case. The clean positioning suite passed 215 tests with one skip.
