@@ -49,7 +49,7 @@ Disconnect power and remove all four propellers. Secure the Crazyflie level on t
 python -B tools/aruco_hover_demo.py --bench liftoff --props-off --marker-mm 40
 ```
 
-A pass requires the firmware to acknowledge the takeoff, log a deadline abort 100–102 ms after acceptance, and show an uninterrupted pulse at 10 ms sampling resolution. The runner checks for fresh zero PWM on all four outputs and a supervisor lock before sending any backup stop. Missing telemetry triggers the laptop backup stop at 300 ms and fails the check. A tracking or height disagreement abort also fails this deadline check. The session summary includes the firmware's termination reason and pulse timings. [Firmware details](#onboard-liftoff-firmware)
+A pass requires the firmware to acknowledge the takeoff, log a deadline abort 100–102 ms after acceptance, and show an uninterrupted pulse at 10 ms sampling resolution. The runner checks for fresh zero PWM on all four outputs and a supervisor lock before sending any backup stop. Missing telemetry triggers the laptop backup stop at 300 ms and fails the check. A tracking or height disagreement abort also fails this deadline check. The session summary includes the firmware's termination reason and pulse timings. The script relies on the operator to remove the propellers and place the drone on the stand. [Firmware details](#onboard-liftoff-firmware)
 
 ## Short ArUco-assisted hover demo
 
@@ -114,7 +114,7 @@ Confirmed clearance hands collective thrust back to the onboard height controlle
 
 The runner checks for `hlCommander.liftPulseApi=2` before preflight when using `--onboard-liftoff`. The mandatory status telemetry records the firmware's reason and the elapsed time from acceptance to actual boost start, boost end, and confirmed clearance. The runner records hover entry on its monotonic clock. The `liftoff` section of `summary.json` reports the onboard boost-to-clearance duration and bounds the separate handoff-to-hover interval using host request and acknowledgement times. When present, `stabilizer.liftPulse` reports the override and `stabilizer.thrust` reports the nominal height controller output.
 
-The patch builds against a clean 2026.08 checkout. Run the propellers-off check before any powered validation. Have an experienced adult supervise powered validation in a protected test area. Hardware results for this revision are pending. [Props-off instructions](#onboard-pulse-check) · [Validation record](../../docs/validation.md#bounded-aruco-liftoff)
+The patch builds against a clean 2026.08 checkout. Run the propellers-off check before any powered validation. Have an experienced adult supervise powered validation in a protected test area. The hardware trace recorded the firmware deadline and motor stop. Powered clearance and hover are pending. [Props-off instructions](#onboard-pulse-check) · [Hardware deadline observation](../../docs/validation.md#hardware-deadline-observation)
 
 ## Still required before takeoff
 

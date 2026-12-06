@@ -13,7 +13,13 @@ The revised firmware built for the `cf2` target from the 2026.08 checkout at `54
 | 20 ms added delay | Deadline abort at 100 ms | — |
 | 70 ms added delay or missing frames | Tracking abort at 80 ms | — |
 
-These timings use synthetic camera observations and 10 ms model steps. The cutoff logic also ran in desktop C with microsecond timestamps. The physical propellers-off cutoff and supervised powered validation remain pending for this firmware version. [Model and bench instructions](../aruco-positioning/docs/estimator_bench.md#simulate-direct-thrust-at-liftoff)
+These timings use synthetic camera observations and 10 ms model steps. The cutoff logic also ran in desktop C with microsecond timestamps. [Model and bench instructions](../aruco-positioning/docs/estimator_bench.md#simulate-direct-thrust-at-liftoff)
+
+### Hardware deadline observation
+
+A user-run session on December 6 reported `bench_passed`. The firmware started the boost 9.620 ms after acceptance and ended it at the onboard deadline 100.338 ms after acceptance. The pulse lasted 90.718 ms by firmware timestamps and 90 ms in the contiguous 10 ms radio samples. The radio trace showed nonzero motor commands during boost, then zero commands and a supervisor lock before any laptop stop command.
+
+The operator reported a props-off pass. The original image received by the laptop 842 ms before the request shows propellers attached, and the next saved image, received 158 ms after the request, shows no visible blades. Both images show the drone being held. Camera exposure timestamps are unavailable, so the images leave the propeller state during the pulse unresolved. Supervised liftoff, controller handoff, and powered hover remain unmeasured.
 
 ## ArUco height confirmation before hover
 
