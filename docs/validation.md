@@ -16,6 +16,12 @@ The operator confirmed the December 6 props-off bench pass. The run reported a v
 
 A saved frame received 504 ms before the request shows the drone being held with propellers visible. Frames received 529 ms and 1.562 s after the request show the drone still being held with no blades visible. These stills bracket the pulse and lack exposure timestamps. Powered liftoff remains unverified.
 
+### Powered attempt with the 500 ms firmware
+
+The December 6 powered run ended with `flight_envelope` 405.623 ms after firmware acceptance, after 396.935 ms of commanded boost. Onboard height samples immediately before and after the recorded override transition were approximately 19.3 and 29.4 mm above the estimate at launch. The nearby vertical speed samples were 0.278 and 0.285 m/s. The 20 mm rise guard most likely triggered the abort. The firmware reports the group of guards, so the exact triggering check was unlogged.
+
+The first screened camera payload above the 10 mm clearance criterion estimated 13.9 mm and reached the laptop 412.2 ms after the host request. The laptop forwarded that pose at 441.8 ms, after onboard cutoff. The ArUco and onboard estimates both recorded upward movement, and the session ended with no confirmed clearance or hover entry. These measurements use the upward-facing camera and onboard estimate. There was no independent side-view measurement of separation from the support.
+
 ## Bounded ArUco liftoff
 
 The revised firmware built for the `cf2` target from the 2026.08 checkout at `54f31e243a0b`. Desktop C checks covered two consecutive clearance frames, duplicate and delayed observations, the deadline taking priority over a frame arriving at the cutoff, disagreement, and the onboard envelope. The fake-radio bench verified zero output and a supervisor lock without a host stop in its deadline case. The clean positioning suite passed 215 tests with one skip.
