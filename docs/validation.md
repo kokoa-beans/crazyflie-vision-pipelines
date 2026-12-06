@@ -12,6 +12,10 @@ The operator reported a props-off pass for API 4 before the powered run. The ben
 
 The onboard height samples bracketing the sampled boost transition were approximately 11.5 and 20.3 mm above the prelaunch estimate, with vertical speeds of 0.212 and 0.281 m/s. The last host-forwarded camera pose around cutoff was 2.48 mm above the camera reference and had spent 38.2 ms between payload receipt and forwarding. The estimates agreed closely before the boost and separated during the climb. The available timing is consistent with comparing a delayed camera pose against a newer onboard estimate. Camera exposure timing and the exact operands at the firmware decision tick were unlogged. The run recorded no confirmed clearance or hover entry.
 
+#### Offline timestamp comparison
+
+The offline comparison used each run's median onboard estimate during the 150 ms before the takeoff request as the onboard zero. It interpolated the 50 ms onboard samples on the host receipt clock. For camera frame 852 near the API 4 cutoff, the estimated mismatch was 13.9 mm at pose forwarding, 7.4 mm at camera-payload receipt, and 4.1 mm at receipt after also subtracting the camera's own 150 ms pre-request median. In the API 3 run, frame 1527 showed 11.6, 5.2, and 3.9 mm for those same comparisons. Both frames arrived while the estimates were rising. These are replay approximations based on host timestamps. Exposure time and the exact values used by the firmware remain unknown.
+
 ## 500 ms liftoff deadline
 
 Firmware API 3 allows up to 500 ms from takeoff acceptance. The camera tracking, height agreement, flight-envelope, and emergency-stop checks can end the boost earlier. The 2026.08 `cf2` firmware built successfully. Desktop C tests verified a deadline abort at 500 ms, clearance handoff at 480 ms, and a tracking timeout after observations stopped during the extended window. The fake-radio checks covered observations and handoff beyond 100 ms, an onboard stop without a host stop, and rejection of an overlong pulse.
