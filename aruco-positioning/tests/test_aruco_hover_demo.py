@@ -18,7 +18,7 @@ import cv2
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'tools'))
-from aruco_hover_demo import (ASCENT_S, CAN_FLY, DESCENT_S, HIGH_LEVEL_ACTIVE, HOLD_S, IN_FLIGHT,
+from aruco_hover_demo import (ASCENT_S, CAN_FLY, DESCENT_S, FASTER_ASCENT_S, HIGH_LEVEL_ACTIVE, HOLD_S, IN_FLIGHT,
                               LOCKED, STOP_CONFIRM_S, Demo, HoverGuide, KeyboardCut, OnboardLimit, collect_start,
                               parse_args, read_controls, read_key, run_loop, run_motor_bench, run_vertical_sweep,
                               save_lift_telemetry, start_frame, telemetry, wait_for_axis_startup)
@@ -110,14 +110,39 @@ class HoverDemoTests(unittest.TestCase):
                        (self.now, point), (self.now, (.001, .001, .001)),
                        self.now if input_s is None else input_s, start)
 
-    def enter_takeoff(self):
+    def enter_takeoff(self, ascent_s=ASCENT_S):
         self.tick(start=True)
         self.cf.high_level_commander.takeoff.assert_not_called()
         for _ in range(42):
             self.tick()
         self.tick(start=True)
-        self.cf.high_level_commander.takeoff.assert_called_once_with(.18, ASCENT_S)
+        self.cf.high_level_commander.takeoff.assert_called_once_with(.18, ascent_s)
         self.assertEqual(self.demo.phase, 'takeoff')
+
+    def test_faster_ascent_uses_shorter_trajectory_and_height_check(self):
+        args = parse_args(['--marker-mm', '40', '--rise-cm', '18', '--faster-ascent'])
+        self.assertEqual(args.ascent_s, FASTER_ASCENT_S)
+        self.demo = Demo(self.cf, ExtposBridge(self.frame), .18, .5, clock=lambda: self.now,
+                         ascent_s=args.ascent_s)
+        self.enter_takeoff(FASTER_ASCENT_S)
+        status = CAN_FLY | IN_FLIGHT | HIGH_LEVEL_ACTIVE
+        for _ in range(round(FASTER_ASCENT_S / .05) - 1):
+            self.tick(.18, status)
+            self.assertEqual(self.demo.phase, 'takeoff')
+        self.tick(.18, status)
+        self.assertEqual(self.demo.phase, 'hold')
+
+    def test_faster_ascent_still_lands_if_height_is_not_reached(self):
+        self.demo = Demo(self.cf, ExtposBridge(self.frame), .18, .5, clock=lambda: self.now,
+                         ascent_s=FASTER_ASCENT_S)
+        self.enter_takeoff(FASTER_ASCENT_S)
+        status = CAN_FLY | IN_FLIGHT | HIGH_LEVEL_ACTIVE
+        for _ in range(round((FASTER_ASCENT_S + .8) / .05) - 1):
+            self.tick(.05, status)
+            self.assertEqual(self.demo.phase, 'takeoff')
+        self.tick(.05, status)
+        self.assertEqual(self.demo.phase, 'land')
+        self.cf.high_level_commander.land.assert_called_once_with(0., DESCENT_S)
 
     def test_start_alignment_matches_upward_camera_and_body_heading(self):
         np.testing.assert_allclose(self.frame['origin_marker_camera_m'], [0, 0, .4], atol=1e-10)

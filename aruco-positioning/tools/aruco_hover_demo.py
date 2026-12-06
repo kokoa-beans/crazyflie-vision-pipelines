@@ -44,6 +44,7 @@ START_TILT_DEG = 12
 XY_LIMIT_M = .20
 MAX_RISE_CM = 25
 ASCENT_S = 2.5
+FASTER_ASCENT_S = 2.
 HOLD_S = 2.
 DESCENT_S = 2.5
 STOP_CONFIRM_S = 2.5
@@ -291,8 +292,9 @@ def collect_start(camera, fd, rise_m, guide=None, reference=None, *, bench=False
 class Demo:
     """Single owner for external-position packets, trajectory commands and stop."""
 
-    def __init__(self, cf, bridge, rise_m, timeout_s, clock=time.monotonic, *, trace=None):
+    def __init__(self, cf, bridge, rise_m, timeout_s, clock=time.monotonic, *, ascent_s=ASCENT_S, trace=None):
         self.cf, self.bridge, self.rise_m, self.timeout_s = cf, bridge, rise_m, timeout_s
+        self.ascent_s = ascent_s
         self.clock = clock
         self.trace = trace
         self.gate = SafetyGate(*supervisor_callbacks(cf), clock=clock)
@@ -390,19 +392,19 @@ class Demo:
                 self.gate.renew_control_lease()
                 if not self.gate.service_watchdog():
                     raise StopLatched(self.gate.reason)
-                self.gate.send_control(lambda: self.cf.high_level_commander.takeoff(self.rise_m, ASCENT_S))
+                self.gate.send_control(lambda: self.cf.high_level_commander.takeoff(self.rise_m, self.ascent_s))
                 self.takeoff_host_s = now
             return
         self.flying_seen |= bool(status & IN_FLIGHT)
         elapsed = now - self.phase_s
         if self.phase == 'bench_motor' and elapsed >= 6:
             raise TimeoutError('bench motor command reached its time limit')
-        if self.phase == 'takeoff' and elapsed >= ASCENT_S:
+        if self.phase == 'takeoff' and elapsed >= self.ascent_s:
             height_reached = (self.flying_seen and abs(xyz[2] - self.rise_m) <= POSE_TOLERANCE_M
                               and abs(self.pose[2] - self.rise_m) <= POSE_TOLERANCE_M)
             if height_reached:
                 self.phase, self.phase_s = 'hold', now
-            elif elapsed >= ASCENT_S + .8:
+            elif elapsed >= self.ascent_s + .8:
                 if not self.flying_seen:
                     raise RuntimeError('takeoff was not confirmed by the supervisor')
                 self.begin_landing(now)
@@ -795,7 +797,8 @@ def run_demo(args, output, report, guide=None):
                     if float(cf.param.get_value(name)) != 0:
                         raise RuntimeError(f'{name} must be zero for the launch-relative frame')
                 reset_estimator(cf, True, report['parameter_writes'])
-                demo = Demo(cf, ExtposBridge(config), args.rise_cm / 100, args.loss_seconds, trace=trace)
+                demo = Demo(cf, ExtposBridge(config), args.rise_cm / 100, args.loss_seconds,
+                            ascent_s=args.ascent_s, trace=trace)
                 try:
                     with telemetry(cf, bench_samples=bench_samples, axes_diagnostics=args.bench == 'axes',
                                    lift_samples=lift_samples, trace=trace) as values:
@@ -916,6 +919,8 @@ def parse_args(argv=None):
     parser.add_argument('--host', default='172.20.10.1')
     parser.add_argument('--marker-mm', type=float, required=True, help='measured black-square side in mm')
     parser.add_argument('--rise-cm', type=float, help='chosen rise above the launch surface')
+    parser.add_argument('--faster-ascent', action='store_true',
+                        help=f'request the same rise over {FASTER_ASCENT_S:g} s instead of {ASCENT_S:g} s')
     parser.add_argument('--loss-seconds', type=float, default=.5, help='tracking-loss cutoff in seconds')
     parser.add_argument('--output', type=Path)
     args = parser.parse_args(argv)
@@ -931,6 +936,7 @@ def parse_args(argv=None):
         parser.error('loss timeout must be between 0.2 and 0.8 seconds')
     if (args.fly or args.bench) and (not sys.stdin.isatty() or not args.uri.startswith('radio://')):
         parser.error('hardware modes require an interactive terminal and a radio:// URI')
+    args.ascent_s = FASTER_ASCENT_S if args.faster_ascent else ASCENT_S
     return args
 
 
@@ -939,7 +945,8 @@ def main():
     stamp = datetime.now().strftime('%Y%m%d-%H%M%S-%f')
     session = f'aruco-props-off-{args.bench}' if args.bench else 'aruco-hover'
     output = safe_new_directory(args.output or ROOT / 'data' / f'{session}-{stamp}')
-    report = dict(status='planned', rise_cm=args.rise_cm, loss_seconds=args.loss_seconds, record_video=args.record_video,
+    report = dict(status='planned', rise_cm=args.rise_cm, ascent_seconds=args.ascent_s,
+                  loss_seconds=args.loss_seconds, record_video=args.record_video,
                   log_lift=args.log_lift, parameter_writes=[], source_exposure_time_known=False,
                   supervisor_lock_observed=False)
     guide = HoverGuide(output, args.bench) if (args.bench or args.fly) and not args.no_cue_window else None
@@ -947,6 +954,8 @@ def main():
         try:
             report['radio_uri'] = args.uri
             print(f'Crazyradio target {args.uri}')
+            if args.bench != 'axes':
+                print(f'Takeoff request is {args.rise_cm:g} cm above launch over {args.ascent_s:g} seconds.')
             print('Use a level, stable launch surface with the underside tag visible from the upward-facing phone.')
             print('Center the tag under the body, printed top toward the nose. Keep the flight area clear.')
             if args.bench:
@@ -964,7 +973,7 @@ def main():
                 else:
                     guide.cue('SET UP FOR HOVER',
                               'Keep the full tag visible. Type “ready” in the terminal to start preflight.',
-                              feed=f'Target rise {args.rise_cm:g} cm above launch  •  Position feed off')
+                              feed=f'Target rise {args.rise_cm:g} cm over {args.ascent_s:g} s  •  Position feed off')
                 try:
                     guide.start()
                 except RuntimeError as error:

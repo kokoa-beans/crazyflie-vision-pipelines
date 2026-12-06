@@ -56,6 +56,8 @@ The first command writes a plan offline. The flight command opens the dashboard.
 
 The dashboard shows the phone feed, tag outline, camera-relative XYZ, and tag orientation when available. Green means the frame passed the camera position checks. Amber means the tag was seen but that frame's position was withheld. The flight panel shows the estimated rise above launch, target rise, camera and radio status, and the current flight phase. Use `--no-cue-window` for the terminal-only mode.
 
+`--faster-ascent` requests the same target rise over 2.0 s instead of the default 2.5 s. The Crazyflie still computes thrust from its onboard height estimate and the planned trajectory. The runner uses the selected duration when checking whether to begin the hold or fall back to landing. `summary.json` records `ascent_seconds`. The faster profile has only been checked offline. It may still slide and may overshoot the target height. [Bitcraze takeoff API](https://www.bitcraze.io/documentation/repository/crazyflie-lib-python/master/api/cflib/crazyflie/high_level_commander/#methods)
+
 Add `--record-video` to save `camera/hover-video.mp4` in the session folder. The recorder saves phone images about ten times per second and encodes them with FFmpeg after the camera and radio close, including after a failed run. `summary.json` lists the takeoff request and stop times in video seconds when available, plus the onboard values and violated limits for an onboard-estimate stop. For a side view of the launch surface and drone, use a separate stationary camera. The phone recording shows the upward-facing tracking view. Keep raw footage local.
 
 Add `--log-lift` to record detailed launch diagnostics, including after a failed run. The session saves three files.

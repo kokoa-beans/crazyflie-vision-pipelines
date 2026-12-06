@@ -2,6 +2,10 @@
 
 This record includes software checks, simulator results, and user-run physical benches. [Illustrated ArUco results](aruco_bench_results.md) · [Evidence index](evidence/README.md)
 
+## Faster ArUco takeoff profile
+
+The opt-in profile requests the same rise in 2.0 s instead of 2.5 s. For an ideal 8 cm trajectory from rest, the firmware planner's height reference at 0.5 s is 5.64 mm with the faster profile and 2.67 mm with the default. These are computed targets. Offline fake-radio tests checked the takeoff duration, entry into hold when the height check passes, and fallback to landing when it fails. The clean positioning suite passed 197 tests with one skip. Physical rise, overshoot, and sliding have not been measured with the faster profile. [Hover runner guide](../aruco-positioning/docs/estimator_bench.md#short-aruco-assisted-hover-demo) · [Firmware planner](https://github.com/bitcraze/crazyflie-firmware/blob/master/src/modules/src/planner.c#L40-L52)
+
 ## ArUco hover dashboard — 2026-12-05
 
 The launch trace adds the onboard position estimate, controller targets, attitude, inertial readings, power, and ArUco packets sent by the laptop. All selected diagnostic fields were found in the 567-entry firmware inventory from the latest launch. The six added blocks fit within 16–24 bytes of telemetry data per packet. Offline tests covered timestamp alignment, missing fields, and logging errors. The clean positioning suite passed 195 tests with one skip. Live radio performance with these blocks remains unmeasured. [Launch telemetry instructions](../aruco-positioning/docs/estimator_bench.md#short-aruco-assisted-hover-demo)
