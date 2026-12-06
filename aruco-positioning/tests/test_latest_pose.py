@@ -146,7 +146,7 @@ class LatestReceiverTests(unittest.TestCase):
                 width=48, height=32, seconds=2, preview=True, rotate=0, track_marker=True,
                 save_first_frame=False, save_frame_every=1e-9, receive_mode='sequential',
                 calibration=Path('mock.json'), marker_mm=40, pose_min_edge_px=30,
-                pose_max_error_px=2, underside_angles=True)
+                pose_max_error_px=2, underside_angles=True, opencv_threads=2)
             with patch.dict('os.environ', {'DISPLAY': 'mock'}), \
                     patch('webcam_bench.usb.usb_route', return_value={'source_address': '172.20.10.4'}), \
                     patch('webcam_bench.usb.http.client.HTTPConnection', return_value=connection), \
@@ -154,12 +154,19 @@ class LatestReceiverTests(unittest.TestCase):
                     patch('webcam_bench.usb.marker_tracker', return_value=tracker), \
                     patch('webcam_bench.pose.PoseEstimator', return_value=estimator), \
                     patch('webcam_bench.pose.draw_pose_overlay') as draw, \
+                    patch.object(cv2, 'setNumThreads') as set_threads, \
+                    patch.object(cv2, 'getNumThreads', return_value=2), \
                     patch.multiple(cv2, namedWindow=Mock(), resizeWindow=Mock(), imshow=Mock(),
                                    destroyAllWindows=Mock(), getWindowProperty=Mock(return_value=1),
                                    waitKey=Mock(side_effect=[-1, -1, -1, ord('q')])), patch('builtins.print'):
                 self.assertEqual(stream_usb(args), 0)
             rows = [json.loads(line) for line in (args.output/'frames.jsonl').read_text().splitlines()]
             report = json.loads((args.output/'summary.json').read_text())
+            set_threads.assert_called_once_with(2)
+            self.assertEqual(report['opencv_threads'], 2)
+            for row in rows:
+                for field in ('jpeg_decode_and_rotate_ms', 'marker_detection_ms', 'pose_estimation_ms'):
+                    self.assertGreaterEqual(row[field], 0.)
             self.assertEqual(report['underside_angle_reference_capture_index'], rows[2]['capture_index'])
             self.assertIsNone(rows[1]['underside_angles_deg'])
             self.assertAlmostEqual(rows[3]['underside_angles_deg']['yaw'], 5)

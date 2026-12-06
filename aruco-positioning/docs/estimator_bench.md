@@ -51,6 +51,8 @@ python -B tools/aruco_hover_demo.py --bench liftoff --props-off --marker-mm 40
 
 A pass requires the firmware to acknowledge the takeoff, log a deadline abort 500–502 ms after acceptance, and show an uninterrupted pulse at 10 ms sampling resolution. The runner checks for fresh zero PWM on all four outputs and a supervisor lock before sending any backup stop. Missing outcome telemetry triggers the laptop backup stop at 700 ms and fails the check. A tracking or height disagreement abort also fails this deadline check. The session summary includes the firmware's termination reason and pulse timings. The script relies on the operator to remove the propellers and place the drone on the stand. [Firmware details](#onboard-liftoff-firmware)
 
+The hover and props-off runner uses two OpenCV threads. If READY repeatedly switches to HOLD STILL on a stationary stand, compare the `camera/frames.jsonl` queue, JPEG decode, marker detection and pose estimation times with the forwarding timestamps in `launch_telemetry.jsonl`. Each liftoff request requires a camera payload received less than 60 ms earlier. [Camera timing measurements](../../docs/validation.md#aruco-processing-time-during-api-5-bench-tests)
+
 ## Short ArUco-assisted hover demo
 
 The experimental runner uses one Crazyradio connection to feed position and request takeoff, a two-second hold, and landing. Center the underside tag under the drone with the printed top toward the nose. Use a level, stable launch surface that exposes the tag to the upward-facing phone at launch and touchdown. Keep the phone level and fixed, clear the flight area, and close other radio clients.

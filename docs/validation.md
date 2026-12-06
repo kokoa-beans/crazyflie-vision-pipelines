@@ -28,6 +28,21 @@ From the repository root, run the replay against a firmware checkout with the pa
   aruco-positioning/data/aruco-hover-20261206-012334-298348
 ```
 
+## ArUco processing time during API 5 bench tests
+
+In the last December 6 bench run, 630 forwarded preflight poses had a median host receipt-to-forward time of 57.1 ms, with a p95 of 71.8 ms. The median components were 17.8 ms waiting for processing, 32.5 ms for JPEG decode through pose estimation, and 6.1 ms from pose completion to forwarding. Those are medians of separate stages and need not sum to the end-to-end median. The 60 ms launch-reference limit explains why READY could come and go between camera updates while the tag stayed still.
+
+The bench produced an onboard deadline at 500.266 ms with both height operands logged, all four PWM outputs at zero and supervisor lock. A gap in sampled pulse telemetry caused the bench to report a failure. Two subsequent motor tests stopped on tracking loss at 75.367 and 75.167 ms. Their first position-eligible payloads received after acknowledgement finished processing 60.3 and 63.2 ms after acknowledgement, before host forwarding and radio delivery. These times are relative to host acknowledgement, so they cannot identify the onboard comparison tick.
+
+On the same 60 saved 1920×1080 JPEGs screened for position during five API 5 bench sessions, two offline passes per setting measured the fast detector and pose estimator. OpenCV's color decode stayed near 13 ms median, pose estimation took about 0.22 ms, and marker detection fell from about 18.8 ms to 12.0–12.2 ms at the median.
+
+| OpenCV threads | Median JPEG-to-pose across passes | p95 JPEG-to-pose across passes |
+| --- | ---: | ---: |
+| One | 32.3–32.9 ms | 33.3–39.1 ms |
+| Two | 25.5–25.9 ms | 26.2–26.6 ms |
+
+A second comparison across all 256 saved JPEGs from the five sessions produced identical marker and pose records for one and two threads. The hover runner now requests two OpenCV threads and logs per-stage processing times. Replay timing excludes camera transport, receiver queue, preview and radio delivery. Live improvement and the effect on the tracking cutoffs await a props-off rerun.
+
 ## 5 cm boost rise guard
 
 Firmware API 4 raises the upper onboard rise guard during boost to 5 cm. The deadline remains 500 ms, and two usable ArUco observations are still required to confirm 1 cm of clearance. Desktop C checks verified that the boost can continue through 2 cm and 4.9 cm when otherwise eligible, aborts at 5 cm, and can hand off after two agreeing frames above the former guard. The ARM binary contains the 5 cm guard and the 500 ms deadline. The clean positioning suite passed 216 tests with one skip. The prior powered run below used the 2 cm guard. [Current bench instructions](../aruco-positioning/docs/estimator_bench.md#onboard-pulse-check)

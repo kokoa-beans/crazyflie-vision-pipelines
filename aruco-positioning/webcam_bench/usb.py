@@ -133,6 +133,7 @@ def stream_usb(args):
     output = safe_new_directory(args.output)
     mode = getattr(args, "receive_mode", "latest")
     max_host_age = getattr(args, "max_host_frame_age_ms", 200)
+    opencv_threads = getattr(args, "opencv_threads", 1)
     corner_mode = getattr(args, "corner_mode", "legacy")
     underside_angles = getattr(args, "underside_angles", False)
     bench_preview = getattr(args, "bench_preview", False)
@@ -233,7 +234,8 @@ def stream_usb(args):
             raise RuntimeError(f"DroidCam returned HTTP {response.status}")
         reader = MultipartJPEG(response, response.getheader("Content-Type"))
         tracker = marker_tracker(corner_mode) if args.track_marker else None
-        cv2.setNumThreads(1)
+        cv2.setNumThreads(opencv_threads)
+        report["opencv_threads"] = cv2.getNumThreads()
         began = time.monotonic()
         report["first_frame_wait_started_monotonic_s"] = began
         if mode == "latest":
@@ -286,6 +288,7 @@ def stream_usb(args):
                         report["stop_reason"] = "operator_preview_stop"
                         break
                     continue
+                decode_started = time.perf_counter()
                 image = cv2.imdecode(np.frombuffer(raw, np.uint8), cv2.IMREAD_COLOR)
                 if image is None:
                     raise ValueError("JPEG could not be decoded")
@@ -296,12 +299,15 @@ def stream_usb(args):
                     image = cv2.rotate(image, cv2.ROTATE_180)
                 elif args.rotate == 270:
                     image = cv2.rotate(image, cv2.ROTATE_90_COUNTERCLOCKWISE)
+                decoded = time.perf_counter()
                 observation = tracker.observe(image) if tracker is not None else None
+                detected = time.perf_counter()
                 pose = estimator.estimate(observation, source_dimensions) if estimator else None
                 flex_pose = None
                 if (flex_estimator is not None and
                         flex_estimator.can_refine(observation, pose)):
                     flex_pose = flex_estimator.estimate(cv2.cvtColor(image, cv2.COLOR_BGR2GRAY), observation, pose)
+                processed = time.perf_counter()
                 done = time.monotonic()
                 host_age = (done-received)*1000
                 quality = quality_tracker.update(pose, received, host_age) if quality_tracker else None
@@ -346,6 +352,9 @@ def stream_usb(args):
                        "host_queue_age_ms": age_at_take, "host_residence_at_processing_end_ms": host_age,
                        "consumer_wait_ms": wait_ms, "host_residence_eligible": host_age <= max_host_age,
                        "decode_and_detect_ms": (done-processing_started)*1000,
+                       "jpeg_decode_and_rotate_ms": (decoded-decode_started)*1000,
+                       "marker_detection_ms": (detected-decoded)*1000 if tracker else None,
+                       "pose_estimation_ms": (processed-detected)*1000 if estimator else None,
                        "read_wait_ms": (received-started)*1000,
                        "dimensions": dimensions, "source_dimensions": source_dimensions,
                        "stream_elapsed_s": elapsed, "saved_frame": sample_path, "marker": observation,

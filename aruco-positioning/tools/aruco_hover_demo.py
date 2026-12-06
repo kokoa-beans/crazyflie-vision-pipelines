@@ -1053,6 +1053,7 @@ def run_demo(args, output, report, guide=None):
         raise RuntimeError('the reviewed iPhone calibration differs')
     camera = LiveCamera(output, args.host, args.marker_mm, 'fast')
     camera.cmd.remove('--preview')
+    camera.cmd.extend(('--opencv-threads', '2'))
     if args.fly:
         camera.cmd[camera.cmd.index('--seconds') + 1] = '0'
     photo_interval = SAMPLE_INTERVAL_S if args.record_video else BENCH_PHOTO_INTERVAL_S

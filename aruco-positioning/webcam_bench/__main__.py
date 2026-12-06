@@ -227,6 +227,7 @@ def main(argv=None):
     usb.add_argument("--pose-max-error-px", type=float, default=2)
     usb.add_argument("--receive-mode", choices=("latest", "sequential"), default="latest",
                      help="continuous newest-frame receiver (default), or original sequential baseline")
+    usb.add_argument("--opencv-threads", type=int, default=1, help="number of OpenCV worker threads")
     usb.add_argument("--max-host-frame-age-ms", type=float, default=200,
                      help="diagnostic limit since JPEG receipt; not sensor/camera latency")
     target = sub.add_parser("calibration-target", help="generate a checkerboard to display on the laptop")
@@ -266,6 +267,8 @@ def main(argv=None):
     if args.command == "usb-stream":
         if not math.isfinite(args.seconds) or not 0 <= args.seconds <= 3600:
             parser.error("seconds must be finite and between 0 and 3600; 0 runs until stopped")
+        if args.opencv_threads < 1:
+            parser.error("opencv-threads must be positive")
         if not math.isfinite(args.save_frame_every) or args.save_frame_every < 0:
             parser.error("save-frame-every must be finite and nonnegative")
         if not math.isfinite(args.max_host_frame_age_ms) or args.max_host_frame_age_ms <= 0:
