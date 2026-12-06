@@ -51,7 +51,9 @@ python -B tools/aruco_hover_demo.py --bench liftoff --props-off --marker-mm 40
 
 A pass requires the firmware to acknowledge the takeoff, log a deadline abort 500–502 ms after acceptance, and show an uninterrupted pulse at 10 ms sampling resolution. The runner checks for fresh zero PWM on all four outputs and a supervisor lock before sending any backup stop. Missing outcome telemetry triggers the laptop backup stop at 700 ms and fails the check. A tracking or height disagreement abort also fails this deadline check. The session summary includes the firmware's termination reason and pulse timings. The script relies on the operator to remove the propellers and place the drone on the stand. [Firmware details](#onboard-liftoff-firmware)
 
-The hover and props-off runner uses two OpenCV threads. If READY repeatedly switches to HOLD STILL on a stationary stand, compare the `camera/frames.jsonl` queue, JPEG decode, marker detection and pose estimation times with the forwarding timestamps in `launch_telemetry.jsonl`. Each liftoff request requires a camera payload received less than 60 ms earlier. [Camera timing measurements](../../docs/validation.md#aruco-processing-time-during-api-5-bench-tests)
+For the onboard pulse, **READY** means preflight can accept a **T** press. The runner can then wait up to 100 ms for a screened camera payload received less than 60 ms earlier. The cue shows **WAITING FOR FRESH FRAME** while it waits. A rejected observation, failed preflight check, lost motor-idle interlock, or expired wait cancels the request. Press **T** again after **READY** returns for a new attempt.
+
+The onboard liftoff runner decodes JPEGs directly to grayscale with two OpenCV threads. The bench preview uses that image, and saved original JPEGs and exported video retain color. If camera timing looks irregular, compare the per-stage times in `camera/frames.jsonl` with the forwarding timestamps in `launch_telemetry.jsonl`. [Timing measurements](../../docs/validation.md#api-7-camera-timing-and-start-cue)
 
 ## Short ArUco-assisted hover demo
 
@@ -64,7 +66,7 @@ python -B tools/aruco_hover_demo.py --marker-mm 40 --rise-cm CHOSEN_RISE_CM
 python -B tools/aruco_hover_demo.py --marker-mm 40 --rise-cm CHOSEN_RISE_CM --fly
 ```
 
-The first command writes a plan offline. The flight command opens the dashboard. Type `ready` in the terminal to start preflight. The runner waits for a steady, level tag, then uses that pose as the local origin. It waits for external-position reception, a stable estimate, and a ready-to-fly supervisor. There is no preflight countdown or session duration limit while the camera and radio are working. If either connection fails, check the terminal for the error. When the dashboard shows **READY FOR TAKEOFF**, press **T** once in the terminal. Leave the terminal focused.
+The first command writes a plan offline. The flight command opens the dashboard. Type `ready` in the terminal to start preflight. The runner waits for a steady, level tag, then uses that pose as the local origin. It waits for external-position reception, a stable estimate, and a ready-to-fly supervisor. There is no preflight countdown or session duration limit while the camera and radio are working. If either connection fails, check the terminal for the error. When the dashboard shows **READY FOR TAKEOFF**, press **T** once in the terminal. Leave the terminal focused. With `--onboard-liftoff`, the same 100 ms wait for a fresh launch frame applies.
 
 The dashboard shows the phone feed, tag outline, camera-relative XYZ, and tag orientation when available. Green means the frame passed the camera position checks. Amber means the tag was seen but that frame's position was withheld. The flight panel shows the estimated rise above launch, target rise, camera and radio status, and the current flight phase. Use `--no-cue-window` for the terminal-only mode.
 
@@ -124,7 +126,7 @@ Before preflight, the runner requires both `hlCommander.liftPulseApi=7` and `hlC
 
 With `--log-lift`, `launch_telemetry.jsonl` records each distinct `liftoff_comparison` received from the firmware, including the frame index, comparison and matched times, receipt-age bound, exact operands and host receipt time. The `liftoff` block is requested every 10 ms. It records `stabilizer.liftPulse` for the override flag, `stabilizer.liftCmd` for the collective sent to motor mixing, `stabilizer.thrust` for the PID output, and the target height and vertical speed. The telemetry inventory records the configured `posCtlPid.thrustBase` when available.
 
-The patch builds against a clean 2026.08 checkout. API 7 awaits a propellers-off check. The earlier API 6 powered run finished its taper and later stopped on tracking loss before hover entry. Have an experienced adult supervise powered validation in a protected test area. [Props-off instructions](#onboard-pulse-check) · [API 7 ramp validation](../../docs/validation.md#api-7-thrust-ramp)
+The patch builds against a clean 2026.08 checkout. An API 7 propellers-off run verified the deadline at 500.373 ms. The subsequent powered attempt stopped on tracking loss before clearance. The updated host camera and start cue await another propellers-off check. Have an experienced adult supervise powered validation in a protected test area. [Props-off instructions](#onboard-pulse-check) · [API 7 bench and powered results](../../docs/validation.md#api-7-bench-and-powered-tracking-results)
 
 ## Still required before takeoff
 

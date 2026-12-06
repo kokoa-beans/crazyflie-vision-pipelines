@@ -134,6 +134,8 @@ def stream_usb(args):
     mode = getattr(args, "receive_mode", "latest")
     max_host_age = getattr(args, "max_host_frame_age_ms", 200)
     opencv_threads = getattr(args, "opencv_threads", 1)
+    grayscale_decode = getattr(args, "grayscale_decode", False)
+    decode_mode = cv2.IMREAD_GRAYSCALE if grayscale_decode else cv2.IMREAD_COLOR
     corner_mode = getattr(args, "corner_mode", "legacy")
     underside_angles = getattr(args, "underside_angles", False)
     bench_preview = getattr(args, "bench_preview", False)
@@ -145,7 +147,7 @@ def stream_usb(args):
               "host": args.host, "port": args.port,
               "requested_dimensions": [args.width, args.height], "requested_seconds": args.seconds,
               "receive_mode": mode, "max_host_frame_age_ms": max_host_age,
-              "marker_corner_mode": corner_mode,
+              "marker_corner_mode": corner_mode, "jpeg_decode_mode": "grayscale" if grayscale_decode else "color",
               "audio_requested": False, "virtual_camera_driver_used": False,
               "desktop_camera_client_used": False, "marker_tracking_enabled": args.track_marker,
               "frames": 0, "exposure_time_known": False, "end_to_end_latency_ms": None,
@@ -289,7 +291,7 @@ def stream_usb(args):
                         break
                     continue
                 decode_started = time.perf_counter()
-                image = cv2.imdecode(np.frombuffer(raw, np.uint8), cv2.IMREAD_COLOR)
+                image = cv2.imdecode(np.frombuffer(raw, np.uint8), decode_mode)
                 if image is None:
                     raise ValueError("JPEG could not be decoded")
                 source_dimensions = [image.shape[1], image.shape[0]]
@@ -306,7 +308,8 @@ def stream_usb(args):
                 flex_pose = None
                 if (flex_estimator is not None and
                         flex_estimator.can_refine(observation, pose)):
-                    flex_pose = flex_estimator.estimate(cv2.cvtColor(image, cv2.COLOR_BGR2GRAY), observation, pose)
+                    gray = image if grayscale_decode else cv2.cvtColor(image, cv2.COLOR_BGR2GRAY)
+                    flex_pose = flex_estimator.estimate(gray, observation, pose)
                 processed = time.perf_counter()
                 done = time.monotonic()
                 host_age = (done-received)*1000
@@ -385,7 +388,7 @@ def stream_usb(args):
                 if report["frames"] % 30 == 0:
                     print(f"Processed={report['frames']} capture_index={capture_index} queue={age_at_take:.1f}ms", flush=True)
                 if args.preview:
-                    canvas = image.copy()
+                    canvas = cv2.cvtColor(image, cv2.COLOR_GRAY2BGR) if grayscale_decode else image.copy()
                     if observation and observation["corners_px"]:
                         points = np.asarray(observation["corners_px"], dtype=np.int32).reshape(-1, 1, 2)
                         cv2.polylines(canvas, [points], True, (0, 255, 0), 2)

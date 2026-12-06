@@ -61,6 +61,7 @@ LIFTOFF_STATUS_TIMEOUT_S = (LIFTOFF_PULSE_LIMIT_MS + 200) / 1000
 LIFTOFF_TRACE_SAMPLES = 96
 LIFTOFF_FIELD = 'stabilizer.liftPulse'
 LIFTOFF_FRAME_MAX_AGE_US = 60_000
+LIFTOFF_START_WAIT_S = .1
 LIFTOFF_COMPARISON_PERIOD_MS = 10
 LIFTOFF_REPORT_FIELDS = tuple(f'arucoLift.{field}' for field in
                                ('requestId', 'result', 'startUs', 'endUs', 'clearUs'))
@@ -81,6 +82,7 @@ LIFT_PERIOD_MS = 50
 BENCH_TITLES = {'axes': 'Vertical position check', 'manual': 'Manual stop check',
                 'tracking': 'Tracking-loss check', 'watchdog': 'Onboard watchdog check',
                 'liftoff': 'Onboard liftoff pulse check'}
+WAITING_FOR_LAUNCH_FRAME = ('WAITING FOR FRESH FRAME', 'Keep still. Press Q to stop the run.', 'amber')
 
 
 class KeyboardCut(KeyboardInterrupt):
@@ -325,6 +327,7 @@ class Demo:
         self.gate = SafetyGate(*supervisor_callbacks(cf), clock=clock)
         self.last_pose_s = self.last_digest = self.pose = None
         self.launch_frame_usable = False
+        self.start_request_until = None
         self.phase, self.phase_s = 'preflight', None
         self.takeoff_host_s = self.hover_entry_host_s = None
         self.flying_seen, self.healthy_since = False, None
@@ -344,8 +347,28 @@ class Demo:
         return (self.phase == 'preflight' and self.healthy_since is not None
                 and now - self.healthy_since >= 2
                 and (self.onboard_liftoff is None
-                     or (self.launch_frame_usable
-                         and self.fresh(self.last_pose_s, LIFTOFF_FRAME_MAX_AGE_US / 1_000_000))))
+                     or (self.launch_frame_usable and self.fresh(self.last_pose_s, .2))))
+
+    def cancel_start_request(self):
+        if self.start_request_until is not None:
+            self.start_request_until = None
+            print('Start canceled. Wait for READY and press T again.', flush=True)
+
+    def accept_start_request(self, pressed, start_allowed):
+        now = self.clock()
+        if not start_allowed or not self.ready_to_start(now):
+            self.cancel_start_request()
+            return False
+        if self.onboard_liftoff is None:
+            return pressed
+        if self.start_request_until is not None and now >= self.start_request_until:
+            self.cancel_start_request()
+        if pressed and self.start_request_until is None:
+            self.start_request_until = now + LIFTOFF_START_WAIT_S
+        if self.start_request_until is None or not self.fresh(self.last_pose_s, LIFTOFF_FRAME_MAX_AGE_US / 1_000_000):
+            return False
+        self.start_request_until = None
+        return True
 
     def feed(self, row):
         if row is None or (row.get('jpeg_sha256') and row['jpeg_sha256'] == self.last_digest):
@@ -400,7 +423,8 @@ class Demo:
             samples.append((self.last_pose_s, height))
         return self.last_pose_s - samples[0][0] >= HEIGHT_SETTLE_S
 
-    def tick(self, row, state_entry, variance_entry, input_received_s, start=False, *, bench_motor=False):
+    def tick(self, row, state_entry, variance_entry, input_received_s, start=False, *, bench_motor=False,
+             start_allowed=True):
         now = self.clock()
         active = self.phase != 'preflight'
         if active and not self.fresh(self.last_pose_s, self.timeout_s):
@@ -412,6 +436,7 @@ class Demo:
             if active:
                 raise RuntimeError('onboard state telemetry timed out')
             self.healthy_since = None
+            self.cancel_start_request()
             return
         xyz = [state[f'stateEstimate.{axis}'] for axis in 'xyz']
         speed_z = state['stateEstimate.vz']
@@ -451,7 +476,7 @@ class Demo:
                 self.healthy_since = None
             elif self.healthy_since is None:
                 self.healthy_since = now
-            if start and self.ready_to_start(now):
+            if self.accept_start_request(start, start_allowed):
                 self.phase, self.phase_s = ('bench_motor' if bench_motor else 'takeoff'), now
                 self.gate.renew_control_lease()
                 if not self.gate.service_watchdog():
@@ -945,6 +970,7 @@ def run_motor_bench(demo, camera, radio, values, fd, test, report, guide=None):
             motor_s, motors = values['motors']
             state_s, state = values['state']
             now = time.monotonic()
+            idle = False
             if demo.phase == 'preflight':
                 if now >= preflight_deadline:
                     raise TimeoutError('bench preflight expired')
@@ -953,7 +979,6 @@ def run_motor_bench(demo, camera, radio, values, fd, test, report, guide=None):
                     samples = values['liftoff']
                     pulse_s, _, flag = samples[-1] if samples else (None, None, None)
                     idle = idle and demo.fresh(pulse_s, .1) and flag == 0
-                start = start and idle
             elif (not motor_started and demo.fresh(state_s, .2) and state_s > demo.phase_s
                   and state['supervisor.info'] & HIGH_LEVEL_ACTIVE
                   and demo.fresh(motor_s, .2) and motor_s > demo.phase_s and all(motors)):
@@ -995,16 +1020,20 @@ def run_motor_bench(demo, camera, radio, values, fd, test, report, guide=None):
             row = camera.next()
             if row and 'detected' in row.get('marker', {}):
                 last_miss_s = None if row['marker']['detected'] else row['host_payload_received_s']
-            demo.tick(row, values['state'], values['variance'], values['input_s'], start, bench_motor=True)
+            demo.tick(row, values['state'], values['variance'], values['input_s'], start,
+                      bench_motor=True, start_allowed=idle)
             if demo.phase == 'preflight':
                 ready = idle and demo.ready_to_start(time.monotonic())
                 if ready and not ready_shown:
                     print('Bench ready. Press T once for the short motor test.', flush=True)
                 if guide is not None:
-                    guide.cue('READY' if ready else 'HOLD STILL',
-                              'Switch to the terminal and press T once.' if ready else
-                              'Leave the drone level on its support while the readings settle.',
-                              color='green' if ready else 'blue', feed=tracking_status(demo, values))
+                    if demo.start_request_until is not None:
+                        action, instruction, color = WAITING_FOR_LAUNCH_FRAME
+                    else:
+                        action, instruction, color = (
+                            ('READY', 'Switch to the terminal and press T once.', 'green') if ready else
+                            ('HOLD STILL', 'Leave the drone level on its support while the readings settle.', 'blue'))
+                    guide.cue(action, instruction, color=color, feed=tracking_status(demo, values))
                 ready_shown = ready
             time.sleep(.01)
     except (KeyboardCut, TrackingLost) as error:
@@ -1063,6 +1092,8 @@ def run_demo(args, output, report, guide=None):
     camera = LiveCamera(output, args.host, args.marker_mm, 'fast')
     camera.cmd.remove('--preview')
     camera.cmd.extend(('--opencv-threads', '2'))
+    if args.onboard_liftoff:
+        camera.cmd.append('--grayscale-decode')
     if args.fly:
         camera.cmd[camera.cmd.index('--seconds') + 1] = '0'
     photo_interval = SAMPLE_INTERVAL_S if args.record_video else BENCH_PHOTO_INTERVAL_S
@@ -1213,6 +1244,7 @@ def run_loop(demo, camera, radio, values, fd, guide=None):
     settling = ('HOLD STILL', 'Keep the drone level while the camera and onboard position settle.', 'blue')
     ready_to_fly = ('READY FOR TAKEOFF', 'Press T once in the terminal to take off.', 'green')
     previous, ready_shown = None, False
+    waiting_shown = False
     next_cue_s = 0.
     print('Keep this terminal focused. Enter, Space, Esc, Q or Ctrl+C kills the motors.', flush=True)
     while demo.phase != 'landed':
@@ -1227,11 +1259,15 @@ def run_loop(demo, camera, radio, values, fd, guide=None):
                 demo.trace.record('phase', now, phase=demo.phase)
             previous = demo.phase
         ready = demo.ready_to_start(now)
+        waiting = demo.start_request_until is not None
         if ready and not ready_shown:
             print('Estimator is ready. Press T once to take off.', flush=True)
-        if guide is not None and demo.phase != 'landed' and (phase_changed or ready != ready_shown or now >= next_cue_s):
+        if guide is not None and demo.phase != 'landed' and (
+                phase_changed or ready != ready_shown or waiting != waiting_shown or now >= next_cue_s):
             if demo.phase == 'preflight':
                 action, instruction, color = ready_to_fly if ready else settling
+                if waiting:
+                    action, instruction, color = WAITING_FOR_LAUNCH_FRAME
             else:
                 action, instruction, color = flight_cues[demo.phase]
             rise = f'{demo.pose[2] * 100:+.1f} cm' if demo.fresh(demo.last_pose_s, .2) else 'unavailable'
@@ -1239,6 +1275,7 @@ def run_loop(demo, camera, radio, values, fd, guide=None):
                       detail=f'Rise above launch {rise}  •  Target {demo.rise_m * 100:g} cm')
             next_cue_s = now + .2
         ready_shown = ready
+        waiting_shown = waiting
         time.sleep(.01)
 
 

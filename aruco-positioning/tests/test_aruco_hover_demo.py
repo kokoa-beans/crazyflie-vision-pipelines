@@ -201,16 +201,16 @@ class HoverDemoTests(unittest.TestCase):
         self.demo = Demo(self.cf, ExtposBridge(self.frame), .18, .5, clock=lambda: self.now)
 
     def tick(self, altitude=0., status=CAN_FLY, *, start=False, eligible=True, input_s=None, yaw=0.,
-             speed_z=0., camera_altitude=None, camera_frame=True):
+             speed_z=0., camera_altitude=None, camera_frame=True, camera_age=0., start_allowed=True):
         self.index += 1
         self.now = self.index * .05
         point = dict(zip(('stateEstimate.x', 'stateEstimate.y', 'stateEstimate.z'), (0., 0., altitude)))
         point.update({'stateEstimate.vz': speed_z, 'stabilizer.yaw': yaw, 'supervisor.info': status})
         camera_altitude = altitude if camera_altitude is None else camera_altitude
-        row = frame(self.index, self.now, camera_altitude, eligible) if camera_frame else None
+        row = frame(self.index, self.now - camera_age, camera_altitude, eligible) if camera_frame else None
         self.demo.tick(row,
                        (self.now, point), (self.now, (.001, .001, .001)),
-                       self.now if input_s is None else input_s, start)
+                       self.now if input_s is None else input_s, start, start_allowed=start_allowed)
 
     def enter_takeoff(self, ascent_s=ASCENT_S):
         self.tick(start=True)
@@ -289,15 +289,50 @@ class HoverDemoTests(unittest.TestCase):
         self.assertTrue(self.demo.ready_to_start(self.now))
         self.tick(camera_frame=False)
         self.tick(start=True, camera_frame=False)  # Last accepted payload is 100 ms old.
-        self.assertFalse(self.demo.ready_to_start(self.now))
-        self.tick()
-        self.tick(start=True, eligible=False)  # A rejected new frame supersedes the reference.
-        self.assertFalse(self.demo.ready_to_start(self.now))
+        self.assertTrue(self.demo.ready_to_start(self.now))
+        self.assertIsNotNone(self.demo.start_request_until)
         self.cf.send_packet.assert_not_called()
-        self.tick(start=True, camera_altitude=.007)
+        self.tick(camera_altitude=.007)
         self.cf.send_packet.assert_called_once()
         self.assertEqual(self.demo.phase, 'takeoff')
         self.assertAlmostEqual(self.demo.onboard_liftoff.camera_launch_height_m, .007)
+
+    def test_liftoff_start_cancels_on_a_rejected_frame(self):
+        self.demo.onboard_liftoff = self.make_onboard_liftoff()
+        for _ in range(43):
+            self.tick()
+        self.tick(camera_frame=False)
+        self.tick(start=True, camera_frame=False)
+        self.assertIsNotNone(self.demo.start_request_until)
+        self.tick(eligible=False)
+        self.assertIsNone(self.demo.start_request_until)
+        self.assertFalse(self.demo.ready_to_start(self.now))
+        self.tick()
+        self.cf.send_packet.assert_not_called()
+
+    def test_liftoff_start_expires_while_camera_is_too_slow(self):
+        self.demo.onboard_liftoff = self.make_onboard_liftoff()
+        for _ in range(43):
+            self.tick(camera_age=.075)
+        self.tick(start=True, camera_age=.075)
+        self.assertIsNotNone(self.demo.start_request_until)
+        for _ in range(3):
+            self.tick(camera_age=.075)
+        self.assertIsNone(self.demo.start_request_until)
+        self.tick()
+        self.assertTrue(self.demo.ready_to_start(self.now))
+        self.cf.send_packet.assert_not_called()
+
+    def test_liftoff_start_cancels_when_start_interlock_is_lost(self):
+        self.demo.onboard_liftoff = self.make_onboard_liftoff()
+        for _ in range(43):
+            self.tick(camera_age=.075)
+        self.tick(start=True, camera_age=.075)
+        self.assertIsNotNone(self.demo.start_request_until)
+        self.tick(start_allowed=False)
+        self.assertIsNone(self.demo.start_request_until)
+        self.tick()
+        self.cf.send_packet.assert_not_called()
 
     def test_onboard_liftoff_ignores_stale_and_duplicate_observations_and_records_handoff(self):
         liftoff = self.make_onboard_liftoff()
@@ -574,7 +609,7 @@ class HoverDemoTests(unittest.TestCase):
 
     def test_flight_window_waits_past_old_preflight_deadline_and_shows_each_phase(self):
         demo = Mock(phase='preflight', healthy_since=None, last_pose_s=8., rise_m=.08, pose=[0, 0, .04],
-                    trace=None, onboard_liftoff=None)
+                    trace=None, onboard_liftoff=None, start_request_until=None)
         demo.ready_to_start = Demo.ready_to_start.__get__(demo)
         phases = [('preflight', None), ('preflight', 5.), ('takeoff', 5.), ('hold', 5.),
                   ('land', 5.), ('stopping', 5.), ('landed', 5.)]

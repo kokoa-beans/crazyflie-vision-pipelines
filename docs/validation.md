@@ -8,7 +8,21 @@ In the API 6 powered capture, the first two 10 ms samples of the late taper drop
 
 In a desktop fixture with timing representative of the API 6 run, the ramp started at 360 ms and reached the example trim of 36,000 around 460 ms. With clearance at 471 ms and a rebased PID output of 35,600 available at 480 ms, release occurred at 481 ms after a final 160-unit step. Other checks covered a stationary start, missing camera agreement, a delayed iteration, losing feedback, and hitting the deadline before commands met. The fixture fixes the observed timing and example PID command. It does not predict the drone's motion under API 7.
 
-The patch applied and built for `cf2` on a clean Bitcraze 2026.08 checkout. Inspection of `cf2.bin` verified API 7, the 500 ms readback, the compiled guards, and the new slew rate. The desktop C checks passed with undefined-behavior sanitization, the Python suite ran 219 tests with one skip, and both archived height-comparison replays still rejected an injected 13 mm discrepancy. API 7 awaits its propellers-off check. [Bench instructions and telemetry](../aruco-positioning/docs/estimator_bench.md#onboard-liftoff-firmware)
+The patch applied and built for `cf2` on a clean Bitcraze 2026.08 checkout. Inspection of `cf2.bin` verified API 7, the 500 ms readback, the compiled guards, and the new slew rate. The desktop C checks passed with undefined-behavior sanitization, the Python suite ran 219 tests with one skip, and both archived height-comparison replays still rejected an injected 13 mm discrepancy. [Bench instructions and telemetry](../aruco-positioning/docs/estimator_bench.md#onboard-liftoff-firmware)
+
+### API 7 bench and powered tracking results
+
+Two December 6 props-off attempts ended on tracking loss at 379.779 and 75.874 ms. A later attempt passed with a contiguous pulse, zero on all four motor outputs, supervisor lock, and `deadline_expired` at 500.373 ms.
+
+The subsequent powered run accepted the takeoff request and compared two camera observations. It cut on `tracking_lost` at 180.012 ms, 75.912 ms after its last comparison. The next two position-eligible poses were more than 60 ms old when the host forwarded their position data, so the timed observation path withheld them. The applied collective was 60,000 up to the cut. The run recorded neither clearance nor ramp activity.
+
+### API 7 camera timing and start cue
+
+The powered run logged 130 forwarded preflight poses with a median host receipt-to-forward age of 35.0 ms and a p95 of 64.4 ms. In all 129 intervals, the prior pose aged past 60 ms before the next forwarding event. The previous cue recalculated readiness at that threshold, which caused flicker while the estimator remained settled.
+
+The onboard liftoff runner now decodes directly to grayscale and allows an explicit start request to wait up to 100 ms for a valid launch frame. The 60 ms launch age limit and firmware tracking limits still apply. A rejected frame, failed preflight, lost bench interlock, or expired wait cancels the request.
+
+Paired replay of 132 saved 1920×1080 JPEGs from three powered runs and one props-off run showed identical marker IDs and position-geometry acceptance. Across the 114 images screened for position in their source runs, median JPEG-to-pose time fell from 27.6 to 21.4 ms with two OpenCV threads. The largest absolute camera Z difference was under 0.001 mm. This offline replay excludes receiver queue, preview, and radio timing. The host update's live effect remains to be measured. The clean Python suite ran 222 tests with one skip.
 
 ## API 6 gradual thrust handoff
 

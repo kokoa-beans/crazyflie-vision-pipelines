@@ -228,6 +228,8 @@ def main(argv=None):
     usb.add_argument("--receive-mode", choices=("latest", "sequential"), default="latest",
                      help="continuous newest-frame receiver (default), or original sequential baseline")
     usb.add_argument("--opencv-threads", type=int, default=1, help="number of OpenCV worker threads")
+    usb.add_argument("--grayscale-decode", action="store_true",
+                     help="decode JPEGs directly to grayscale; saved originals stay unchanged")
     usb.add_argument("--max-host-frame-age-ms", type=float, default=200,
                      help="diagnostic limit since JPEG receipt; not sensor/camera latency")
     target = sub.add_parser("calibration-target", help="generate a checkerboard to display on the laptop")

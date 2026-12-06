@@ -146,7 +146,7 @@ class LatestReceiverTests(unittest.TestCase):
                 width=48, height=32, seconds=2, preview=True, rotate=0, track_marker=True,
                 save_first_frame=False, save_frame_every=1e-9, receive_mode='sequential',
                 calibration=Path('mock.json'), marker_mm=40, pose_min_edge_px=30,
-                pose_max_error_px=2, underside_angles=True, opencv_threads=2)
+                pose_max_error_px=2, underside_angles=True, opencv_threads=2, grayscale_decode=True)
             with patch.dict('os.environ', {'DISPLAY': 'mock'}), \
                     patch('webcam_bench.usb.usb_route', return_value={'source_address': '172.20.10.4'}), \
                     patch('webcam_bench.usb.http.client.HTTPConnection', return_value=connection), \
@@ -164,6 +164,8 @@ class LatestReceiverTests(unittest.TestCase):
             report = json.loads((args.output/'summary.json').read_text())
             set_threads.assert_called_once_with(2)
             self.assertEqual(report['opencv_threads'], 2)
+            self.assertEqual(report['jpeg_decode_mode'], 'grayscale')
+            self.assertEqual(tracker.observe.call_args.args[0].shape, (32, 48))
             for row in rows:
                 for field in ('jpeg_decode_and_rotate_ms', 'marker_detection_ms', 'pose_estimation_ms'):
                     self.assertGreaterEqual(row[field], 0.)
