@@ -41,6 +41,16 @@ Power-cycle the Crazyflie after each motor check to clear the latch. Each run pr
 
 The props-off modes save original stream JPEGs about once a second in `camera/samples/`. Each photo has a timestamp and detection status in `camera/frames.jsonl`. The session summary records the interval and number of photos saved. Use onboard telemetry to time short events such as a motor cutoff. The photos and raw logs stay in the local session folder.
 
+### Onboard pulse check
+
+Disconnect power and remove all four propellers. Secure the Crazyflie level on the stand with the tag visible. The test uses the same 100 ms onboard pulse firmware as the hover runner. Type **props removed**, wait for **READY**, and press **T** once. Keep clear of the motor shafts. The runner requests a motor stop as soon as it sees the pulse finish, with a 300 ms bench deadline if telemetry is missing. **Q** still requests an immediate stop.
+
+```bash
+python -B tools/aruco_hover_demo.py --bench liftoff --props-off --marker-mm 40
+```
+
+To pass, the firmware must acknowledge the request, the logs must show motor output and an uninterrupted pulse ending within the measured 100 ms limit at 10 ms resolution, and fresh telemetry must confirm zero motor output and a locked supervisor after the stop. The session summary records the pulse length from the first active sample to the next inactive sample. The check verifies the override and the stop sequence on the bench. Pad clearance and sliding require separate evidence. [Firmware details](#onboard-liftoff-firmware)
+
 ## Short ArUco-assisted hover demo
 
 The experimental runner uses one Crazyradio connection to feed position and request takeoff, a two-second hold, and landing. Center the underside tag under the drone with the printed top toward the nose. Use a level, stable launch surface that exposes the tag to the upward-facing phone at launch and touchdown. Keep the phone level and fixed, clear the flight area, and close other radio clients.

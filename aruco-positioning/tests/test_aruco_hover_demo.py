@@ -1,5 +1,6 @@
 """Run the complete demo state machine with synthetic camera and radio inputs."""
 
+from collections import deque
 import csv
 import io
 import json
@@ -600,7 +601,7 @@ class PropsOffBenchTests(unittest.TestCase):
                         self.assertEqual(guide.cue.call_args.args[0], 'SWEEP UP AND DOWN')
                     self.cf.high_level_commander.takeoff.assert_not_called()
 
-    def exercise_motor_bench(self, test, *, watchdog_works=True):
+    def exercise_motor_bench(self, test, *, watchdog_works=True, pulse_ms=100, expected_pass=True):
         last_heartbeat = None
         takeoff_at = None
         cut_at = None
@@ -628,6 +629,10 @@ class PropsOffBenchTests(unittest.TestCase):
             state.update({'supervisor.info': status, 'stabilizer.yaw': 0.})
             self.values.update(state=(self.now, state), motors=(self.now, (100,) * 4 if active else (0,) * 4),
                                variance=(self.now, (.001,) * 3))
+            if test == 'liftoff':
+                elapsed_ms = round((self.now - takeoff_at) * 1000) if takeoff_at is not None else -1
+                pulse_active = cut_at is None and 20 <= elapsed_ms < 20 + pulse_ms
+                self.values['liftoff'].append((self.now, round(self.now * 1000), int(pulse_active)))
 
         def sleep(seconds):
             self.now += seconds
@@ -651,16 +656,26 @@ class PropsOffBenchTests(unittest.TestCase):
 
         self.cf.supervisor.send_emergency_stop.side_effect = cut
         self.cf.supervisor.send_emergency_stop_watchdog.side_effect = heartbeat
-        self.cf.high_level_commander.takeoff.side_effect = takeoff
+        if test == 'liftoff':
+            self.values['liftoff'] = deque(maxlen=64)
+            self.demo.trace = LaunchTrace()
+            self.demo.trace.blocks['liftoff'] = dict(period_ms=10)
+            self.demo.onboard_liftoff = Mock(request=Mock(side_effect=takeoff), response=0)
+        else:
+            self.cf.high_level_commander.takeoff.side_effect = takeoff
         self.cf.extpos.send_extpos.side_effect = lambda *unused: self.values.update(input_s=self.now)
         sample_state()
         with (patch('aruco_hover_demo.time.monotonic', side_effect=lambda: self.now),
               patch('aruco_hover_demo.time.sleep', side_effect=sleep),
               patch('aruco_hover_demo.read_key', side_effect=key)):
             passed = run_motor_bench(self.demo, Mock(next=camera_row), self.radio, self.values, None, test, report)
-        self.cf.high_level_commander.takeoff.assert_called_once_with(.08, ASCENT_S)
+        if test == 'liftoff':
+            self.demo.onboard_liftoff.request.assert_called_once_with(.08, ASCENT_S)
+            self.cf.high_level_commander.takeoff.assert_not_called()
+        else:
+            self.cf.high_level_commander.takeoff.assert_called_once_with(.08, ASCENT_S)
         self.cf.high_level_commander.land.assert_not_called()
-        self.assertTrue(passed)
+        self.assertEqual(passed, expected_pass)
         self.assertTrue(report['supervisor_lock_observed'])
         self.assertTrue(report['zero_motor_pwm_observed'])
         return report
@@ -685,3 +700,32 @@ class PropsOffBenchTests(unittest.TestCase):
     def test_watchdog_without_stop_telemetry_fails(self):
         with self.assertRaisesRegex(RuntimeError, 'watchdog stop was not confirmed'):
             self.exercise_motor_bench('watchdog', watchdog_works=False)
+
+    def test_liftoff_bench_requires_props_off_and_enables_pulse_logging(self):
+        args = ['--bench', 'liftoff', '--marker-mm', '40']
+        with patch('sys.stdin.isatty', return_value=True), patch('sys.stderr'):
+            with self.assertRaises(SystemExit):
+                parse_args(args)
+            with self.assertRaises(SystemExit):
+                parse_args(args + ['--props-off', '--fly'])
+            bench = parse_args(args + ['--props-off'])
+        self.assertTrue(bench.onboard_liftoff)
+        self.assertTrue(bench.log_lift)
+
+    def test_liftoff_bench_cuts_after_observing_the_completed_pulse(self):
+        report = self.exercise_motor_bench('liftoff')
+        self.assertEqual(report['cut_trigger'], 'pulse_finished')
+        self.assertEqual(report['liftoff_pulse'], dict(observed_ms=100, sample_period_ms=10, contiguous=True))
+        self.cf.supervisor.send_emergency_stop.assert_called()
+        self.assertLess(self.now - self.demo.takeoff_host_s, .3)
+
+    def test_liftoff_bench_cuts_when_no_pulse_is_observed(self):
+        report = self.exercise_motor_bench('liftoff', pulse_ms=0, expected_pass=False)
+        self.assertEqual(report['cut_trigger'], 'pulse_bench_deadline')
+        self.assertIsNone(report['liftoff_pulse'])
+        self.cf.supervisor.send_emergency_stop.assert_called()
+
+    def test_liftoff_bench_rejects_a_pulse_beyond_the_tested_deadline(self):
+        report = self.exercise_motor_bench('liftoff', pulse_ms=120, expected_pass=False)
+        self.assertEqual(report['liftoff_pulse']['observed_ms'], 120)
+        self.assertIn('did not verify', report['error'])

@@ -50,6 +50,9 @@ FASTER_ASCENT_S = 2.
 HOLD_S = 2.
 DESCENT_S = 2.5
 STOP_CONFIRM_S = 2.5
+LIFTOFF_BENCH_DEADLINE_S = .30
+LIFTOFF_PULSE_LIMIT_MS = 100
+LIFTOFF_FIELD = 'stabilizer.liftPulse'
 CAN_FLY = (1 << 3)
 IN_FLIGHT = (1 << 4)
 LOCKED = (1 << 6)
@@ -59,7 +62,8 @@ MOTOR_FIELDS = tuple(f'motor.m{index}' for index in range(1, 5))
 LIFT_FIELDS = ('stateEstimate.z', 'ctrltarget.z', 'stabilizer.thrust', *MOTOR_FIELDS)
 LIFT_PERIOD_MS = 50
 BENCH_TITLES = {'axes': 'Vertical position check', 'manual': 'Manual stop check',
-                'tracking': 'Tracking-loss check', 'watchdog': 'Onboard watchdog check'}
+                'tracking': 'Tracking-loss check', 'watchdog': 'Onboard watchdog check',
+                'liftoff': 'Onboard liftoff pulse check'}
 
 
 class KeyboardCut(KeyboardInterrupt):
@@ -404,7 +408,7 @@ class Demo:
             return
         self.flying_seen |= bool(status & IN_FLIGHT)
         elapsed = now - self.phase_s
-        if self.phase == 'takeoff' and self.onboard_liftoff is not None:
+        if self.phase in ('takeoff', 'bench_motor') and self.onboard_liftoff is not None:
             self.onboard_liftoff.check_response(elapsed)
         if self.phase == 'bench_motor' and elapsed >= 6:
             raise TimeoutError('bench motor command reached its time limit')
@@ -491,6 +495,7 @@ def telemetry(cf, *, bench_samples=None, axes_diagnostics=False, lift_samples=No
                    'stabilizer.yaw', 'supervisor.info', 'locSrvZ.tick')
     variance_names = ('kalman.varPX', 'kalman.varPY', 'kalman.varPZ')
     values = dict(state=(None, {}), variance=(None, ()), motors=(None, ()), input_s=None, tick=None)
+    values['liftoff'] = deque(maxlen=64)
     if axes_diagnostics:
         available = cf.log.toc.get_element_by_complete_name
         diagnostic_names = tuple(name for name in ('stabilizer.rtStab', 'kalman.rtUpdate',
@@ -562,7 +567,10 @@ def telemetry(cf, *, bench_samples=None, axes_diagnostics=False, lift_samples=No
                                 lift=dict(period_ms=LIFT_PERIOD_MS, fields=LIFT_FIELDS))
 
             def on_optional(kind, stamp, data, config):
-                trace.record(kind, time.monotonic(), onboard_ms=stamp, **data)
+                now = time.monotonic()
+                if kind == 'liftoff':
+                    values['liftoff'].append((now, stamp, data[LIFTOFF_FIELD]))
+                trace.record(kind, now, onboard_ms=stamp, **data)
 
             def on_optional_error(kind, config, error):
                 trace.errors[kind] = str(error)
@@ -706,9 +714,34 @@ def observe_bench_stop(demo, camera, radio, values, fd, report, trigger_s, *, un
     return False
 
 
+def measure_liftoff_pulse(samples, request_s, period_ms):
+    """Measure one completed pulse using the adjacent onboard samples around its edges."""
+    last_idle = None
+    first_active = None
+    pulse_samples = []
+    for host_s, stamp, flag in tuple(samples):
+        if first_active is None:
+            if flag == 0:
+                last_idle = stamp
+            elif flag == 1 and host_s >= request_s and last_idle is not None:
+                first_active = stamp
+                pulse_samples = [last_idle, stamp]
+        else:
+            pulse_samples.append(stamp)
+            if flag == 0:
+                width = (stamp - first_active) & 0xFFFFFF
+                gaps = [(later - earlier) & 0xFFFFFF for earlier, later in zip(pulse_samples, pulse_samples[1:])]
+                return dict(observed_ms=width, sample_period_ms=period_ms,
+                            contiguous=all(gap == period_ms for gap in gaps))
+    return None
+
+
 def run_motor_bench(demo, camera, radio, values, fd, test, report, guide=None):
     cues = dict(manual='Press Q now.', tracking='COVER the tag and keep it covered.',
-                watchdog='Withholding watchdog keepalives. Keep the tag visible.')
+                watchdog='Withholding watchdog keepalives. Keep the tag visible.',
+                liftoff='Motors started. The pulse check will stop them automatically.')
+    if test == 'liftoff' and (demo.trace is None or 'liftoff' not in demo.trace.blocks):
+        raise RuntimeError('the liftoff bench requires onboard pulse telemetry')
     preflight_deadline = time.monotonic() + 30
     ready_shown = False
     last_miss_s = None
@@ -724,6 +757,10 @@ def run_motor_bench(demo, camera, radio, values, fd, test, report, guide=None):
                 if now >= preflight_deadline:
                     raise TimeoutError('bench preflight expired')
                 idle = demo.fresh(motor_s, .2) and not any(motors)
+                if test == 'liftoff':
+                    samples = values['liftoff']
+                    pulse_s, _, flag = samples[-1] if samples else (None, None, None)
+                    idle = idle and demo.fresh(pulse_s, .1) and flag == 0
                 ready = (idle and demo.healthy_since is not None and now - demo.healthy_since >= 2)
                 if ready and not ready_shown:
                     print('Bench ready. Press T once for the short motor test.', flush=True)
@@ -745,11 +782,24 @@ def run_motor_bench(demo, camera, radio, values, fd, test, report, guide=None):
                         'manual': ('STOP THE MOTORS', 'Click Stop, or press Q in the window or terminal.'),
                         'tracking': ('COVER THE TAG', 'Block the camera’s view from the side until UNCOVER appears.'),
                         'watchdog': ('WATCHDOG CHECK', 'Keep the tag visible while the Crazyflie stops on its own.'),
+                        'liftoff': ('CHECKING THE PULSE', 'Keep clear of the motors. The runner will stop them automatically.'),
                     }[test]
                     guide.cue(action, instruction, color='amber', feed='Motor output detected')
                 if test == 'watchdog':
                     trigger_s = time.monotonic()
                     report['cut_trigger'] = 'watchdog_keepalives_withheld'
+                    break
+            if test == 'liftoff' and demo.phase == 'bench_motor':
+                elapsed = now - demo.phase_s
+                pulse = measure_liftoff_pulse(values['liftoff'], demo.phase_s,
+                                              demo.trace.blocks['liftoff']['period_ms'])
+                pulse_finished = pulse is not None and demo.onboard_liftoff.response == 0
+                if pulse_finished or elapsed >= LIFTOFF_BENCH_DEADLINE_S:
+                    trigger_s = now
+                    report['liftoff_pulse'] = pulse
+                    report['cut_trigger'] = 'pulse_finished' if pulse_finished else 'pulse_bench_deadline'
+                    report['cut'] = demo.abort(report['cut_trigger'])
+                    demo.trace.record('stop', now, phase='bench_motor', reason=report['cut_trigger'])
                     break
             row = camera.next()
             if row and 'detected' in row.get('marker', {}):
@@ -776,6 +826,17 @@ def run_motor_bench(demo, camera, radio, values, fd, test, report, guide=None):
         return motor_started and (is_manual or is_cover) and observed
 
     observed = observe_bench_stop(demo, camera, radio, values, fd, report, trigger_s, guide=guide)
+    if test == 'liftoff':
+        pulse = report['liftoff_pulse']
+        if demo.onboard_liftoff.response != 0:
+            report['error'] = 'Liftoff bench: The firmware did not acknowledge the pulse request.'
+        elif pulse is None:
+            report['error'] = 'Liftoff bench: No complete pulse was observed before the bench stop.'
+        elif not pulse['contiguous'] or pulse['observed_ms'] > LIFTOFF_PULSE_LIMIT_MS:
+            report['error'] = 'Liftoff bench: The samples did not verify the pulse timing.'
+        elif not motor_started or not observed:
+            report['error'] = 'Liftoff bench: Motor start or zero output and supervisor lock could not be verified.'
+        return 'error' not in report
     if not observed:
         raise RuntimeError('watchdog stop was not confirmed by telemetry')
     demo.phase = 'killed'
@@ -1002,7 +1063,7 @@ def parse_args(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     modes = parser.add_mutually_exclusive_group()
     modes.add_argument('--fly', action='store_true', help='enable interactive flight mode')
-    modes.add_argument('--bench', choices=('axes', 'manual', 'tracking', 'watchdog'),
+    modes.add_argument('--bench', choices=tuple(BENCH_TITLES),
                        help='run one propellers-off check')
     modes.add_argument('--simulate-direct-liftoff', action='store_true',
                        help='simulate a full-thrust liftoff and height-control handoff without a camera or radio')
@@ -1025,6 +1086,9 @@ def parse_args(argv=None):
         parser.error('use --bench together with --props-off')
     if args.onboard_liftoff and not args.fly:
         parser.error('--onboard-liftoff requires --fly and compatible firmware')
+    if args.bench == 'liftoff':
+        args.onboard_liftoff = True
+        args.log_lift = True
     if args.bench and args.rise_cm is None:
         args.rise_cm = 8.
     if args.marker_mm is None and not args.simulate_direct_liftoff:

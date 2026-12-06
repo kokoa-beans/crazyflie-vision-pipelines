@@ -19,6 +19,8 @@ In two user-run sessions on December 5, 2026, the aircraft logged one `0 â†’ 1 â
 
 Motor PWM fell after the pulse and remained nonzero until the operator stop. The supervisor lock was observed in both sessions. The first session's ArUco trace recorded 7.47 cm of displacement on the launch-frame X axis before the stop. The onboard height estimate stayed below 1 cm throughout both attempts. Neither completed the hold. These observations establish the onboard override timing with the link active. Flight stability, pad-sliding prevention, and cutoff during link loss remain unverified.
 
+The dedicated propellers-off pulse check is software-verified with fake telemetry. It confirmed automatic stop on a complete pulse, fallback stop when a pulse is missing, and failure when the sampled pulse exceeds the tested duration. Replaying the two saved aircraft traces through the same measurement returned 90 and 100 ms. The clean positioning suite passed 207 tests with one skip. A user-run result for the new bench mode is pending. [Pulse check instructions](../aruco-positioning/docs/estimator_bench.md#onboard-pulse-check)
+
 ## Simulated direct-thrust liftoff
 
 In the synthetic 8 cm hover run, the full-thrust phase lasted 70 ms and handed off at 2.24 cm. The runner completed the hover and landing checks. The stalled-lift test stopped after 100 ms without a handoff. The clean positioning suite passed 200 tests with one skip. The model uses ideal vertical motion and exercises the runner with in-process telemetry. Pad sliding, actual thrust, and radio handoff behavior remain unmeasured. [Simulation command and model assumptions](../aruco-positioning/docs/estimator_bench.md#simulate-direct-thrust-at-liftoff)
