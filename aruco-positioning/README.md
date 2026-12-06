@@ -9,7 +9,7 @@ A fixed iPhone streams JPEGs to the laptop over a USB tether. The laptop tracks 
 | Print and measure a tag | [80 mm ArUco ID 1 print sheet](assets/webcam_marker_v1/aruco_id1_80mm_print.pdf). Print at actual size, keep the white border, and measure the black square. |
 | Watch the tag and record a camera-only sweep | [Upward-facing ArUco height test](docs/camera_benches.md#upward-facing-aruco-height-test) · [Bent-tag preview](docs/camera_benches.md#compare-the-bent-tag-position-estimate) |
 | Check the onboard position estimate and stop behavior | [Propellers-off bench](docs/estimator_bench.md#propellers-off-hover-checks) |
-| Review the ArUco height check for hover, launch telemetry, and offline liftoff simulation | [ArUco-assisted hover](docs/estimator_bench.md#short-aruco-assisted-hover-demo) · [Direct-thrust simulation](docs/estimator_bench.md#simulate-direct-thrust-at-liftoff) |
+| Review the ArUco height check, launch telemetry, and simulated delayed liftoff | [ArUco-assisted hover](docs/estimator_bench.md#short-aruco-assisted-hover-demo) · [Direct-thrust simulation](docs/estimator_bench.md#simulate-direct-thrust-at-liftoff) |
 | Check the onboard pulse and review its timing | [Propellers-off pulse check](docs/estimator_bench.md#onboard-pulse-check) · [Onboard pulse observations](../docs/validation.md#onboard-liftoff-hardware-observations) |
 | Check timing or try the upright-marker setup | [Camera-to-estimator timing](docs/estimator_bench.md#measure-camera-to-estimator-latency) · [Upright-marker bench](docs/estimator_bench.md#upright-marker-estimator-bench) |
 | Review saved footage without a printed tag | [Markerless motor-hub bench](docs/camera_benches.md#markerless-iphone-pose-bench) |

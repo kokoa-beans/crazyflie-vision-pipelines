@@ -92,7 +92,16 @@ From `aruco-positioning/`, run the vertical-only model with system Python.
 /usr/bin/python3 -B tools/aruco_hover_demo.py --simulate-direct-liftoff --rise-cm 8
 ```
 
-The model applies full thrust until it clears 2 cm or reaches its 100 ms cutoff. Clearing the threshold hands control to the simulated height controller. The same runner then checks the target height, hold, and touchdown. `summary.json` records the simulated thrust duration, handoff height, and outcome. The model assumes 8 m/s² net upward acceleration at full thrust and omits pad friction and attitude. Its settings describe the model only.
+The model applies full thrust until it clears 2 cm or reaches its cutoff, which defaults to 100 ms. Clearing the threshold hands control to the simulated height controller. The same runner then checks the target height, hold, and touchdown. The model assumes 8 m/s² net upward acceleration at full thrust and omits pad friction and attitude.
+
+Use `--sim-pad-delay-ms` to hold the model on the pad at the start of the boost and `--sim-boost-limit-ms` to vary the simulated cutoff. Both use 10 ms increments. For example, this model clears 2 cm at 190 ms with a 220 ms cutoff and a 120 ms pad delay. The same pad delay with the default cutoff ends the simulation before liftoff.
+
+```bash
+/usr/bin/python3 -B tools/aruco_hover_demo.py --simulate-direct-liftoff --rise-cm 8 \
+  --sim-pad-delay-ms 120 --sim-boost-limit-ms 220
+```
+
+`summary.json` records the model settings, `boost_seconds`, `handoff_rise_cm`, and `hold_completed`. A missing handoff height means the simulation stopped before confirming clearance. The simulated duration describes only the assumed model and pad delay.
 
 The simulation opens no camera or radio connection. The aircraft flight mode uses its onboard height controller by default. A real direct-thrust pulse needs an onboard cutoff because the last radio setpoint can remain active after the laptop loses the link. [Bitcraze commander and watchdog behavior](https://www.bitcraze.io/documentation/repository/crazyflie-firmware/master/functional-areas/sensor-to-control/commanders_setpoints/)
 

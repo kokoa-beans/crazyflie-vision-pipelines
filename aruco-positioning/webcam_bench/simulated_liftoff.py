@@ -4,12 +4,17 @@ from types import SimpleNamespace
 
 
 class SimulatedLiftoff:
-    STEP_S = .01
-    BOOST_STEPS = 10
+    STEP_MS = 10
+    STEP_S = STEP_MS / 1000
+    DEFAULT_BOOST_LIMIT_MS = 100
+    MAX_TIMING_MS = 1000
     CLEARANCE_M = .02
 
-    def __init__(self, full_thrust_acceleration_m_s2=8.):
+    def __init__(self, full_thrust_acceleration_m_s2=8., *, pad_delay_ms=0,
+                 boost_limit_ms=DEFAULT_BOOST_LIMIT_MS):
         self.full_thrust_acceleration_m_s2 = full_thrust_acceleration_m_s2
+        self.pad_delay_ms = pad_delay_ms
+        self.boost_limit_ms = boost_limit_ms
         self.now = 0.
         self.height_m = self.velocity_m_s = self.peak_m = 0.
         self.max_thrust_fraction = self.boost_seconds = 0.
@@ -42,15 +47,16 @@ class SimulatedLiftoff:
         self._step_index = index
         self.now = index * self.STEP_S
         if self._boost_start_index is not None:
-            steps = index - self._boost_start_index
-            self.boost_seconds = steps * self.STEP_S
+            elapsed_ms = (index - self._boost_start_index) * self.STEP_MS
+            self.boost_seconds = elapsed_ms / 1000
             self.max_thrust_fraction = 1.
-            self._integrate(self.full_thrust_acceleration_m_s2)
+            if elapsed_ms > self.pad_delay_ms:
+                self._integrate(self.full_thrust_acceleration_m_s2)
             if self.height_m >= self.CLEARANCE_M:
                 self.handoff_rise_cm = self.height_m * 100
                 self._boost_start_index = None
                 self._height_control = True
-            elif steps >= self.BOOST_STEPS:
+            elif elapsed_ms >= self.boost_limit_ms:
                 self.stop()
                 raise RuntimeError('simulated thrust pulse ended before confirming lift')
             return

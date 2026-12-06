@@ -1082,7 +1082,8 @@ def run_simulated_liftoff(rise_m, loss_seconds, *, ascent_s=ASCENT_S, simulator=
         outcome.update(status='simulation_failed', error=str(error))
     outcome.update(phase=demo.phase, hold_completed=demo.held, peak_rise_cm=sim.peak_m * 100,
                    max_thrust_fraction=sim.max_thrust_fraction, boost_seconds=sim.boost_seconds,
-                   handoff_rise_cm=sim.handoff_rise_cm)
+                   handoff_rise_cm=sim.handoff_rise_cm, sim_pad_delay_ms=sim.pad_delay_ms,
+                   sim_boost_limit_ms=sim.boost_limit_ms)
     return outcome
 
 
@@ -1094,6 +1095,10 @@ def parse_args(argv=None):
                        help='run one propellers-off check')
     modes.add_argument('--simulate-direct-liftoff', action='store_true',
                        help='simulate a full-thrust liftoff and height-control handoff without a camera or radio')
+    parser.add_argument('--sim-pad-delay-ms', type=int,
+                        help='hold the model at its starting height during this opening part of the boost')
+    parser.add_argument('--sim-boost-limit-ms', type=int,
+                        help='set the simulated thrust cutoff independently of the lift threshold')
     parser.add_argument('--props-off', action='store_true', help='confirm all four propellers are removed')
     parser.add_argument('--no-cue-window', action='store_true', help='show bench instructions in the terminal only')
     parser.add_argument('--record-video', action='store_true', help='save a timestamped camera video in the session folder')
@@ -1109,6 +1114,15 @@ def parse_args(argv=None):
     parser.add_argument('--loss-seconds', type=float, default=.5, help='tracking-loss cutoff in seconds')
     parser.add_argument('--output', type=Path)
     args = parser.parse_args(argv)
+    for option, value, minimum in (('--sim-pad-delay-ms', args.sim_pad_delay_ms, 0),
+                                   ('--sim-boost-limit-ms', args.sim_boost_limit_ms, SimulatedLiftoff.STEP_MS)):
+        if value is None:
+            continue
+        if not args.simulate_direct_liftoff:
+            parser.error(f'{option} requires --simulate-direct-liftoff')
+        if not minimum <= value <= SimulatedLiftoff.MAX_TIMING_MS or value % SimulatedLiftoff.STEP_MS:
+            parser.error(f'{option} must be between {minimum} and {SimulatedLiftoff.MAX_TIMING_MS} ms '
+                         f'in {SimulatedLiftoff.STEP_MS} ms increments')
     if bool(args.bench) != args.props_off:
         parser.error('use --bench together with --props-off')
     if args.onboard_liftoff and not args.fly:
@@ -1148,8 +1162,11 @@ def main():
                   supervisor_lock_observed=False)
     guide = HoverGuide(output, args.bench) if (args.bench or args.fly) and not args.no_cue_window else None
     if args.simulate_direct_liftoff:
+        model = SimulatedLiftoff(pad_delay_ms=args.sim_pad_delay_ms or 0,
+                                 boost_limit_ms=args.sim_boost_limit_ms or SimulatedLiftoff.DEFAULT_BOOST_LIMIT_MS)
         report = dict(rise_cm=args.rise_cm, ascent_seconds=args.ascent_s,
-                      **run_simulated_liftoff(args.rise_cm / 100, args.loss_seconds, ascent_s=args.ascent_s))
+                      **run_simulated_liftoff(args.rise_cm / 100, args.loss_seconds, ascent_s=args.ascent_s,
+                                             simulator=model))
     elif args.fly or args.bench:
         try:
             report['radio_uri'] = args.uri

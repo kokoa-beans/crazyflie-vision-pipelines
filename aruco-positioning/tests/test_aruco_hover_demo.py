@@ -59,6 +59,21 @@ class SimulatedLiftoffTests(unittest.TestCase):
         self.assertIsNone(result['handoff_rise_cm'])
         self.assertFalse(model.height_control_active)
 
+    def test_delayed_lift_times_out_at_shorter_limit_and_hands_off_at_clearance_with_longer_limit(self):
+        short = SimulatedLiftoff(pad_delay_ms=120)
+        result = run_simulated_liftoff(.08, .5, simulator=short)
+        self.assertEqual(result['status'], 'simulation_failed')
+        self.assertEqual(result['boost_seconds'], .1)
+        self.assertIsNone(result['handoff_rise_cm'])
+
+        longer = SimulatedLiftoff(pad_delay_ms=120, boost_limit_ms=220)
+        result = run_simulated_liftoff(.08, .5, simulator=longer)
+        self.assertEqual(result['status'], 'simulated')
+        self.assertEqual(result['boost_seconds'], .19)
+        self.assertGreaterEqual(result['handoff_rise_cm'], 2.)
+        self.assertTrue(result['hold_completed'])
+        self.assertEqual(result['phase'], 'landed')
+
     def test_direct_thrust_mode_excludes_hardware_modes(self):
         args = ['--simulate-direct-liftoff', '--rise-cm', '8']
         self.assertTrue(parse_args(args).simulate_direct_liftoff)
@@ -66,6 +81,21 @@ class SimulatedLiftoffTests(unittest.TestCase):
             for hardware_mode in (['--fly'], ['--bench', 'manual', '--props-off']):
                 with self.subTest(mode=hardware_mode), self.assertRaises(SystemExit):
                     parse_args(args + hardware_mode)
+
+    def test_simulated_boost_settings_require_simulation_and_valid_timing(self):
+        simulated = ['--simulate-direct-liftoff', '--rise-cm', '8']
+        settings = ['--sim-pad-delay-ms', '120', '--sim-boost-limit-ms', '220']
+        args = parse_args(simulated + settings)
+        self.assertEqual((args.sim_pad_delay_ms, args.sim_boost_limit_ms), (120, 220))
+        with patch('sys.stdin.isatty', return_value=True), patch('sys.stderr'):
+            for hardware in (['--fly'], ['--bench', 'manual', '--props-off']):
+                for tuning in (settings[:2], settings[2:]):
+                    with self.subTest(hardware=hardware, tuning=tuning), self.assertRaises(SystemExit):
+                        parse_args(hardware + ['--marker-mm', '40', '--rise-cm', '8'] + tuning)
+            for tuning in (['--sim-pad-delay-ms', '-10'], ['--sim-boost-limit-ms', '0'],
+                           ['--sim-boost-limit-ms', '25'], ['--sim-boost-limit-ms', '1010']):
+                with self.subTest(tuning=tuning), self.assertRaises(SystemExit):
+                    parse_args(simulated + tuning)
 
 
 class LiftTelemetryTests(unittest.TestCase):
