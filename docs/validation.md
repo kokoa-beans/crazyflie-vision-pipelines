@@ -25,6 +25,12 @@ The operator reported a props-off pass. The original image received by the lapto
 
 A separate December 6 run used an 8 cm target and returned `deadline_expired`. The firmware started the boost 9.776 ms after acceptance and stopped it at 100.487 ms, for a 90.711 ms commanded boost. Three usable camera payloads reached the laptop between the request and the earliest possible cutoff. Their tag-height estimates ranged from −3.05 to −2.89 mm relative to the launch reference, below the 10 mm clearance threshold. These timestamps describe payload receipt. The run saved no detailed onboard height or motor PWM trace. The supervisor lock was observed, and the runner recorded no confirmed clearance or hover entry.
 
+### Longer-boost sensitivity
+
+Four earlier height-controlled runs saved ten radio samples each during the first 0.5 seconds after the host takeoff request. The onboard estimates varied by at most 1.8 mm within a run. Across those windows, the nominal controller output was 35,512–36,389 command units. The data cover reported commands and estimated height.
+
+In the vertical simulation, a 50 ms delay before motion produced clearance at 130 ms with a 150 ms deadline. A 120 ms delay produced clearance at 200 ms with a 220 ms deadline. Both scenarios expired at 100 ms with the shorter deadline. With 30 ms of modeled camera delivery delay and immediate motion, the existing flight envelope stopped boost at 100 ms under both longer deadlines. These are synthetic sensitivity checks with 10 ms steps and assumed acceleration. They leave the aircraft's effective boost duration undetermined.
+
 ## ArUco height confirmation before hover
 
 Offline tests exercised steady height confirmation, recovery after a rejected frame, tracking loss, and landing when the camera height fluctuates or the onboard estimate still shows vertical movement. Both 8 cm and 25 cm runs completed in the vertical-only model. The clean positioning suite passed 211 tests with one skip. The height thresholds and dwell time have only been exercised in software. [Hover runner guide](../aruco-positioning/docs/estimator_bench.md#short-aruco-assisted-hover-demo)
