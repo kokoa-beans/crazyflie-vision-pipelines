@@ -14,7 +14,15 @@ The patch applied and built for `cf2` on a clean Bitcraze 2026.08 checkout at `5
 
 The December 6 user-run bench verified the API 6 and 500 ms readbacks. Firmware reported `deadline_expired` at 500.170 ms after acceptance. The packet trace showed a contiguous pulse at 10 ms sampling resolution, followed by zero motor PWM and supervisor lock. The launch trace contained no laptop stop command.
 
-The new 10 ms telemetry block recorded the applied collective, nominal controller thrust, target height, and target vertical speed together. All 50 pulse-active samples reported an applied collective of 60,000, and the first pulse-off sample reported zero. Firmware logged 14 matched height comparisons, with a median absolute difference of 0.22 mm. The first arrived at 61.687 ms after acceptance, 13.313 ms within the initial 75 ms tracking window. Clearance remained unconfirmed on the stand, so the taper was inactive. The powered transition awaits validation.
+The new 10 ms telemetry block recorded the applied collective, nominal controller thrust, target height, and target vertical speed together. All 50 pulse-active samples reported an applied collective of 60,000, and the first pulse-off sample reported zero. Firmware logged 14 matched height comparisons, with a median absolute difference of 0.22 mm. The first arrived at 61.687 ms after acceptance, 13.313 ms within the initial 75 ms tracking window. Clearance remained unconfirmed on the stand, so the taper was inactive. [Subsequent powered run](#api-6-powered-handoff-and-tracking-cut)
+
+### API 6 powered handoff and tracking cut
+
+The December 6 powered test used an 8 cm target and the default 2.5 s ascent. Firmware reported `clearance_confirmed` at 470.709 ms and ended the boost at 500.332 ms after acceptance. At successive 10 ms onboard log samples around the switch, the applied collective was 60,000, 49,554, 34,849, and 33,365. The final value matched the PID output. The new vertical reference was active before the first drop in collective. The target at that point was 4.0 cm and rising at 0.28 m/s.
+
+After the blend, the PID command continued down to about 29,600. Near 0.60 s after the request, the reference was asking for 5.5 cm with almost zero vertical speed, while the onboard estimate was at 6.4 cm and still climbing at 0.24 m/s. The onboard height peaked near 7.6 cm, then fell to about 2.2 cm before rising again. The upward-facing video shows the tag receding, approaching again, and moving partly out of frame. The video cannot resolve contact with the stand.
+
+The first rejected frame after the last accepted pose reported a large reprojection error. Subsequent images lost the tag. The host cut on `ArUco position timed out` about 1.35 s after the request, 510.1 ms after the last accepted camera payload. Four zero motor outputs and supervisor lock followed. The run exercised the gradual handoff on hardware and recorded no hover entry.
 
 ## API 5 liftoff height timing
 
