@@ -4,9 +4,20 @@ This record includes software checks, simulator results, and user-run physical b
 
 ## Onboard liftoff firmware
 
-Desktop C assertions passed for the 100 ms request deadline, the rise and speed cutoffs, non-finite estimates, and cancellation when eligibility or controller readiness is lost. The CrazySim fork's `cf2` target compiled and linked with the changed commander, localization, and stabilizer code. The compatibility build adapted the motor guard and include context to that fork. GitHub DNS resolution and the unavailable ARM toolchain blocked a build against the official 2026.08 checkout. No aircraft firmware was flashed and no physical cutoff or hover was measured. [Firmware notes and patch](../aruco-positioning/docs/estimator_bench.md#onboard-liftoff-firmware)
+Desktop C assertions passed for the 100 ms request deadline, the rise and speed cutoffs, non-finite estimates, and cancellation when eligibility or controller readiness is lost. The CrazySim fork's `cf2` target compiled and linked with the changed commander, localization, and stabilizer code. The compatibility build adapted the motor guard and include context to that fork. GitHub DNS resolution and the unavailable ARM toolchain blocked a local build against the official 2026.08 checkout during implementation. [Firmware notes and patch](../aruco-positioning/docs/estimator_bench.md#onboard-liftoff-firmware)
 
 The clean positioning suite passed 203 tests with one skip. The new tests covered the firmware version gate, hardware-mode flag, one-shot request, and mismatched or rejected replies. The installed cflib also encoded the request and handled a matching reply using a fake transport.
+
+### Onboard liftoff hardware observations
+
+In two user-run sessions on December 5, 2026, the aircraft logged one `0 → 1 → 0` pulse before the operator pressed the terminal stop key. Preflight photos show propellers attached in both sessions. The pulse measurements use onboard timestamps from 10 ms samples. Pulse length is the interval from the first active sample to the first subsequent inactive sample. Both edges fall between adjacent samples.
+
+| Local session start | Active pulse samples | First active to first inactive | Host time from request to operator stop | First all-zero PWM sample after stop request |
+| --- | ---: | ---: | ---: | ---: |
+| 23:40:38 | 9 | 90 ms | 3.91 s | 63 ms |
+| 23:42:35 | 10 | 100 ms | 1.23 s | 31 ms |
+
+Motor PWM fell after the pulse and remained nonzero until the operator stop. The supervisor lock was observed in both sessions. The first session's ArUco trace recorded 7.47 cm of displacement on the launch-frame X axis before the stop. The onboard height estimate stayed below 1 cm throughout both attempts. Neither completed the hold. These observations establish the onboard override timing with the link active. Flight stability, pad-sliding prevention, and cutoff during link loss remain unverified.
 
 ## Simulated direct-thrust liftoff
 
