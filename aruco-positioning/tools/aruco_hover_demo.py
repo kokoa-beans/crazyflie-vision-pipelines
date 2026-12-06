@@ -56,6 +56,7 @@ DESCENT_S = 2.5
 STOP_CONFIRM_S = 2.5
 LIFTOFF_PULSE_LIMIT_MS = 500
 LIFTOFF_PULSE_LIMIT_US = LIFTOFF_PULSE_LIMIT_MS * 1000
+LIFTOFF_CUTOFF_TELEMETRY_TOLERANCE_US = 2_000
 LIFTOFF_STATUS_TIMEOUT_S = (LIFTOFF_PULSE_LIMIT_MS + 200) / 1000
 LIFTOFF_TRACE_SAMPLES = 96
 LIFTOFF_FIELD = 'stabilizer.liftPulse'
@@ -503,7 +504,7 @@ class OnboardLiftoff:
     """One takeoff request to firmware that owns the thrust limit and handoff."""
 
     API_PARAM = 'hlCommander.liftPulseApi'
-    API_VERSION = '5'
+    API_VERSION = '6'
     LIMIT_PARAM = 'hlCommander.liftLimitMs'
     COMMAND = 0x70
     FRAME_COMMAND = 0x71
@@ -584,13 +585,17 @@ class OnboardLiftoff:
             return
         if start_us != LIFTOFF_TIME_UNSET and not start_us <= end_us:
             return
-        if result == 2 and not (start_us < clear_us == end_us < LIFTOFF_PULSE_LIMIT_US):
+        if clear_us != LIFTOFF_TIME_UNSET and not (start_us < clear_us <= end_us
+                                                   and clear_us < LIFTOFF_PULSE_LIMIT_US):
+            return
+        if result == 2 and (clear_us == LIFTOFF_TIME_UNSET
+                            or end_us > LIFTOFF_PULSE_LIMIT_US + LIFTOFF_CUTOFF_TELEMETRY_TOLERANCE_US):
             return
         self.terminal = dict(outcome=LIFTOFF_TERMINAL[result], telemetry_received_host_s=received_s,
                              telemetry_onboard_ms=stamp, acceptance_elapsed_us=0,
                              boost_start_elapsed_us=None if start_us == LIFTOFF_TIME_UNSET else start_us,
                              boost_end_elapsed_us=end_us,
-                             clearance_elapsed_us=clear_us if result == 2 else None)
+                             clearance_elapsed_us=None if clear_us == LIFTOFF_TIME_UNSET else clear_us)
 
     def on_comparison(self, stamp, data):
         received_s = self.clock()
@@ -626,7 +631,8 @@ class OnboardLiftoff:
 
     def summary(self, hover_entry_host_s):
         terminal = self.terminal
-        report = dict(boost_limit_ms=LIFTOFF_PULSE_LIMIT_MS, firmware_limit_verified=True,
+        report = dict(firmware_api=int(self.API_VERSION), boost_limit_ms=LIFTOFF_PULSE_LIMIT_MS,
+                      firmware_limit_verified=True,
                       request_host_s=self.request_s,
                       acknowledged_host_s=self.ack_s,
                       camera_launch_height_m=self.camera_launch_height_m,
@@ -638,6 +644,8 @@ class OnboardLiftoff:
             return report
         report['boost_to_clearance_s'] = (terminal['clearance_elapsed_us'] -
                                           terminal['boost_start_elapsed_us']) / 1_000_000
+        report['clearance_to_boost_end_s'] = (terminal['boost_end_elapsed_us'] -
+                                               terminal['clearance_elapsed_us']) / 1_000_000
         if hover_entry_host_s is not None and self.ack_s is not None:
             offset_s = terminal['boost_end_elapsed_us'] / 1_000_000
             latest_handoff = min(self.ack_s + offset_s, terminal['telemetry_received_host_s'])
@@ -1027,7 +1035,8 @@ def run_motor_bench(demo, camera, radio, values, fd, test, report, guide=None):
             report['error'] = 'Liftoff bench: The firmware did not report a deadline cutoff.'
         elif (pulse is None or not pulse['contiguous'] or pulse['observed_ms'] > LIFTOFF_PULSE_LIMIT_MS
               or terminal['boost_start_elapsed_us'] is None
-              or not LIFTOFF_PULSE_LIMIT_US <= terminal['boost_end_elapsed_us'] <= LIFTOFF_PULSE_LIMIT_US + 2000):
+              or not LIFTOFF_PULSE_LIMIT_US <= terminal['boost_end_elapsed_us']
+              <= LIFTOFF_PULSE_LIMIT_US + LIFTOFF_CUTOFF_TELEMETRY_TOLERANCE_US):
             report['error'] = 'Liftoff bench: The samples did not verify the pulse timing.'
         elif not motor_started or not observed:
             report['error'] = 'Liftoff bench: Motor start or zero output and supervisor lock could not be verified.'

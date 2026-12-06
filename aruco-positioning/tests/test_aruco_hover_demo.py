@@ -124,13 +124,23 @@ class LiftTelemetryTests(unittest.TestCase):
         module = ModuleType('cflib.crazyflie.log')
         module.LogConfig = Mock(side_effect=lambda name, period: Mock())
         cf = Mock()
-        cf.log.toc.toc = {'stabilizer': {'roll': SimpleNamespace(ctype='float', pytype='<f')}}
+        float_element = SimpleNamespace(ctype='float', pytype='<f')
+        cf.log.toc.toc = {
+            'stabilizer': dict(roll=float_element, liftPulse=SimpleNamespace(ctype='uint8_t', pytype='<B'),
+                               liftCmd=float_element, thrust=float_element),
+            'ctrltarget': dict(z=float_element, vz=float_element),
+        }
         cf.param.values = {'stabilizer': {'controller': '1'}}
         trace = LaunchTrace()
+        lift_data = {'stabilizer.liftPulse': 1, 'stabilizer.liftCmd': 48000., 'stabilizer.thrust': 36000.,
+                     'ctrltarget.z': .04, 'ctrltarget.vz': .32}
         with patch.dict(sys.modules, {module.__name__: module}), \
                 patch('aruco_hover_demo.time.monotonic', return_value=100.25):
             with telemetry(cf, lift_samples=[], trace=trace) as values:
                 self.assertEqual(module.LogConfig.call_args.args, ('ArUco attitude', 50))
+                lift = cf.log.add_config.call_args_list[-2].args[0]
+                self.assertEqual([call.args[0] for call in lift.add_variable.call_args_list], list(lift_data))
+                lift.data_received_cb.add_callback.call_args.args[0](123, lift_data, lift)
                 attitude = cf.log.add_config.call_args.args[0]
                 attitude.add_variable.assert_called_once_with('stabilizer.roll')
                 attitude.data_received_cb.add_callback.call_args.args[0](123, {'stabilizer.roll': 2.5}, attitude)
@@ -141,9 +151,12 @@ class LiftTelemetryTests(unittest.TestCase):
         with TemporaryDirectory() as directory:
             output = Path(directory)
             trace.save(output, report)
-            packet, attitude = [json.loads(line) for line in (output / 'launch_telemetry.jsonl').read_text().splitlines()]
+            packet, lift, attitude = [json.loads(line) for line in
+                                      (output / 'launch_telemetry.jsonl').read_text().splitlines()]
             inventory = json.loads((output / 'telemetry_inventory.json').read_text())
         self.assertEqual(packet['capture_index'], 7)
+        self.assertEqual({field: lift[field] for field in lift_data}, lift_data)
+        self.assertEqual(lift['onboard_ms'], 123)
         self.assertEqual(attitude['stabilizer.roll'], 2.5)
         self.assertEqual(attitude['seconds_from_takeoff'], .25)
         self.assertIn('controller.roll', inventory['missing_fields'])
@@ -209,7 +222,7 @@ class HoverDemoTests(unittest.TestCase):
         self.assertEqual(self.demo.phase, 'takeoff')
 
     def test_onboard_liftoff_requires_matching_firmware_api(self):
-        for field, version in ((None, None), (Mock(), '2'), (Mock(), '3'), (Mock(), '4')):
+        for field, version in ((None, None), (Mock(), '2'), (Mock(), '3'), (Mock(), '4'), (Mock(), '5')):
             with self.subTest(version=version):
                 self.cf.param.toc.get_element_by_complete_name.return_value = field
                 self.cf.param.get_value.return_value = version
@@ -218,8 +231,8 @@ class HoverDemoTests(unittest.TestCase):
         self.cf.send_packet.assert_not_called()
 
     def test_onboard_liftoff_rejects_missing_or_mismatched_firmware_limit(self):
-        for values, error in (({OnboardLiftoff.API_PARAM: '5'}, 'does not report its onboard liftoff limit'),
-                              ({OnboardLiftoff.API_PARAM: '5', OnboardLiftoff.LIMIT_PARAM: '100'},
+        for values, error in (({OnboardLiftoff.API_PARAM: '6'}, 'does not report its onboard liftoff limit'),
+                              ({OnboardLiftoff.API_PARAM: '6', OnboardLiftoff.LIMIT_PARAM: '100'},
                                'firmware reports a 100 ms liftoff limit')):
             with self.subTest(values=values):
                 self.cf.param.toc.get_element_by_complete_name.side_effect = values.get
@@ -232,7 +245,7 @@ class HoverDemoTests(unittest.TestCase):
         crtp = ModuleType('cflib.crtp.crtpstack')
         crtp.CRTPPacket = SimpleNamespace
         crtp.CRTPPort = SimpleNamespace(SETPOINT_HL=8)
-        self.cf.param.get_value.side_effect = {OnboardLiftoff.API_PARAM: '5',
+        self.cf.param.get_value.side_effect = {OnboardLiftoff.API_PARAM: '6',
                                              OnboardLiftoff.LIMIT_PARAM: '500'}.__getitem__
         with patch.dict(sys.modules, {crtp.__name__: crtp}):
             return OnboardLiftoff(self.cf, clock=lambda: self.now)
@@ -319,10 +332,13 @@ class HoverDemoTests(unittest.TestCase):
         self.now = 1.490
         liftoff.on_status(85, dict(zip(LIFTOFF_REPORT_FIELDS, (nonce ^ 1, 2, 1_000, 470_000, 470_000))))
         self.assertIsNone(liftoff.terminal)
-        liftoff.on_status(85, dict(zip(LIFTOFF_REPORT_FIELDS, (nonce, 2, 1_000, 470_000, 470_000))))
+        liftoff.on_status(85, dict(zip(LIFTOFF_REPORT_FIELDS, (nonce, 2, 1_000, 510_000, 450_000))))
+        self.assertIsNone(liftoff.terminal)
+        liftoff.on_status(85, dict(zip(LIFTOFF_REPORT_FIELDS, (nonce, 2, 1_000, 470_000, 450_000))))
         liftoff.require_clearance(.5)
         summary = liftoff.summary(3.7)
-        self.assertEqual(summary['boost_to_clearance_s'], .469)
+        self.assertEqual(summary['boost_to_clearance_s'], .449)
+        self.assertEqual(summary['clearance_to_boost_end_s'], .020)
         self.assertEqual(summary['boost_limit_ms'], 500)
         self.assertTrue(summary['firmware_limit_verified'])
         low, high = summary['handoff_to_hover_host_bounds_s']

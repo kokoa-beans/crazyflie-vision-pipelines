@@ -7,7 +7,8 @@ from collections import Counter
 # The radio allows 26 variable bytes per packet. Keep each group below that
 # limit and use slower rates for signals that change less often.
 DIAGNOSTIC_BLOCKS = (
-    ('liftoff', 10, ('stabilizer.liftPulse',)),
+    ('liftoff', 10, ('stabilizer.liftPulse', 'stabilizer.liftCmd', 'stabilizer.thrust',
+                     'ctrltarget.z', 'ctrltarget.vz')),
     ('attitude', 50, ('stabilizer.roll', 'stabilizer.pitch', 'controller.roll', 'controller.pitch',
                       'controller.rollRate', 'controller.pitchRate')),
     ('targets', 100, ('ctrltarget.x', 'ctrltarget.y', 'ctrltarget.roll', 'ctrltarget.pitch',
@@ -39,6 +40,8 @@ class LaunchTrace:
         for name, period, fields in DIAGNOSTIC_BLOCKS:
             supported = tuple(field for field in fields if field in self.inventory)
             self.missing.extend(field for field in fields if field not in self.inventory)
+            if name == 'liftoff' and 'stabilizer.liftPulse' not in self.inventory:
+                continue
             if sum(struct.calcsize(elements[field].pytype) for field in supported) > 26:
                 self.errors[name] = 'The firmware fields exceed the radio packet size.'
             elif supported:

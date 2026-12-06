@@ -32,8 +32,89 @@ static void recordSamples(liftoffPulse_t* pulse, uint32_t firstUs, uint32_t last
   }
 }
 
+static void testHandoff(void)
+{
+  // Approximate the API 5 run's height and speed at its recorded clearance.
+  const uint32_t clearanceUs = 461759;
+  const float heightM = 0.038f;
+  const float speedM_s = 0.358f;
+  const float targetM = 0.08f;
+  liftoffHandoff_t handoff = liftoffHandoffStart(clearanceUs, heightM, speedM_s, -0.002f, targetM, 2.5f);
+  float height, speed, collective;
+  liftoffHandoffReference(&handoff, 0.f, &height, &speed);
+  assert(height == heightM && speed == speedM_s);
+  float lastHeight = height;
+  for (unsigned ms = 1; ms <= 2100; ms++) {
+    liftoffHandoffReference(&handoff, ms * .001f, &height, &speed);
+    assert(height >= lastHeight - 1e-7f && height <= targetM + 1e-7f);
+    assert(speed >= 0.f && speed <= speedM_s);
+    lastHeight = height;
+  }
+  assert(fabsf(height - targetM) < 1e-7f && speed == 0.f);
+
+  liftoffPulse_t pulse = {.result = liftoffTapering, .confirmedUs = clearanceUs};
+  assert(handoff.blendEndUs - clearanceUs <= 25000);
+  assert(liftoffHandoffOutput(&pulse, &handoff, clearanceUs, false, 24074.f, &collective));
+  assert(collective == LIFTOFF_FULL_COLLECTIVE);
+  const uint32_t feedbackUs = clearanceUs + 7000;
+  assert(liftoffHandoffOutput(&pulse, &handoff, feedbackUs, true, 36000.f, &collective));
+  assert(collective == LIFTOFF_FULL_COLLECTIVE);
+  const uint32_t halfwayUs = (feedbackUs + handoff.blendEndUs) / 2;
+  assert(liftoffHandoffOutput(&pulse, &handoff, halfwayUs, true, 36000.f, &collective));
+  assert(fabsf(collective - 48000.f) < 2.f);
+  assert(!liftoffHandoffOutput(&pulse, &handoff, handoff.blendEndUs, true, 36000.f, &collective));
+  assert(pulse.result == liftoffConfirmed && pulse.endUs == handoff.blendEndUs);
+  assert(pulse.confirmedUs == clearanceUs);
+
+  // Clear late enough that the deadline truncates the taper.
+  handoff = liftoffHandoffStart(480000, .028f, .2f, 0.f, .08f, 2.5f);
+  pulse = (liftoffPulse_t){.result = liftoffTapering, .confirmedUs = 480000};
+  assert(handoff.blendEndUs == LIFTOFF_PULSE_LIMIT_US);
+  assert(liftoffHandoffOutput(&pulse, &handoff, 485000, true, 36000.f, &collective));
+  assert(!liftoffHandoffOutput(&pulse, &handoff, 500000, true, 36000.f, &collective));
+  assert(pulse.result == liftoffConfirmed);
+
+  // Losing the new reference must not restore the initial boost.
+  pulse.result = liftoffTapering;
+  assert(!liftoffHandoffOutput(&pulse, &handoff, 486000, false, 0.f, &collective));
+  assert(pulse.result == liftoffEnvelope);
+
+  // Clearance too late to blend fails without extending the pulse.
+  handoff = liftoffHandoffStart(495000, .028f, .2f, 0.f, .08f, 2.5f);
+  pulse.result = liftoffTapering;
+  assert(!liftoffHandoffOutput(&pulse, &handoff, 495000, false, 0.f, &collective));
+  assert(pulse.result == liftoffEnvelope);
+
+  // The physical envelope and invalid camera observation still cut during taper.
+  pulse = liftoffPulseStart(accepted, 0.f, 0.f);
+  pulse.result = liftoffTapering;
+  pulse.lastFrameUs = 450000;
+  assert(!update(&pulse, 460000, LIFTOFF_MAX_RISE_M, NULL));
+  assert(pulse.result == liftoffEnvelope);
+  pulse.result = liftoffTapering;
+  const liftoffFrame_t invalid = {90, 449000, NAN};
+  assert(!update(&pulse, 460000, .03f, &invalid));
+  assert(pulse.result == liftoffTrackingLost);
+
+  // Even when moving down or starting above the target, the reference first
+  // matches the measured motion, brakes inside the available height, then settles.
+  handoff = liftoffHandoffStart(clearanceUs, .012f, -.08f, 0.f, .08f, 2.5f);
+  liftoffHandoffReference(&handoff, 0.f, &height, &speed);
+  assert(height == .012f && speed == -.08f);
+  liftoffHandoffReference(&handoff, handoff.brakingSeconds, &height, &speed);
+  assert(height > 0.f && speed == 0.f);
+  handoff = liftoffHandoffStart(clearanceUs, .081f, .28f, .04f, .08f, 2.5f);
+  liftoffHandoffReference(&handoff, 0.f, &height, &speed);
+  assert(height == .081f && speed == .28f);
+  liftoffHandoffReference(&handoff, handoff.brakingSeconds, &height, &speed);
+  assert(height < .09f && speed == 0.f);
+  liftoffHandoffReference(&handoff, 2.5f, &height, &speed);
+  assert(height == .08f && speed == 0.f);
+}
+
 int main(void)
 {
+  testHandoff();
   liftoffPulse_t pulse = {0};
   assert(!update(&pulse, 0, 0.f, NULL));
 
@@ -52,7 +133,7 @@ int main(void)
   sample = (liftoffFrame_t){13, 55000, 0.014f};
   assert(update(&pulse, 55000, 0.014f, NULL));
   assert(!update(&pulse, 60000, 0.014f, &sample));
-  assert(pulse.result == liftoffConfirmed && pulse.confirmedUs == 60000 && pulse.endUs == 60000);
+  assert(pulse.result == liftoffTapering && pulse.confirmedUs == 60000 && pulse.endUs == LIFTOFF_TIME_UNSET);
   assert(!update(&pulse, 61000, 0.011f, NULL));
 
   pulse = liftoffPulseStart(accepted, 0.f, 0.f);
@@ -84,7 +165,7 @@ int main(void)
   sample = (liftoffFrame_t){++index, 475000, 0.011f};
   recordSamples(&pulse, 455000, 475000, 0.011f);
   assert(!update(&pulse, 480000, 0.011f, &sample));
-  assert(pulse.result == liftoffConfirmed && pulse.endUs == 480000);
+  assert(pulse.result == liftoffTapering && pulse.confirmedUs == 480000);
 
   pulse = liftoffPulseStart(accepted, 0.f, 0.f);
   assert(update(&pulse, 1000, 0.f, NULL));
@@ -127,7 +208,7 @@ int main(void)
   recordSamples(&pulse, 55000, 65000, 0.039f);
   sample = (liftoffFrame_t){51, 50000, 0.030f};
   assert(!update(&pulse, 70000, 0.040f, &sample));
-  assert(pulse.result == liftoffConfirmed && pulse.confirmedUs == 70000);
+  assert(pulse.result == liftoffTapering && pulse.confirmedUs == 70000);
 
   // Current and camera rise do not qualify when matched onboard rise is below clearance.
   pulse = liftoffPulseStart(accepted, 0.f, 0.f);

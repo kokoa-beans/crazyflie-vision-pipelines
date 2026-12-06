@@ -2,6 +2,14 @@
 
 This record includes software checks, simulator results, and user-run physical benches. [Illustrated ArUco results](aruco_bench_results.md) · [Evidence index](evidence/README.md)
 
+## API 6 gradual thrust handoff
+
+After the two-frame clearance check, the firmware starts a vertical reference at the measured height and speed, brakes the initial motion, and finishes at the original height target. The PID starts its vertical loops against the new reference and uses the reference velocity together with position feedback. The motor command blends from the boost collective to the live PID output. The taper window after clearance is limited by the 30 ms maximum, the 500 ms deadline, and the time to the 5 cm guard at the allowed 0.4 m/s upward speed. Without at least one 10 ms control period to start a blend with valid feedback, the firmware cuts the motors.
+
+The desktop C checks use a fixture based on the powered API 5 handoff at 461.759 ms and verify that the reference starts at the given height and speed, decelerates, and reaches the target. With a fixed feedback command of 36,000 in the fixture, the taper starts at 60,000 and reaches 48,000 halfway through its blend before releasing to the controller. Separate cases exercise late clearance, a missed feedback update, lost feedback, the height envelope, and invalid camera observations during taper. These tests exercise the command and reference calculations. They do not model the aircraft's response to thrust.
+
+The patch applied and built for `cf2` on a clean Bitcraze 2026.08 checkout at `54f31e243a0b`. The flashing image matched the ELF's code and contained API 6, the 500 ms readback and the compiled deadline and envelope constants. The clean positioning suite ran 219 tests with one skip. The two legacy height-comparison replays still rejected the injected 13 mm error. API 6 awaits a user-run propellers-off check. [Bench instructions and telemetry](../aruco-positioning/docs/estimator_bench.md#onboard-liftoff-firmware)
+
 ## API 5 liftoff height timing
 
 API 5 uses a fresh camera height as its camera launch reference and matches each later camera rise to the onboard history at the conservative host-receipt time. Firmware reports the exact two heights, frame index and comparison timestamp. The 500 ms deadline, 5 cm rise guard, 0.4 m/s upward speed limit, 12 mm agreement check, tracking and pose limits, and two-frame clearance requirement still apply. Camera exposure time remains unknown. [Liftoff implementation and log fields](../aruco-positioning/docs/estimator_bench.md#onboard-liftoff-firmware)
