@@ -1,12 +1,14 @@
 """Test latency calculations with synthetic camera, radio and reference records."""
 
+import json
 from pathlib import Path
 import sys
+import tempfile
 import unittest
 
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'tools'))
-from review_aruco_latency import paired_sends, review
+from review_aruco_latency import paired_sends, review, review_hover
 
 
 class LatencyReviewTests(unittest.TestCase):
@@ -39,3 +41,30 @@ class LatencyReviewTests(unittest.TestCase):
         report = review([], [], [])
         self.assertIsNone(report['host_timing_ms']['jpeg_to_send_call'])
         self.assertEqual(report['attempted_reference_crossings'], 0)
+
+    def test_hover_review_pairs_unique_fused_frames_and_excludes_post_cutoff_sends(self):
+        def sent(stamp, index):
+            return dict(kind='aruco_sent', host_s=stamp, capture_index=index, timed_xyz=True,
+                        camera_host_s=stamp - .030, camera_pose_ready_s=stamp - .002,
+                        xyz_m=[.010, 0, 0])
+
+        def lift(stamp, collective, index):
+            return dict(kind='liftoff', host_s=stamp, aruco_fused_index=index,
+                        aruco_receipt_age_ms=35, aruco_dispatch_to_fusion_ms=4,
+                        **{'stabilizer.liftCmd': collective})
+
+        records = [lift(10.00, 0, 7), sent(10.03, (1 << 20) + 8),
+                   lift(10.04, 60000, 8), lift(10.05, 60000, 8),
+                   dict(kind='state', host_s=10.05, **{'stateEstimate.x': .002, 'stateEstimate.y': 0}),
+                   sent(10.06, (1 << 20) + 9), lift(10.07, 0, 8), sent(10.08, (1 << 20) + 10)]
+        with tempfile.TemporaryDirectory() as directory:
+            session = Path(directory)
+            (session / 'summary.json').write_text(json.dumps(dict(takeoff_host_s=10., stop={'host_s': 10.1})))
+            (session / 'launch_telemetry.jsonl').write_text('\n'.join(json.dumps(row) for row in records))
+            report = review_hover(session)
+        self.assertEqual(report['timed_frames_sent'], 2)
+        self.assertEqual(report['timed_fusions_observed'], 1)
+        self.assertEqual(report['jpeg_receipt_to_fusion_upper_bound']['median_ms'], 39)
+        self.assertAlmostEqual(report['camera_to_onboard_xy_difference']['median_mm'], 8)
+        self.assertAlmostEqual(report['pose_ready_to_send_call']['median_ms'], 2)
+        self.assertIsNone(report['pitch_tracking_error'])

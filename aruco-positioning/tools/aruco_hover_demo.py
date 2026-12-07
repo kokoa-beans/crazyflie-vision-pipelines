@@ -383,17 +383,20 @@ class Demo:
             self.launch_frame_usable = result['bench_eligible']
         if self.phase != 'preflight' and result['reason'] == 'outside_diagnostic_bounds':
             raise RuntimeError('ArUco position left the demo envelope')
-        if self.onboard_liftoff is not None and self.phase in ('takeoff', 'bench_motor'):
-            if result['reason'] in ('accepted_marker_center_only', 'XYZ_rejected', 'invalid_XYZ'):
-                self.gate.send_control(lambda: self.onboard_liftoff.offer_frame(
-                    row, result['world_marker_m'], self.clock()))
+        use_timed_position = (self.onboard_liftoff is not None and self.onboard_liftoff.ack_s is not None
+                              and self.phase in ('takeoff', 'hold', 'bench_motor'))
         if not result['bench_eligible']:
+            if use_timed_position and result['reason'] in ('XYZ_rejected', 'invalid_XYZ'):
+                self.gate.send_control(lambda: self.onboard_liftoff.offer_frame(row, None, self.clock()))
             return
         point = result['world_marker_m']
         if self.phase != 'preflight' and point[2] < -POSE_TOLERANCE_M:
             raise RuntimeError('ArUco estimated a position below the launch surface')
         if self.phase == 'preflight':
             deliver_diagnostic(result, self.cf.extpos.send_extpos)
+        elif use_timed_position:
+            if not self.gate.send_control(lambda: self.onboard_liftoff.offer_frame(row, point, self.clock())):
+                return
         else:
             self.gate.send_control(lambda: self.cf.extpos.send_extpos(*point))
         self.last_pose_s = row['host_payload_received_s']
@@ -403,7 +406,7 @@ class Demo:
         if self.trace is not None:
             self.trace.record('aruco_sent', self.clock(), phase=self.phase, xyz_m=point,
                               capture_index=row['capture_index'], camera_host_s=self.last_pose_s,
-                              camera_pose_ready_s=row.get('host_processing_finished_s'))
+                              camera_pose_ready_s=row.get('host_processing_finished_s'), timed_xyz=use_timed_position)
         return True
 
     def height_settled(self, row, accepted, z, speed_z, status):
@@ -535,7 +538,7 @@ class OnboardLiftoff:
     """One takeoff request to firmware that owns the thrust limit and handoff."""
 
     API_PARAM = 'hlCommander.liftPulseApi'
-    API_VERSION = '9'
+    API_VERSION = '10'
     LIMIT_PARAM = 'hlCommander.liftLimitMs'
     COMMAND = 0x70
     FRAME_COMMAND = 0x71
@@ -583,14 +586,14 @@ class OnboardLiftoff:
     def offer_frame(self, row, point, now):
         ack_s = self.ack_s
         received = row['host_payload_received_s']
-        if (ack_s is None or self.terminal is not None or not ack_s < received <= now
+        if (ack_s is None or not ack_s < received <= now
                 or now - received >= LIFTOFF_FRAME_MAX_AGE_US / 1_000_000
-                or now - self.request_s >= LIFTOFF_PULSE_LIMIT_MS / 1000):
-            return
+                or (self.terminal is not None and self.terminal['outcome'] != 'clearance_confirmed')):
+            return False
         index = row['capture_index']
         digest = row.get('jpeg_sha256')
         if not self.last_frame_index < index < LIFTOFF_TIME_UNSET or (digest and digest in self.frame_digests):
-            return
+            return False
         self.last_frame_index = index
         if digest:
             self.frame_digests.add(digest)
@@ -599,8 +602,9 @@ class OnboardLiftoff:
         packet.channel = 0
         # None identifies an explicitly unusable fresh camera observation.
         packet.data = bytes([self.FRAME_COMMAND]) + self.request_id[1:] + struct.pack(
-            '<IIf', index, int((received - ack_s) * 1_000_000), point[2] if point is not None else math.nan)
+            '<IIfff', index, int((received - ack_s) * 1_000_000), *(point if point is not None else (math.nan,) * 3))
         self.cf.send_packet(packet)
+        return True
 
     def on_response(self, packet):
         if packet.channel == 0 and len(packet.data) == 4 and packet.data[:3] == self.request_id:
@@ -705,6 +709,11 @@ def telemetry(cf, *, bench_samples=None, axes_diagnostics=False, lift_samples=No
     state_names = ('stateEstimate.x', 'stateEstimate.y', 'stateEstimate.z', 'stateEstimate.vz',
                    'stabilizer.yaw', 'supervisor.info', 'locSrvZ.tick')
     variance_names = ('kalman.varPX', 'kalman.varPY', 'kalman.varPZ')
+    position_variances = ()
+    if trace is not None:
+        available = cf.log.toc.get_element_by_complete_name
+        position_variances = tuple(field for field in ('kalman.varX', 'kalman.varY', 'kalman.varZ')
+                                   if available(field) is not None)
     values = dict(state=(None, {}), variance=(None, ()), motors=(None, ()), input_s=None, tick=None)
     values['liftoff'] = deque(maxlen=LIFTOFF_TRACE_SAMPLES)
     if axes_diagnostics:
@@ -758,7 +767,7 @@ def telemetry(cf, *, bench_samples=None, axes_diagnostics=False, lift_samples=No
     configs = []
     try:
         blocks = [('ArUco demo state', 50, state_names, on_state),
-                  ('ArUco demo variance', 100, variance_names, on_variance)]
+                  ('ArUco demo variance', 100, variance_names + position_variances, on_variance)]
         if onboard_liftoff is not None:
             blocks.append(('ArUco liftoff outcome', 20, LIFTOFF_REPORT_FIELDS, onboard_liftoff.on_status))
             blocks.append(('ArUco height comparison', LIFTOFF_COMPARISON_PERIOD_MS,

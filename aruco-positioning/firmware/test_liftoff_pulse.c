@@ -141,6 +141,13 @@ static void testAdaptiveCollective(void)
 
 int main(void)
 {
+  uint16_t ageUs;
+  assert(!liftoffFrameAge(1000, 1001, &ageUs));
+  assert(!liftoffFrameAge(70000, 10000, &ageUs));
+  assert(liftoffFrameAge(68999, 10000, &ageUs) && ageUs == 58999);
+  assert(arucoAgeAtFusion(ageUs, 1000));
+  assert(!arucoAgeAtFusion(ageUs, 1001));
+  assert(arucoPositionTiming(1200, 31111, 2555) == (1200u | (32u << 20) | (3u << 26)));
   testHandoff();
   testAdaptiveCollective();
   liftoffPulse_t pulse = {0};

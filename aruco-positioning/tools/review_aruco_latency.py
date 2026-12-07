@@ -1,6 +1,7 @@
 """Report timing from a saved ArUco estimator bench. No camera or radio I/O."""
 
 import argparse
+from bisect import bisect_left
 import csv
 import json
 import math
@@ -67,6 +68,67 @@ def crossing(samples, event_s, direction, height_m):
     return None
 
 
+def review_hover(session):
+    """Compare launch stages on their logged clocks and report sampling limits."""
+    summary = json.loads((session / 'summary.json').read_text())
+    trace = rows(session / 'launch_telemetry.jsonl')
+    start = summary.get('takeoff_host_s')
+    if start is None or not trace:
+        raise ValueError('the run has no timed takeoff telemetry')
+    end = (summary.get('stop') or {}).get('host_s', trace[-1]['host_s'])
+    powered_seen = False
+    for row in trace:
+        if row['kind'] != 'liftoff' or not start <= row['host_s'] <= end:
+            continue
+        if row['stabilizer.liftCmd'] > 0:
+            powered_seen = True
+        elif powered_seen:
+            end = row['host_s']
+            break
+
+    window = [r for r in trace if start <= r['host_s'] <= end]
+    sends = [r for r in window if r['kind'] == 'aruco_sent']
+    states = [r for r in window if r['kind'] == 'state']
+    attitudes = [r for r in window if r['kind'] == 'attitude']
+    motors = [r for r in window if r['kind'] == 'lift']
+    state_times = [r['host_s'] for r in states]
+    horizontal_error_mm = []
+    for send in sends:
+        i = bisect_left(state_times, send['host_s'])
+        nearest = min(states[max(0, i - 1):i + 1], key=lambda r: abs(r['host_s'] - send['host_s']), default=None)
+        if nearest and abs(nearest['host_s'] - send['host_s']) <= .030:
+            x, y, _ = send['xyz_m']
+            horizontal_error_mm.append(1000 * math.hypot(x - nearest['stateEstimate.x'], y - nearest['stateEstimate.y']))
+
+    tracked_keys = {r['capture_index'] & 0xfffff for r in sends if r.get('timed_xyz')}
+    fused = {r['aruco_fused_index']: r for r in window
+             if r['kind'] == 'liftoff' and r.get('aruco_fused_index') in tracked_keys}
+    pose_ready = [r for r in sends if r.get('camera_pose_ready_s') is not None]
+
+    def in_units(values, unit):
+        summary = stats(values)
+        return None if summary is None else {k.replace('_ms', f'_{unit}'): v for k, v in summary.items()}
+
+    return dict(
+        session=session.name, seconds_reviewed=end - start,
+        jpeg_receipt_to_send_call=stats([(r['host_s'] - r['camera_host_s']) * 1000 for r in sends]),
+        jpeg_receipt_to_pose_ready=stats([(r['camera_pose_ready_s'] - r['camera_host_s']) * 1000 for r in pose_ready]),
+        pose_ready_to_send_call=stats([(r['host_s'] - r['camera_pose_ready_s']) * 1000 for r in pose_ready]),
+        timed_frames_sent=len(tracked_keys), timed_fusions_observed=len(fused),
+        onboard_dispatch_to_fusion=stats([r['aruco_dispatch_to_fusion_ms'] for r in fused.values()]),
+        jpeg_receipt_to_fusion_upper_bound=stats(
+            [r['aruco_dispatch_to_fusion_ms'] + r['aruco_receipt_age_ms'] for r in fused.values()]),
+        camera_to_onboard_xy_difference=in_units(horizontal_error_mm, 'mm'),
+        pitch_tracking_error=in_units(
+            [abs(r['controller.pitch'] - r['stabilizer.pitch']) for r in attitudes
+             if 'controller.pitch' in r and 'stabilizer.pitch' in r], 'deg'),
+        full_pwm_samples=sum(any(r[f'motor.m{i}'] == 65535 for i in range(1, 5)) for r in motors),
+        sampled_motor_rows=len(motors),
+        scope='Host timing starts at JPEG receipt. Fusions are sampled in radio telemetry. '
+              'XY differences pair host send times with received state telemetry within 30 ms. '
+              'Pitch error and full PWM counts use sampled telemetry.')
+
+
 def review(pairs, telemetry, references):
     count = len(pairs)
     metrics = {
@@ -107,7 +169,9 @@ def review(pairs, telemetry, references):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--session', type=Path, help='saved integrated estimator run with --latency-log')
+    sessions = parser.add_mutually_exclusive_group()
+    sessions.add_argument('--session', type=Path, help='saved integrated estimator run with --latency-log')
+    sessions.add_argument('--hover-session', type=Path, nargs='+', help='one or more saved hover runs with --log-lift')
     parser.add_argument('--reference', type=Path, help='optional CSV with host_s,direction,height_cm from a reference video')
     parser.add_argument('--midpoint-cm', type=float, help='common measured crossing height for older reference CSVs')
     parser.add_argument('--show-clock', action='store_true', help='show the laptop clock for a separate reference camera')
@@ -115,9 +179,12 @@ def main():
     if args.show_clock:
         show_clock()
         return
-    if not args.session:
-        parser.error('supply a saved session')
     try:
+        if args.hover_session:
+            print(json.dumps([review_hover(session) for session in args.hover_session], indent=2, allow_nan=False))
+            return
+        if not args.session:
+            parser.error('supply a saved session')
         references = []
         if args.reference:
             with args.reference.open(newline='') as source:

@@ -2,6 +2,12 @@
 
 This record includes software checks, simulator results, and user-run physical benches. [Illustrated ArUco results](aruco_bench_results.md) · [Evidence index](evidence/README.md)
 
+## API 10 ArUco delivery and fusion timing
+
+For the API 9 attempt with a 15 cm target, 22 forwarded frames fell between the host takeoff request and the first zero collective sample. JPEG receipt to host send return took a median 28.9 ms and a 95th percentile of 38.9 ms. Pose completion to send return took a median 2.0 ms and a 95th percentile of 3.7 ms. Pairing every send with the closest onboard state telemetry within 30 ms gave a median horizontal disagreement of 22.7 mm. For the 8 cm attempt, the same window and method yielded 31 forwarded frames, 25.9 ms median and 30.6 ms 95th-percentile receipt to send return, and 7.3 mm median horizontal disagreement. These times exclude the phone's exposure and buffering and do not establish radio delivery time or absolute position accuracy. [API 9 cutoff](#api-9-motor-lock-during-sideways-drift)
+
+API 10 combines the two uplink messages used per boost observation into one and reduces their combined payload from 27 to 23 bytes. The firmware checks observation age again at the Kalman queue and adds a frame-indexed timing value to the existing liftoff telemetry packet. The offline hover report deduplicates observed frame indexes and distinguishes host send timing from onboard fusion timing. The firmware build, desktop checks, and two archived height-comparison replays passed. Both replays still rejected an injected 13 mm disagreement. Live timing and motor behavior with API 10 remain pending a user-run props-off check. [Firmware and telemetry guide](../aruco-positioning/docs/estimator_bench.md#onboard-liftoff-firmware)
+
 ## API 9 adaptive collective after confirmed liftoff
 
 In the latest API 8 powered trace, collective started falling around 0.30 s after the takeoff request and went from 60,000 to 36,000 in about 110 ms. The camera estimated 2.54 cm of rise at the clearance decision and a peak rise of 7.9 cm before the descent. The run ended at the operator stop without a settled hover. It supplied no measured hover trim.

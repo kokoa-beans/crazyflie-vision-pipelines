@@ -8,7 +8,7 @@ from collections import Counter
 # limit and use slower rates for signals that change less often.
 DIAGNOSTIC_BLOCKS = (
     ('liftoff', 10, ('stabilizer.liftPulse', 'stabilizer.liftMode', 'stabilizer.liftCmd', 'stabilizer.thrust',
-                     'ctrltarget.z', 'ctrltarget.vz')),
+                     'ctrltarget.z', 'ctrltarget.vz', 'kalman.arucoTiming')),
     ('attitude', 50, ('stabilizer.roll', 'stabilizer.pitch', 'controller.roll', 'controller.pitch',
                       'controller.rollRate', 'controller.pitchRate')),
     ('targets', 100, ('ctrltarget.x', 'ctrltarget.y', 'ctrltarget.roll', 'ctrltarget.pitch',
@@ -48,6 +48,10 @@ class LaunchTrace:
                 yield name, period, supported
 
     def record(self, kind, host_s, **data):
+        packed = data.get('kalman.arucoTiming')
+        if packed is not None and packed != 0xffffffff:
+            data.update(aruco_fused_index=packed & 0xfffff, aruco_receipt_age_ms=(packed >> 20) & 0x3f,
+                        aruco_dispatch_to_fusion_ms=packed >> 26)
         self.rows.append(dict(kind=kind, host_s=host_s, **data))
 
     def save(self, output, report):

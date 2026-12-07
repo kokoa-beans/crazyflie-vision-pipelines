@@ -23,10 +23,10 @@ index 120837d0..b5247cd5 100644
  /**
 diff --git a/src/modules/interface/liftoff_pulse.h b/src/modules/interface/liftoff_pulse.h
 new file mode 100755
-index 00000000..1df722be
+index 00000000..a763c433
 --- /dev/null
 +++ b/src/modules/interface/liftoff_pulse.h
-@@ -0,0 +1,362 @@
+@@ -0,0 +1,386 @@
 +#ifndef ARUCO_LIFTOFF_PULSE_H
 +#define ARUCO_LIFTOFF_PULSE_H
 +
@@ -59,6 +59,30 @@ index 00000000..1df722be
 +#define LIFTOFF_LANDING_BLEND_US UINT32_C(250000)
 +
 +bool locSrvArucoPositionIsFresh(float* heightM);
++void locSrvSubmitTimedAruco(const float xyz[3], uint32_t frameIndex, uint64_t receivedUs, uint16_t receiptAgeUs);
++
++static inline bool liftoffFrameAge(uint32_t elapsedUs, uint32_t hostAfterAckUs, uint16_t* ageUs)
++{
++  if (hostAfterAckUs > elapsedUs || elapsedUs - hostAfterAckUs >= LIFTOFF_FRAME_MAX_AGE_US) {
++    return false;
++  }
++  *ageUs = elapsedUs - hostAfterAckUs;
++  return true;
++}
++
++static inline bool arucoAgeAtFusion(uint16_t receiptAgeUs, uint32_t queueUs)
++{
++  return receiptAgeUs < LIFTOFF_FRAME_MAX_AGE_US &&
++    queueUs < LIFTOFF_FRAME_MAX_AGE_US - receiptAgeUs;
++}
++
++static inline uint32_t arucoPositionTiming(uint32_t frameIndex, uint16_t receiptAgeUs, uint32_t queueUs)
++{
++  // 20-bit capture index, then two six-bit millisecond intervals. A single
++  // 32-bit log value keeps the index and timing from different frames apart.
++  return (frameIndex & 0xfffffu) |
++    (((receiptAgeUs + 999u) / 1000u) << 20) | (((queueUs + 999u) / 1000u) << 26);
++}
 +
 +typedef enum {
 +  liftoffIdle = 0,
@@ -313,10 +337,10 @@ index 00000000..1df722be
 +{
 +  // Receipt after the acknowledgement gives a lower bound on when the payload
 +  // reached the host, relative to onboard acceptance. Exposure time is unknown.
++  uint16_t frameAgeUs;
 +  if (!frame || frame->frameIndex == UINT32_MAX ||
 +      (pulse->haveFrame && frame->frameIndex <= pulse->lastFrameIndex) ||
-+      frame->hostAfterAckUs > current.elapsedUs ||
-+      current.elapsedUs - frame->hostAfterAckUs >= LIFTOFF_FRAME_MAX_AGE_US) {
++      !liftoffFrameAge(current.elapsedUs, frame->hostAfterAckUs, &frameAgeUs)) {
 +    return;
 +  }
 +  if (!isfinite(frame->heightM)) {
@@ -332,7 +356,7 @@ index 00000000..1df722be
 +  const float cameraRiseM = frame->heightM - pulse->launchCameraHeightM;
 +  pulse->comparison = (liftoffComparison_t){
 +    .frameIndex = frame->frameIndex, .comparedAtUs = current.elapsedUs,
-+    .frameAgeUs = current.elapsedUs - frame->hostAfterAckUs,
++    .frameAgeUs = frameAgeUs,
 +    .cameraRiseM = cameraRiseM, .onboardRiseM = matchedRiseM,
 +  };
 +  if (fabsf(cameraRiseM - matchedRiseM) > LIFTOFF_HEIGHT_AGREEMENT_M) {
@@ -390,10 +414,28 @@ index 00000000..1df722be
 +
 +#endif
 diff --git a/src/modules/interface/stabilizer_types.h b/src/modules/interface/stabilizer_types.h
-index fac456e9..936a6b78 100644
+index fac456e9..4706b361 100644
 --- a/src/modules/interface/stabilizer_types.h
 +++ b/src/modules/interface/stabilizer_types.h
-@@ -270,6 +270,7 @@ typedef struct setpoint_s {
+@@ -88,6 +88,7 @@ typedef struct quaternion_s {
+ typedef enum {
+   MeasurementSourceLocationService  = 0,
+   MeasurementSourceLighthouse       = 1,
++  MeasurementSourceTimedAruco       = 2,
+ } measurementSource_t;
+
+ typedef struct tdoaMeasurement_s {
+@@ -127,6 +128,9 @@ typedef struct positionMeasurement_s {
+   };
+   float stdDev;
+   measurementSource_t source;
++  uint32_t arucoFrameIndex;
++  uint32_t arucoReceivedUs;
++  uint16_t arucoReceiptAgeUs;
+ } positionMeasurement_t;
+
+ typedef struct poseMeasurement_s {
+@@ -270,6 +274,7 @@ typedef struct setpoint_s {
    acc_t acceleration;       // m/s^2
    jerk_t jerk;              // m/s^3
    bool velocity_body;       // true if velocity is given in body frame; false if velocity is given in world frame
@@ -428,7 +470,7 @@ index ab87fdf3..3d948596 100644
 
    velocityController(thrust, attitude, &setpoint_velocity, state);
 diff --git a/src/modules/src/crtp_commander_high_level.c b/src/modules/src/crtp_commander_high_level.c
-index 08cdd5e2..790de331 100644
+index 08cdd5e2..a66bd4cc 100644
 --- a/src/modules/src/crtp_commander_high_level.c
 +++ b/src/modules/src/crtp_commander_high_level.c
 @@ -57,6 +57,12 @@ such as: take-off, landing, polynomial trajectories.
@@ -444,7 +486,7 @@ index 08cdd5e2..790de331 100644
 
  // Local types
  enum TrajectoryLocation_e {
-@@ -107,6 +113,23 @@ static struct piecewise_traj_compressed  compressed_trajectory;
+@@ -107,6 +113,24 @@ static struct piecewise_traj_compressed  compressed_trajectory;
  // makes sure that we don't evaluate the trajectory while it is being changed
  static xSemaphoreHandle lockTraj;
  static StaticSemaphore_t lockTrajBuffer;
@@ -455,7 +497,7 @@ index 08cdd5e2..790de331 100644
 +static float liftoffTargetHeightM, liftoffAscentSeconds;  // Protected by lockTraj.
 +static bool liftoffAdaptiveEnabled;  // Protected by lockTraj.
 +static uint64_t liftoffLandingAtUs;  // Protected by lockTraj.
-+static const uint8_t liftoffApi = 9;
++static const uint8_t liftoffApi = 10;
 +static const uint16_t liftoffLimitMs = LIFTOFF_PULSE_LIMIT_US / 1000;
 +static uint16_t liftoffRequestId;  // Protected by lockTraj.
 +// The logger reads this revision before and after the comparison fields.
@@ -464,11 +506,12 @@ index 08cdd5e2..790de331 100644
 +static liftoffComparison_t comparisonSnapshot = {.frameIndex = UINT32_MAX};
 +static liftoffFrame_t liftoffFrame;
 +static bool liftoffFrameReady;
++static uint32_t lastTimedArucoIndex;
 +static volatile bool liftoffOutputPending;  // Read by the stabilizer on lock contention.
 
  // safe default settings for takeoff and landing velocity
  static float defaultTakeoffVelocity = 0.5f;
-@@ -342,6 +365,12 @@ int crtpCommanderHighLevelDisable()
+@@ -342,6 +366,12 @@ int crtpCommanderHighLevelDisable()
    return 0;
  }
 
@@ -481,7 +524,7 @@ index 08cdd5e2..790de331 100644
  bool crtpCommanderHighLevelGetSetpoint(setpoint_t* setpoint, const state_t *state, stabilizerStep_t stabilizerStep)
  {
    if (!RATE_DO_EXECUTE(RATE_HL_COMMANDER, stabilizerStep)) {
-@@ -349,8 +378,17 @@ bool crtpCommanderHighLevelGetSetpoint(setpoint_t* setpoint, const state_t *stat
+@@ -349,8 +379,17 @@ bool crtpCommanderHighLevelGetSetpoint(setpoint_t* setpoint, const state_t *stat
    }
 
    xSemaphoreTake(lockTraj, portMAX_DELAY);
@@ -500,7 +543,7 @@ index 08cdd5e2..790de331 100644
    xSemaphoreGive(lockTraj);
 
    // If we are not actively following a trajectory, then update the "last
-@@ -378,6 +416,7 @@ bool crtpCommanderHighLevelGetSetpoint(setpoint_t* setpoint, const state_t *stat
+@@ -378,6 +417,7 @@ bool crtpCommanderHighLevelGetSetpoint(setpoint_t* setpoint, const state_t *stat
      setpoint->velocity.x = ev.vel.x;
      setpoint->velocity.y = ev.vel.y;
      setpoint->velocity.z = ev.vel.z;
@@ -508,7 +551,7 @@ index 08cdd5e2..790de331 100644
      setpoint->attitude.yaw = degrees(ev.yaw);
      setpoint->attitudeRate.roll = degrees(ev.omega.x);
      setpoint->attitudeRate.pitch = degrees(ev.omega.y);
-@@ -411,8 +450,209 @@ bool crtpCommanderHighLevelGetSetpoint(setpoint_t* setpoint, const state_t *stat
+@@ -411,8 +451,235 @@ bool crtpCommanderHighLevelGetSetpoint(setpoint_t* setpoint, const state_t *stat
    }
  }
 
@@ -566,6 +609,7 @@ index 08cdd5e2..790de331 100644
 +      memcpy(&liftoffRequestId, &packet->data[1], sizeof(liftoffRequestId));
 +      publishLiftoffComparison();
 +      liftoffFrameReady = false;
++      lastTimedArucoIndex = UINT32_MAX;
 +      liftoffOutputPending = true;
 +      liftoffTrajectoryStart = planner.planned_trajectory.t_begin;
 +      liftoffSetpointReady = false;
@@ -577,23 +621,48 @@ index 08cdd5e2..790de331 100644
 +
 +static void receiveArucoFrame(const CRTPPacket* packet)
 +{
-+  if (packet->channel != 0 || packet->size != 15) {
++  if (packet->channel != 0 || packet->size != 11 + 3 * sizeof(float)) {
 +    return;
 +  }
++  const uint64_t receivedUs = usecTimestamp();
 +  uint16_t requestId;
 +  liftoffFrame_t frame;
++  float xyz[3];
 +  memcpy(&requestId, &packet->data[1], sizeof(requestId));
 +  memcpy(&frame.frameIndex, &packet->data[3], sizeof(frame.frameIndex));
 +  memcpy(&frame.hostAfterAckUs, &packet->data[7], sizeof(frame.hostAfterAckUs));
-+  memcpy(&frame.heightM, &packet->data[11], sizeof(frame.heightM));
++  memcpy(xyz, &packet->data[11], sizeof(xyz));
++  const bool finite = isfinite(xyz[0]) && isfinite(xyz[1]) && isfinite(xyz[2]);
++  frame.heightM = finite ? xyz[2] : NAN;
 +
-+  xSemaphoreTake(lockTraj, portMAX_DELAY);
-+  if (liftoffIsActive(liftoffPulse.result) && requestId == liftoffRequestId &&
-+      (!liftoffFrameReady || frame.frameIndex > liftoffFrame.frameIndex)) {
-+    liftoffFrame = frame;
-+    liftoffFrameReady = true;
++  uint16_t receiptAgeUs;
++  bool publish = false;
++  // This fast receive path must not leave the mutex held when the stabilizer
++  // preempts it. Drop this observation if a trajectory update owns the mutex.
++  taskENTER_CRITICAL();
++  if (xSemaphoreTake(lockTraj, 0) != pdTRUE) {
++    taskEXIT_CRITICAL();
++    return;
++  }
++  const bool boost = liftoffIsActive(liftoffPulse.result);
++  if ((boost || (liftoffPulse.result == liftoffConfirmed && liftoffOwnsTrajectory())) &&
++      requestId == liftoffRequestId && frame.frameIndex != UINT32_MAX &&
++      (lastTimedArucoIndex == UINT32_MAX || frame.frameIndex > lastTimedArucoIndex) &&
++      receivedUs >= liftoffPulse.requestedAtUs &&
++      receivedUs - liftoffPulse.requestedAtUs < LIFTOFF_ADAPT_LIMIT_US &&
++      liftoffFrameAge(receivedUs - liftoffPulse.requestedAtUs, frame.hostAfterAckUs, &receiptAgeUs)) {
++    lastTimedArucoIndex = frame.frameIndex;
++    if (boost) {
++      liftoffFrame = frame;
++      liftoffFrameReady = true;
++    }
++    publish = finite;
 +  }
 +  xSemaphoreGive(lockTraj);
++  taskEXIT_CRITICAL();
++  if (publish) {
++    locSrvSubmitTimedAruco(xyz, frame.frameIndex, receivedUs, receiptAgeUs);
++  }
 +}
 +
 +static void abortLiftoff(void)
@@ -718,7 +787,7 @@ index 08cdd5e2..790de331 100644
    int ret = 0;
 
    switch(command)
-@@ -475,7 +715,16 @@ void crtpCommanderHighLevelTask(void * prm)
+@@ -475,7 +742,16 @@ void crtpCommanderHighLevelTask(void * prm)
    while(1) {
      crtpReceivePacketBlock(CRTP_PORT_SETPOINT_HL, &p);
 
@@ -736,7 +805,7 @@ index 08cdd5e2..790de331 100644
 
      //answer
      p.data[3] = ret;
-@@ -585,6 +834,7 @@ int land2(const struct data_land_2* data)
+@@ -585,6 +861,7 @@ int land2(const struct data_land_2* data)
    int result = 0;
    if (isInGroup(data->groupMask)) {
      xSemaphoreTake(lockTraj, portMAX_DELAY);
@@ -744,7 +813,7 @@ index 08cdd5e2..790de331 100644
      float t = usecTimestamp() / 1e6;
 
      float hover_yaw = data->yaw;
-@@ -593,6 +843,11 @@ int land2(const struct data_land_2* data)
+@@ -593,6 +870,11 @@ int land2(const struct data_land_2* data)
      }
 
      result = plan_land(&planner, pos, yaw, data->height, hover_yaw, data->duration, t);
@@ -756,7 +825,7 @@ index 08cdd5e2..790de331 100644
      xSemaphoreGive(lockTraj);
    }
    return result;
-@@ -1102,4 +1357,26 @@ PARAM_ADD_CORE(PARAM_FLOAT, vland, &defaultLandingVelocity)
+@@ -1102,4 +1384,26 @@ PARAM_ADD_CORE(PARAM_FLOAT, vland, &defaultLandingVelocity)
   */
  PARAM_ADD_CORE(PARAM_UINT8, groupmask, &group_mask)
 
@@ -784,7 +853,7 @@ index 08cdd5e2..790de331 100644
 +LOG_ADD(LOG_UINT8, revEnd, &comparisonRevision)
 +LOG_GROUP_STOP(arucoCmp)
 diff --git a/src/modules/src/crtp_localization_service.c b/src/modules/src/crtp_localization_service.c
-index b5080ef0..185e608a 100644
+index b5080ef0..0fd25052 100644
 --- a/src/modules/src/crtp_localization_service.c
 +++ b/src/modules/src/crtp_localization_service.c
 @@ -31,6 +31,9 @@
@@ -797,14 +866,22 @@ index b5080ef0..185e608a 100644
  #include "crtp_supervisor.h"
  #include "log.h"
  #include "param.h"
-@@ -199,8 +202,37 @@ static void updateLogFromExtPos()
+@@ -199,18 +202,69 @@ static void updateLogFromExtPos()
    ext_pose.z = ext_pos.z;
  }
 
-+// Only ordinary XYZ packets used by the hover runner can qualify the pulse.
+-static void extPositionHandler(CRTPPacket* pk) {
+-  const struct CrtpExtPosition* data = (const struct CrtpExtPosition*)pk->data;
++// Only the hover runner's ordinary and timed XYZ feeds can qualify the pulse.
 +static uint64_t lastValidPositionUs;
 +static float lastValidPositionZ;
-+
+
+-  ext_pos.x = data->x;
+-  ext_pos.y = data->y;
+-  ext_pos.z = data->z;
+-  ext_pos.stdDev = extPosStdDev;
+-  ext_pos.source = MeasurementSourceLocationService;
+-  updateLogFromExtPos();
 +bool locSrvArucoPositionIsFresh(float* heightM)
 +{
 +  taskENTER_CRITICAL();
@@ -817,24 +894,111 @@ index b5080ef0..185e608a 100644
 +  }
 +  return fresh;
 +}
+
+-  estimatorEnqueuePosition(&ext_pos);
++static void locSrvSubmitPosition(const positionMeasurement_t* measured, uint64_t receivedUs)
++{
++  taskENTER_CRITICAL();
++  if (receivedUs < lastValidPositionUs) {
++    taskEXIT_CRITICAL();
++    return;
++  }
++  lastValidPositionUs = receivedUs;
++  lastValidPositionZ = measured->z;
++  ext_pos = *measured;
++  updateLogFromExtPos();
+   tickOfLastPacket = xTaskGetTickCount();
++  estimatorEnqueuePosition(measured);
++  taskEXIT_CRITICAL();
++}
 +
- static void extPositionHandler(CRTPPacket* pk) {
++void locSrvSubmitTimedAruco(const float xyz[3], uint32_t frameIndex, uint64_t receivedUs, uint16_t receiptAgeUs)
++{
++  const positionMeasurement_t measured = {
++    .x = xyz[0], .y = xyz[1], .z = xyz[2], .stdDev = extPosStdDev,
++    .source = MeasurementSourceTimedAruco, .arucoFrameIndex = frameIndex,
++    .arucoReceivedUs = receivedUs, .arucoReceiptAgeUs = receiptAgeUs,
++  };
++  locSrvSubmitPosition(&measured, receivedUs);
++}
++
++static void extPositionHandler(CRTPPacket* pk) {
 +  if (pk->size != sizeof(struct CrtpExtPosition)) {
 +    return;
 +  }
-   const struct CrtpExtPosition* data = (const struct CrtpExtPosition*)pk->data;
-+  const bool finitePosition = isfinite(data->x) && isfinite(data->y) && isfinite(data->z);
-+  const uint64_t receivedUs = finitePosition ? usecTimestamp() : 0;
-+  taskENTER_CRITICAL();
-+  lastValidPositionUs = receivedUs;
-+  lastValidPositionZ = data->z;
-+  taskEXIT_CRITICAL();
-+  if (!finitePosition) {
++  const struct CrtpExtPosition* data = (const struct CrtpExtPosition*)pk->data;
++  const uint64_t receivedUs = usecTimestamp();
++  if (!isfinite(data->x) || !isfinite(data->y) || !isfinite(data->z)) {
++    taskENTER_CRITICAL();
++    if (receivedUs >= lastValidPositionUs) {
++      lastValidPositionUs = 0;
++    }
++    taskEXIT_CRITICAL();
 +    return;
 +  }
++
++  const positionMeasurement_t measured = {
++    .x = data->x, .y = data->y, .z = data->z, .stdDev = extPosStdDev,
++    .source = MeasurementSourceLocationService,
++  };
++  locSrvSubmitPosition(&measured, receivedUs);
+ }
 
-   ext_pos.x = data->x;
-   ext_pos.y = data->y;
+ static void extPoseHandler(const CRTPPacket* pk) {
+diff --git a/src/modules/src/estimator/estimator_kalman.c b/src/modules/src/estimator/estimator_kalman.c
+index fe8bc3c7..ae36b3d4 100644
+--- a/src/modules/src/estimator/estimator_kalman.c
++++ b/src/modules/src/estimator/estimator_kalman.c
+@@ -86,6 +86,8 @@
+ #include "mm_distance.h"
+ #include "mm_absolute_height.h"
+ #include "mm_position.h"
++#include "usec_time.h"
++#include "../../interface/liftoff_pulse.h"
+ #include "mm_pose.h"
+ #include "mm_tdoa.h"
+ #include "mm_flow.h"
+@@ -165,6 +167,7 @@ static kalmanCoreParams_t coreParams = {
+
+ // Data used to enable the task and stabilizer loop to run with minimal locking
+ static state_t taskEstimatorState; // The estimator state produced by the task, copied to the stabilizer when needed.
++static uint32_t arucoTiming = UINT32_MAX;
+
+ // Statistics
+ #define ONE_SECOND 1000
+@@ -317,9 +320,22 @@ static void updateQueuedMeasurements(const uint32_t nowMs, const bool quadIsFlyi
+           kalmanCoreUpdateWithTdoa(&coreData, &m.data.tdoa, nowMs, &outlierFilterTdoaState);
+         }
+         break;
+-      case MeasurementTypePosition:
++      case MeasurementTypePosition: {
++        const positionMeasurement_t* pos = &m.data.position;
++        uint32_t timing = UINT32_MAX;
++        if (pos->source == MeasurementSourceTimedAruco) {
++          const uint32_t queueUs = (uint32_t)usecTimestamp() - pos->arucoReceivedUs;
++          if (!arucoAgeAtFusion(pos->arucoReceiptAgeUs, queueUs)) {
++            break;
++          }
++          timing = arucoPositionTiming(pos->arucoFrameIndex, pos->arucoReceiptAgeUs, queueUs);
++        }
+         kalmanCoreUpdateWithPosition(&coreData, &m.data.position);
++        if (timing != UINT32_MAX) {
++          arucoTiming = timing;
++        }
+         break;
++      }
+       case MeasurementTypePose:
+         kalmanCoreUpdateWithPose(&coreData, &m.data.pose);
+         break;
+@@ -460,6 +476,8 @@ LOG_GROUP_START(kalman)
+   * @brief Covariance matrix position x
+   */
+   LOG_ADD(LOG_FLOAT, varX, &coreData.P[KC_STATE_X][KC_STATE_X])
++  /** @brief Packed timing for the most recent timed ArUco position update. */
++  LOG_ADD(LOG_UINT32, arucoTiming, &arucoTiming)
+   /**
+   * @brief Covariance matrix position y
+   */
 diff --git a/src/modules/src/stabilizer.c b/src/modules/src/stabilizer.c
 index 3b265e72..ecb763cb 100644
 --- a/src/modules/src/stabilizer.c
