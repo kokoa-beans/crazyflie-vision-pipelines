@@ -1359,8 +1359,8 @@ def parse_args(argv=None):
     parser.add_argument('--uri', default=DEFAULT_RADIO_URI, help='Crazyradio URI (default: %(default)s)')
     parser.add_argument('--host', default='172.20.10.1')
     parser.add_argument('--marker-mm', type=float, help='measured black-square side in mm (required outside simulation)')
-    parser.add_argument('--opencv-threads', type=int,
-                        help='camera worker count (default: 3 for onboard liftoff, 2 otherwise)')
+    parser.add_argument('--opencv-threads', type=int, default=2,
+                        help='camera worker count (default: %(default)s)')
     parser.add_argument('--rise-cm', type=float, help='chosen rise above the launch surface')
     parser.add_argument('--faster-ascent', action='store_true',
                         help=f'request the same rise over {FASTER_ASCENT_S:g} s instead of {ASCENT_S:g} s')
@@ -1388,8 +1388,6 @@ def parse_args(argv=None):
     if args.bench == 'liftoff':
         args.onboard_liftoff = True
         args.log_lift = True
-    if args.opencv_threads is None:
-        args.opencv_threads = 3 if args.onboard_liftoff else 2
     if args.opencv_threads < 1:
         parser.error('--opencv-threads must be positive')
     if args.bench and args.rise_cm is None:

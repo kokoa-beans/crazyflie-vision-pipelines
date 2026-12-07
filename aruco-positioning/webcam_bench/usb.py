@@ -117,13 +117,19 @@ class MultipartJPEG:
             raise ValueError("camera JPEG has no valid Content-Length") from None
         if not 4 <= size <= 16*1024*1024:
             raise ValueError("camera JPEG length outside limits")
-        data = bytearray()
-        while len(data) < size:
-            block = self.stream.read(size-len(data))
-            if not block:
-                raise EOFError("incomplete camera JPEG")
-            data.extend(block)
-        raw = bytes(data)
+        raw = self.stream.read(size)
+        if not raw:
+            raise EOFError("incomplete camera JPEG")
+        if len(raw) < size:
+            # Buffered HTTP reads usually return the whole payload. Assemble
+            # only short reads so complete frames go straight to the decoder.
+            data = bytearray(raw)
+            while len(data) < size:
+                block = self.stream.read(size-len(data))
+                if not block:
+                    raise EOFError("incomplete camera JPEG")
+                data.extend(block)
+            raw = bytes(data)
         if not raw.startswith(b"\xff\xd8") or not raw.endswith(b"\xff\xd9"):
             raise ValueError("invalid JPEG boundary markers")
         return raw

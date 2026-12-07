@@ -1024,7 +1024,7 @@ class PropsOffBenchTests(unittest.TestCase):
                 parse_args(args + ['--props-off', '--opencv-threads', '0'])
         self.assertTrue(bench.onboard_liftoff)
         self.assertTrue(bench.log_lift)
-        self.assertEqual(bench.opencv_threads, 3)
+        self.assertEqual(bench.opencv_threads, 2)
         self.assertEqual(more_workers.opencv_threads, 12)
 
     def test_liftoff_bench_observes_onboard_stop_without_a_host_cut(self):
