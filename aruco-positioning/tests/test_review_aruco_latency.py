@@ -8,7 +8,7 @@ import unittest
 
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'tools'))
-from review_aruco_latency import paired_sends, review, review_hover
+from review_aruco_latency import compare_xy_predictions, paired_sends, review, review_hover
 
 
 class LatencyReviewTests(unittest.TestCase):
@@ -41,6 +41,25 @@ class LatencyReviewTests(unittest.TestCase):
         report = review([], [], [])
         self.assertIsNone(report['host_timing_ms']['jpeg_to_send_call'])
         self.assertEqual(report['attempted_reference_crossings'], 0)
+
+    def test_xy_prediction_is_bounded_and_requires_consecutive_frames(self):
+        def sent(index, x, y):
+            receipt = index / 30
+            return dict(capture_index=index, camera_host_s=receipt, camera_pose_ready_s=receipt + .020,
+                        host_s=receipt + .022, xyz_m=[x, y, 0])
+
+        previous, current, later = sent(0, 0, 0), sent(1, .006, .008), sent(2, .012, .016)
+        result = compare_xy_predictions([previous, current, later])
+        self.assertEqual(result['scored_frames'], 1)
+        self.assertAlmostEqual(result['hold_last_xy']['median_mm'], 10.)
+        self.assertAlmostEqual(result['lead_capped_at_5_mm']['median_mm'], 5.)
+        self.assertAlmostEqual(result['lead_capped_at_10_mm']['median_mm'], 0.)
+
+        for unsuited in (sent(3, .012, .016), dict(later, camera_pose_ready_s=current['host_s'])):
+            with self.subTest(later=unsuited):
+                result = compare_xy_predictions([previous, current, unsuited])
+                self.assertEqual(result['scored_frames'], 0)
+                self.assertIsNone(result['hold_last_xy'])
 
     def test_hover_review_pairs_unique_fused_frames_and_excludes_post_cutoff_sends(self):
         def sent(stamp, index):

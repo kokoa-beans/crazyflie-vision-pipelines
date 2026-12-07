@@ -8,6 +8,30 @@ For the API 9 attempt with a 15 cm target, 22 forwarded frames fell between the 
 
 API 10 combines the two uplink messages used per boost observation into one and reduces their combined payload from 27 to 23 bytes. The firmware checks observation age again at the Kalman queue and adds a frame-indexed timing value to the existing liftoff telemetry packet. The offline hover report deduplicates observed frame indexes and distinguishes host send timing from onboard fusion timing. The firmware build, desktop checks, and two archived height-comparison replays passed. Both replays still rejected an injected 13 mm disagreement. Live timing and motor behavior with API 10 remain pending a user-run props-off check. [Firmware and telemetry guide](../aruco-positioning/docs/estimator_bench.md#onboard-liftoff-firmware)
 
+### Offline XY prediction on recorded launches
+
+The replay estimated XY velocity from the two latest consecutive forwarded camera poses and projected the latest pose ahead by 1/30 s. Two candidates capped the horizontal displacement at 5 mm and 10 mm. All three methods, including holding the last pose, were scored against the next forwarded camera pose. A triple was eligible when both JPEG receipt intervals were 25–45 ms and the third pose became ready after the second pose was sent. The launch window ran from the host takeoff request to the first zero collective sample after nonzero collective or the recorded stop, whichever came first.
+
+| Recorded session suffix | Scored / forwarded | Hold last, median / p95 (mm) | 5 mm cap, median / p95 (mm) | 10 mm cap, median / p95 (mm) |
+| --- | ---: | ---: | ---: | ---: |
+| `202903-004767` | 63 / 65 | 1.36 / 3.03 | 0.57 / 1.48 | 0.57 / 1.48 |
+| `205937-303346` | 14 / 16 | 1.35 / 4.17 | 0.35 / 2.96 | 0.35 / 2.96 |
+| `210045-625799`, 8 cm target | 29 / 31 | 0.88 / 2.58 | 0.42 / 0.81 | 0.42 / 0.81 |
+| `210616-178375`, 15 cm target | 20 / 22 | 3.98 / 6.59 | 0.75 / 1.70 | 0.63 / 1.26 |
+
+In the final second before takeoff, both predictors increased the median error in all four sessions. Across the four sessions, the per-session medians ranged from 0.011 to 0.015 mm for holding the last pose and 0.020 to 0.027 mm for either predictor, with 28–29 scored frames per session. The replay measures short-horizon agreement with the same camera pipeline. Independent physical position, exposure timing, and closed-loop response still need measurement. The prediction runs in the offline reviewer.
+
+From the repository root, replay the four local captures with this command.
+
+```bash
+/usr/bin/python3 -B aruco-positioning/tools/review_aruco_latency.py \
+  --xy-prediction --hover-session \
+  aruco-positioning/data/aruco-hover-20261206-202903-004767 \
+  aruco-positioning/data/aruco-hover-20261206-205937-303346 \
+  aruco-positioning/data/aruco-hover-20261206-210045-625799 \
+  aruco-positioning/data/aruco-hover-20261206-210616-178375
+```
+
 ## API 9 adaptive collective after confirmed liftoff
 
 In the latest API 8 powered trace, collective started falling around 0.30 s after the takeoff request and went from 60,000 to 36,000 in about 110 ms. The camera estimated 2.54 cm of rise at the clearance decision and a peak rise of 7.9 cm before the descent. The run ended at the operator stop without a settled hover. It supplied no measured hover trim.

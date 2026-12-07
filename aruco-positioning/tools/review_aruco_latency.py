@@ -15,12 +15,16 @@ def rows(path):
         return [json.loads(line) for line in source]
 
 
-def stats(samples):
+def stats(samples, unit='ms'):
     if not samples:
         return None
     ordered = sorted(samples)
-    return dict(count=len(ordered), median_ms=statistics.median(ordered),
-                p95_ms=ordered[math.ceil(.95 * len(ordered)) - 1], max_ms=ordered[-1])
+    return {
+        'count': len(ordered),
+        f'median_{unit}': statistics.median(ordered),
+        f'p95_{unit}': ordered[math.ceil(.95 * len(ordered)) - 1],
+        f'max_{unit}': ordered[-1],
+    }
 
 
 def show_clock():
@@ -68,7 +72,39 @@ def crossing(samples, event_s, direction, height_m):
     return None
 
 
-def review_hover(session):
+def compare_xy_predictions(sends):
+    """Score a one-frame lead made from two successive forwarded XY poses."""
+    caps_m = (.005, .010)
+    held_errors_mm = []
+    lead_errors_mm = {cap: [] for cap in caps_m}
+    for previous, current, later in zip(sends, sends[1:], sends[2:]):
+        index = current['capture_index']
+        if previous['capture_index'] != index - 1 or later['capture_index'] != index + 1:
+            continue
+        dt = current['camera_host_s'] - previous['camera_host_s']
+        reference_dt = later['camera_host_s'] - current['camera_host_s']
+        later_ready = later.get('camera_pose_ready_s')
+        if (not .025 <= dt <= .045 or not .025 <= reference_dt <= .045
+                or later_ready is None or current['host_s'] >= later_ready):
+            continue
+        x, y = current['xyz_m'][:2]
+        prev_x, prev_y = previous['xyz_m'][:2]
+        reference_xy = later['xyz_m'][:2]
+        dx, dy = (x - prev_x) / (30 * dt), (y - prev_y) / (30 * dt)
+        distance = math.hypot(dx, dy)
+        held_errors_mm.append(1000 * math.dist((x, y), reference_xy))
+        for cap in caps_m:
+            fraction = cap / distance if distance > cap else 1.
+            prediction = (x + fraction * dx, y + fraction * dy)
+            lead_errors_mm[cap].append(1000 * math.dist(prediction, reference_xy))
+
+    return dict(forwarded_frames=len(sends), scored_frames=len(held_errors_mm),
+                hold_last_xy=stats(held_errors_mm, 'mm'),
+                lead_capped_at_5_mm=stats(lead_errors_mm[.005], 'mm'),
+                lead_capped_at_10_mm=stats(lead_errors_mm[.010], 'mm'))
+
+
+def review_hover(session, *, xy_prediction=False):
     """Compare launch stages on their logged clocks and report sampling limits."""
     summary = json.loads((session / 'summary.json').read_text())
     trace = rows(session / 'launch_telemetry.jsonl')
@@ -105,11 +141,7 @@ def review_hover(session):
              if r['kind'] == 'liftoff' and r.get('aruco_fused_index') in tracked_keys}
     pose_ready = [r for r in sends if r.get('camera_pose_ready_s') is not None]
 
-    def in_units(values, unit):
-        summary = stats(values)
-        return None if summary is None else {k.replace('_ms', f'_{unit}'): v for k, v in summary.items()}
-
-    return dict(
+    report = dict(
         session=session.name, seconds_reviewed=end - start,
         jpeg_receipt_to_send_call=stats([(r['host_s'] - r['camera_host_s']) * 1000 for r in sends]),
         jpeg_receipt_to_pose_ready=stats([(r['camera_pose_ready_s'] - r['camera_host_s']) * 1000 for r in pose_ready]),
@@ -118,8 +150,8 @@ def review_hover(session):
         onboard_dispatch_to_fusion=stats([r['aruco_dispatch_to_fusion_ms'] for r in fused.values()]),
         jpeg_receipt_to_fusion_upper_bound=stats(
             [r['aruco_dispatch_to_fusion_ms'] + r['aruco_receipt_age_ms'] for r in fused.values()]),
-        camera_to_onboard_xy_difference=in_units(horizontal_error_mm, 'mm'),
-        pitch_tracking_error=in_units(
+        camera_to_onboard_xy_difference=stats(horizontal_error_mm, 'mm'),
+        pitch_tracking_error=stats(
             [abs(r['controller.pitch'] - r['stabilizer.pitch']) for r in attitudes
              if 'controller.pitch' in r and 'stabilizer.pitch' in r], 'deg'),
         full_pwm_samples=sum(any(r[f'motor.m{i}'] == 65535 for i in range(1, 5)) for r in motors),
@@ -127,6 +159,15 @@ def review_hover(session):
         scope='Host timing starts at JPEG receipt. Fusions are sampled in radio telemetry. '
               'XY differences pair host send times with received state telemetry within 30 ms. '
               'Pitch error and full PWM counts use sampled telemetry.')
+    if xy_prediction:
+        preflight = [r for r in trace if r['kind'] == 'aruco_sent' and start - 1 <= r['host_s'] < start]
+        report['xy_prediction'] = dict(
+            final_second_before_takeoff=compare_xy_predictions(preflight),
+            takeoff_to_cutoff=compare_xy_predictions(sends),
+            scope='A fixed 1/30 s lead uses two consecutive forwarded poses. The third pose scores '
+                  'the lead and must become ready after the prediction. Both JPEG receipt gaps '
+                  'must be 25 to 45 ms. The reference is a subsequent camera estimate.')
+    return report
 
 
 def review(pairs, telemetry, references):
@@ -172,16 +213,21 @@ def main():
     sessions = parser.add_mutually_exclusive_group()
     sessions.add_argument('--session', type=Path, help='saved integrated estimator run with --latency-log')
     sessions.add_argument('--hover-session', type=Path, nargs='+', help='one or more saved hover runs with --log-lift')
+    parser.add_argument('--xy-prediction', action='store_true',
+                        help='score two bounded XY leads offline against the next pose in a saved hover run')
     parser.add_argument('--reference', type=Path, help='optional CSV with host_s,direction,height_cm from a reference video')
     parser.add_argument('--midpoint-cm', type=float, help='common measured crossing height for older reference CSVs')
     parser.add_argument('--show-clock', action='store_true', help='show the laptop clock for a separate reference camera')
     args = parser.parse_args()
+    if args.xy_prediction and not args.hover_session:
+        parser.error('--xy-prediction requires --hover-session')
     if args.show_clock:
         show_clock()
         return
     try:
         if args.hover_session:
-            print(json.dumps([review_hover(session) for session in args.hover_session], indent=2, allow_nan=False))
+            reports = [review_hover(session, xy_prediction=args.xy_prediction) for session in args.hover_session]
+            print(json.dumps(reports, indent=2, allow_nan=False))
             return
         if not args.session:
             parser.error('supply a saved session')
