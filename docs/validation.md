@@ -12,6 +12,16 @@ In the desktop C fixture, the normal adjustment reached 58,500 after 750 ms of c
 
 The desktop C tests passed with undefined-behavior sanitization. The clean Python suite ran 224 tests with one skip. The patch built for `cf2` against Bitcraze 2026.08, and inspection of the flashing image verified API 9, the 500 ms readback, both adaptive slew constants, and the braking lookahead.
 
+### API 9 props-off pass and powered motor lock
+
+The December 6 props-off run reported `bench_passed`, `deadline_expired` at 500.172 ms, and zero motor outputs with supervisor lock. The subsequent powered attempt completed clearance at 422.042 ms after acceptance and exited full-thrust launch at 425.149 ms. The regular collective samples stayed at 60,000 through boost.
+
+Protective braking began by the first sample after release. At 0.658 and 0.669 s after the host request, both samples reported braking mode. During that interval the applied collective fell from 39,693 to 31,917. The camera's latest position had just crossed 9 cm in launch-local coordinates, the 8 cm target plus the hard-brake margin, while the onboard estimate was climbing. The first peak was about 13.1 cm of rise in the camera estimate and 10.6 cm onboard. The drone descended before the motor stop and recorded no hover entry.
+
+At the start of the tracking gap, camera frame 1054 finished processing about 24 ms after receipt. It detected the tag but had 2.40 px best reprojection error, above the 2 px position limit. Frames 1055 and 1057 also exceeded the pose error limit. Frame 1055 additionally took 71 ms to process. The position-quality tracker accepted frame 1060 after reacquisition, once the motors had already stopped.
+
+The last external-position receipt tick was 46330. The last nonzero collective sample was at onboard tick 46430 and the first zero was at 46440, consistent with expiry of the 100 ms onboard freshness window during adaptive flight. The host first observed the lock at about 1.24 s after takeoff and issued the backup stop after the motor output had already reached zero. The firmware logs the motor mode and supervisor state but does not record which adaptive guard requested the stop. The evidence points to loss of fresh external position as the trigger.
+
 ## API 8 slower reduction after the handoff
 
 In the API 7 powered run, the PID reduced collective from 35,945 at the first sample after release to 34,307 about 90 ms later. The onboard height estimate was still rising around the time of that low command. API 8 starts a temporary collective floor at the release command, capped at the configured hover trim. With fresh external position and sufficient headroom, it reduces the floor by up to 10 command units per 1 ms iteration during a climb and pauses the reduction during a descent. The PID can request more thrust throughout. The contribution fades as the estimated climb approaches the target and during the final 100 ms of its 500 ms post-handoff window. [API 7 run evidence](#api-7-powered-ramp-and-post-handoff-descent)

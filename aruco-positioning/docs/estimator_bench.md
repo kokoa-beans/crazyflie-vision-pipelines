@@ -128,7 +128,7 @@ With `--log-lift`, `launch_telemetry.jsonl` records each distinct `liftoff_compa
 
 The `stabilizer.liftMode` value identifies PID control (0), full-thrust launch (1), adaptive adjustment (2), protective braking (3), landing blend (4), or motor stop (5). Compare the applied collective samples in mode 2 against the 2,000 units/s downward limit, and use mode 3 to identify when braking took priority.
 
-API 9 builds against a clean Bitcraze 2026.08 checkout and awaits its first user-run props-off check. Have an experienced adult supervise powered validation in a protected test area. [Props-off instructions](#onboard-pulse-check) · [API 9 offline results](../../docs/validation.md#api-9-adaptive-collective-after-confirmed-liftoff)
+The API 9 props-off check verified the 500 ms deadline at 500.172 ms. The subsequent powered run completed clearance and ended in a supervisor lock after a gap in usable external position. Have an experienced adult supervise powered validation in a protected test area. [Props-off instructions](#onboard-pulse-check) · [API 9 hardware results](../../docs/validation.md#api-9-props-off-pass-and-powered-motor-lock)
 
 ## Still required before takeoff
 
