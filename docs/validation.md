@@ -87,6 +87,31 @@ These are JPEG receipt to pose-pipe consumption percentiles, pooled across three
 
 In a separate same-process test, each implementation decoded and detected the same 331 JPEGs with the order rotated through all six permutations. Decoded pixels, marker detections and corners matched exactly. Median paired wall time for decode and detection improved by 0.088 ms with the original native path and by 0.176 ms with the revision, compared with Python. This isolates the work on each image from the paced receiver, preview and pose delivery.
 
+#### JPEG decoder and half-resolution detector experiments
+
+FFmpeg's MJPEG decoder was tested on 331 saved JPEGs with its default and integer inverse DCT settings. In this comparison the decoded luma plane differed from OpenCV grayscale by at most one intensity level. Both FFmpeg settings changed pixel values in all 331 images, and the resulting tag corners and poses differed in 130. Target counts and position eligibility decisions matched. Decoder timings from the command-line pipe are outside the in-process measurements below.
+
+For the existing in-process decoder, libjpeg-turbo's default SIMD selection, forced AVX2 and forced SSE2 gave identical grayscale pixels for the same JPEGs. The six alternating trials included 654 measured decodes per setting after excluding the first four images per trial. Decode p95 was 5.031 ms by default, 5.032 ms with forced AVX2 and 5.375 ms with forced SSE2.
+
+On the same 331 frames, the half-resolution detector was first tested with different adaptive threshold window sets. The full-resolution search, corner refinement and pose screens used the existing settings. Detection times were measured after grayscale decode.
+
+| Half-resolution search | Median / p95 detection (ms) | Frames with different target count | Frames with different pose |
+| --- | ---: | ---: | ---: |
+| Existing 3, 13 and 23 pixel windows | 15.40 / 21.23 | — | — |
+| 13 and 23 pixel windows | 14.17 / 19.61 | 0 | 0 |
+| 13 pixel window | 13.80 / 19.20 | 0 | 10 |
+| ArUco3 search | 15.47 / 20.95 | 1 | 1 |
+
+The two-window candidate also lowered receipt-to-pose-pipe p95 in all three paced replays with four alternating trials and 384 matched frames per configuration per workload. All frames were delivered. Mixed and burst each repeated one image with slightly different corners and pose across four trials. Its accepted XY estimate differed by 0.00029 mm. Position screening matched on those replays.
+
+| Replay | Existing p95 (ms) | Two-window p95 (ms) |
+| --- | ---: | ---: |
+| Near takeoff | 23.37 | 19.58 |
+| Mixed preflight | 23.84 | 22.49 |
+| Burst arrivals | 25.89 | 24.18 |
+
+The follow-up compared 2,020 held-out JPEGs from six separate runs. Target counts, corner coordinates, poses, geometry results and temporal position eligibility matched. Both searches passed the geometry check on 791 images. Across 708 synthetic images with single and duplicate tags, varied perspective, uneven lighting, blur, and compression, target counts and geometry acceptance matched. Both searches reported multiple target tags on 285 synthetic scenes. Four synthetic frames yielded different corners and poses and both searches rejected those poses on reprojection error. The tests show a faster search on the measured inputs. They do not establish parity for arbitrary scenes or live behavior. The two-window search remains an offline candidate.
+
 ### Offline XY prediction on recorded launches
 
 The replay estimated XY velocity from the two latest consecutive forwarded camera poses and projected the latest pose ahead by 1/30 s. Two candidates capped the horizontal displacement at 5 mm and 10 mm. All three methods, including holding the last pose, were scored against the next forwarded camera pose. A triple was eligible when both JPEG receipt intervals were 25–45 ms and the third pose became ready after the second pose was sent. The launch window ran from the host takeoff request to the first zero collective sample after nonzero collective or the recorded stop, whichever came first.
