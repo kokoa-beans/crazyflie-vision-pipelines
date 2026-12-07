@@ -222,7 +222,9 @@ class HoverDemoTests(unittest.TestCase):
         self.assertEqual(self.demo.phase, 'takeoff')
 
     def test_onboard_liftoff_requires_matching_firmware_api(self):
-        for field, version in ((None, None), (Mock(), '2'), (Mock(), '3'), (Mock(), '4'), (Mock(), '5'), (Mock(), '6')):
+        versions = ((None, None), (Mock(), '2'), (Mock(), '3'), (Mock(), '4'),
+                    (Mock(), '5'), (Mock(), '6'), (Mock(), '7'))
+        for field, version in versions:
             with self.subTest(version=version):
                 self.cf.param.toc.get_element_by_complete_name.return_value = field
                 self.cf.param.get_value.return_value = version
@@ -231,8 +233,8 @@ class HoverDemoTests(unittest.TestCase):
         self.cf.send_packet.assert_not_called()
 
     def test_onboard_liftoff_rejects_missing_or_mismatched_firmware_limit(self):
-        for values, error in (({OnboardLiftoff.API_PARAM: '7'}, 'does not report its onboard liftoff limit'),
-                              ({OnboardLiftoff.API_PARAM: '7', OnboardLiftoff.LIMIT_PARAM: '100'},
+        for values, error in (({OnboardLiftoff.API_PARAM: '8'}, 'does not report its onboard liftoff limit'),
+                              ({OnboardLiftoff.API_PARAM: '8', OnboardLiftoff.LIMIT_PARAM: '100'},
                                'firmware reports a 100 ms liftoff limit')):
             with self.subTest(values=values):
                 self.cf.param.toc.get_element_by_complete_name.side_effect = values.get
@@ -245,7 +247,7 @@ class HoverDemoTests(unittest.TestCase):
         crtp = ModuleType('cflib.crtp.crtpstack')
         crtp.CRTPPacket = SimpleNamespace
         crtp.CRTPPort = SimpleNamespace(SETPOINT_HL=8)
-        self.cf.param.get_value.side_effect = {OnboardLiftoff.API_PARAM: '7',
+        self.cf.param.get_value.side_effect = {OnboardLiftoff.API_PARAM: '8',
                                              OnboardLiftoff.LIMIT_PARAM: '500'}.__getitem__
         with patch.dict(sys.modules, {crtp.__name__: crtp}):
             return OnboardLiftoff(self.cf, clock=lambda: self.now)

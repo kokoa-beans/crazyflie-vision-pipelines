@@ -2,6 +2,14 @@
 
 This record includes software checks, simulator results, and user-run physical benches. [Illustrated ArUco results](aruco_bench_results.md) · [Evidence index](evidence/README.md)
 
+## API 8 slower reduction after the handoff
+
+In the API 7 powered run, the PID reduced collective from 35,945 at the first sample after release to 34,307 about 90 ms later. The onboard height estimate was still rising around the time of that low command. API 8 starts a temporary collective floor at the release command, capped at the configured hover trim. With fresh external position and sufficient headroom, it reduces the floor by up to 10 command units per 1 ms iteration during a climb and pauses the reduction during a descent. The PID can request more thrust throughout. The contribution fades as the estimated climb approaches the target and during the final 100 ms of its 500 ms post-handoff window. [API 7 run evidence](#api-7-powered-ramp-and-post-handoff-descent)
+
+An offline replay interpolated the API 7 trace by onboard timestamp and fed its PID commands and estimated motion to the compiled C floor logic at 1 ms intervals. At the original command minimum 90 ms after the first release sample, collective was 34,307 in the API 7 trace and 35,045 with the new logic. The lowest command in the first 130 ms was 34,307 in the trace and 34,735 with the new logic. The replay holds the recorded motion and feedback commands fixed. The aircraft response and whether the change prevents the descent remain unverified.
+
+The desktop C checks passed with undefined-behavior sanitization. The clean Python suite ran 222 tests with one skip. Both archived camera-height replays detected an injected 13 mm disagreement. A clean Bitcraze 2026.08 checkout built the patch for `cf2`. The flashing image matched the ELF flash sections and contained API 8, the 500 ms limit readback, and the compiled trim constants. API 8 awaits its first props-off check. [Firmware and telemetry guide](../aruco-positioning/docs/estimator_bench.md#onboard-liftoff-firmware)
+
 ## API 7 thrust ramp
 
 In the API 6 powered capture, the first two 10 ms samples of the late taper dropped by about 10,400 and 14,700 collective units. API 7 begins a linear reduction earlier, once the onboard estimate has risen 1 cm and is climbing with a usable, agreeing camera observation in the tracking window. It moves toward the PID's configured hover trim before the two-frame clearance decision. After clearance, it applies the same rate limit toward the live PID command and releases the override when the commands meet. The rate is capped at 240 units per millisecond, with a 240-unit maximum adjustment per motor-control iteration. The existing boost guards apply until release. An incomplete transfer ends the boost at the 500 ms deadline and latches the motor stop.

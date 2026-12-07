@@ -122,10 +122,59 @@ static void testCollectiveRamp(void)
   assert(collective == 59760.f);
 }
 
+static void testTrimSupport(void)
+{
+  const uint32_t releaseUs = 448000;
+  const float trim = 36000.f;
+  const float target = .08f;
+  liftoffPulse_t pulse = liftoffPulseStart(accepted, 0.f, 0.f);
+  pulse.result = liftoffTapering;
+  pulse.collective = trim;
+  pulse.collectiveUs = releaseUs - 1000;
+  float collective = 0.f;
+  assert(!liftoffTrimOutput(&pulse, releaseUs - 1000, true, .032f, .26f, target, trim, 35945.f, &collective));
+  assert(!liftoffHandoffOutput(&pulse, releaseUs, trim, true, 35945.f, &collective));
+  assert(pulse.result == liftoffConfirmed && collective == 35945.f);
+  const liftoffPulse_t afterRelease = pulse;
+
+  // Near trim, the floor descends by 10 units per 1 ms climb iteration.
+  // A delayed iteration applies at most one normal step.
+  assert(liftoffTrimOutput(&pulse, releaseUs + 5000, true, .035f, .20f, target, trim, 34000.f, &collective));
+  assert(collective == 35935.f);
+  for (uint32_t deltaUs = 6000; deltaUs <= 105000; deltaUs += 1000) {
+    assert(liftoffTrimOutput(&pulse, releaseUs + deltaUs, true, .048f, .08f, target, trim, 34307.f, &collective));
+  }
+  assert(collective == 34935.f);
+  assert(liftoffTrimOutput(&pulse, releaseUs + 106000, true, .048f, -.05f, target, trim, 34307.f, &collective));
+  assert(collective == 34935.f);
+  assert(!liftoffTrimOutput(&pulse, releaseUs + 107000, true, .048f, -.05f, target, trim, 42000.f, &collective));
+  assert(collective == 42000.f);
+
+  // The contribution fades to zero even during a persistent descent.
+  assert(liftoffTrimOutput(&pulse, releaseUs + LIFTOFF_TRIM_END_US - 50000, true,
+                          .03f, -.05f, target, trim, 34000.f, &collective));
+  assert(collective == 34467.5f);
+  assert(!liftoffTrimOutput(&pulse, releaseUs + LIFTOFF_TRIM_END_US, true,
+                           .03f, -.05f, target, trim, 34000.f, &collective));
+  assert(pulse.trimFinished);
+
+  pulse = afterRelease;
+  assert(liftoffTrimOutput(&pulse, releaseUs + 1000, true, .07f, 0.f, target, trim, 32000.f, &collective));
+  assert(fabsf(collective - 33972.5f) < .01f);
+  assert(!liftoffTrimOutput(&pulse, releaseUs + 2000, true, .067f, .12f, target, trim, 32000.f, &collective));
+  assert(!liftoffTrimOutput(&pulse, releaseUs + 3000, true, .03f, -.05f, target, trim, 32000.f, &collective));
+  assert(pulse.trimFinished);  // A climb projected into the target ends support for this launch.
+
+  pulse = afterRelease;
+  assert(!liftoffTrimOutput(&pulse, releaseUs + 1000, false, .032f, .04f, target, trim, 32000.f, &collective));
+  assert(pulse.trimFinished);  // Lost tracking, supervisor permission, or trajectory ownership.
+}
+
 int main(void)
 {
   testHandoff();
   testCollectiveRamp();
+  testTrimSupport();
   liftoffPulse_t pulse = {0};
   assert(!update(&pulse, 0, 0.f, NULL));
 
