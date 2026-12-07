@@ -36,14 +36,14 @@ index 0c2162ac..c247d2b8 100644
  #ifdef CONFIG_DECK_LIGHTHOUSE
 diff --git a/src/modules/interface/liftoff_pulse.h b/src/modules/interface/liftoff_pulse.h
 new file mode 100755
-index 00000000..d7a5953a
+index 00000000..5e5684c0
 --- /dev/null
 +++ b/src/modules/interface/liftoff_pulse.h
-@@ -0,0 +1,173 @@
+@@ -0,0 +1,176 @@
 +#ifndef ARUCO_LIFTOFF_PULSE_H
 +#define ARUCO_LIFTOFF_PULSE_H
 +
-+// API 11: a full-thrust boost that only breaks the launch pad's hold.
++// API 11+: a full-thrust boost that only breaks the launch pad's hold.
 +// The boost ends as soon as the onboard estimate shows the aircraft rising.
 +// The stock PID then flies the rest of the takeoff and the hover. Pure logic,
 +// shared by the firmware and the desktop test.
@@ -52,7 +52,10 @@ index 00000000..d7a5953a
 +#include <stdbool.h>
 +#include <stdint.h>
 +
-+#define LIFTOFF_API_VERSION 11
++#define LIFTOFF_API_VERSION 12
++// API 12 raises the takeoff ceiling from 0.25 m so the camera sees a wider area.
++#define LIFTOFF_MAX_HEIGHT_M 1.0f
++#define LIFTOFF_MAX_ASCENT_S 5.f
 +#define LIFTOFF_PULSE_LIMIT_US UINT32_C(500000)
 +#define LIFTOFF_POSITION_MAX_AGE_US UINT64_C(200000)
 +#define LIFTOFF_TIME_UNSET UINT32_MAX
@@ -214,7 +217,7 @@ index 00000000..d7a5953a
 +
 +#endif
 diff --git a/src/modules/src/crtp_commander_high_level.c b/src/modules/src/crtp_commander_high_level.c
-index 08cdd5e2..0ab67b98 100644
+index 08cdd5e2..c0bf0a38 100644
 --- a/src/modules/src/crtp_commander_high_level.c
 +++ b/src/modules/src/crtp_commander_high_level.c
 @@ -57,6 +57,13 @@ such as: take-off, landing, polynomial trajectories.
@@ -261,7 +264,7 @@ index 08cdd5e2..0ab67b98 100644
    xSemaphoreGive(lockTraj);
  
    // If we are not actively following a trajectory, then update the "last
-@@ -411,8 +434,159 @@ bool crtpCommanderHighLevelGetSetpoint(setpoint_t* setpoint, const state_t *stat
+@@ -411,8 +434,160 @@ bool crtpCommanderHighLevelGetSetpoint(setpoint_t* setpoint, const state_t *stat
    }
  }
  
@@ -285,7 +288,8 @@ index 08cdd5e2..0ab67b98 100644
 +  memcpy(&heightM, &packet->data[3], sizeof(heightM));
 +  memcpy(&durationS, &packet->data[3 + sizeof(float)], sizeof(durationS));
 +  memcpy(&cameraHeightM, &packet->data[3 + 2 * sizeof(float)], sizeof(cameraHeightM));
-+  if (!(heightM >= 0.08f && heightM <= 0.25f && durationS >= 1.5f && durationS <= 3.f &&
++  if (!(heightM >= 0.08f && heightM <= LIFTOFF_MAX_HEIGHT_M && durationS >= 1.5f &&
++        durationS <= LIFTOFF_MAX_ASCENT_S &&
 +        fabsf(cameraHeightM) <= 0.04f)) {
 +    return EINVAL;
 +  }
@@ -421,7 +425,7 @@ index 08cdd5e2..0ab67b98 100644
    int ret = 0;
  
    switch(command)
-@@ -475,7 +649,12 @@ void crtpCommanderHighLevelTask(void * prm)
+@@ -475,7 +650,12 @@ void crtpCommanderHighLevelTask(void * prm)
    while(1) {
      crtpReceivePacketBlock(CRTP_PORT_SETPOINT_HL, &p);
  
@@ -435,7 +439,7 @@ index 08cdd5e2..0ab67b98 100644
  
      //answer
      p.data[3] = ret;
-@@ -1102,4 +1281,29 @@ PARAM_ADD_CORE(PARAM_FLOAT, vland, &defaultLandingVelocity)
+@@ -1102,4 +1282,29 @@ PARAM_ADD_CORE(PARAM_FLOAT, vland, &defaultLandingVelocity)
   */
  PARAM_ADD_CORE(PARAM_UINT8, groupmask, &group_mask)
  
