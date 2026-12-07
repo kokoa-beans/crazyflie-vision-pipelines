@@ -1104,7 +1104,8 @@ def run_demo(args, output, report, guide=None):
     fd = sys.stdin.fileno()
     if hashlib.sha256(CALIBRATION.read_bytes()).hexdigest() != CALIBRATION_HASH:
         raise RuntimeError('the reviewed iPhone calibration differs')
-    camera = LiveCamera(output, args.host, args.marker_mm, 'fast', direct_pose=args.onboard_liftoff)
+    corner_mode = 'fast-two-windows' if args.onboard_liftoff else 'fast'
+    camera = LiveCamera(output, args.host, args.marker_mm, corner_mode, direct_pose=args.onboard_liftoff)
     camera.cmd.remove('--preview')
     camera.cmd.extend(('--opencv-threads', str(args.opencv_threads)))
     if args.onboard_liftoff:

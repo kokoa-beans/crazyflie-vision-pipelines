@@ -9,7 +9,7 @@ import numpy as np
 
 DICTIONARY = "DICT_4X4_50"
 TARGET_ID = 1
-CORNER_MODES = ('legacy', 'scale-aware-v2', 'fast', 'fast-close')
+CORNER_MODES = ('legacy', 'scale-aware-v2', 'fast', 'fast-two-windows', 'fast-close')
 PHASES = (
     ("near_static", "Fix the marker near the camera. Keep both camera and marker still."),
     ("far_static", "Fix the marker at the FARTHEST intended position. Keep it still."),

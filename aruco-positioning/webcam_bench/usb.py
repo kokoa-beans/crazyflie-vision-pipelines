@@ -33,9 +33,9 @@ def marker_tracker(corner_mode):
     if corner_mode == "scale-aware-v2":
         from .corner_probe import ScaleAwareTracker
         return ScaleAwareTracker()
-    if corner_mode == "fast":
+    if corner_mode in ("fast", "fast-two-windows"):
         from .corner_probe import FastTracker
-        return FastTracker()
+        return FastTracker(two_windows=corner_mode == "fast-two-windows")
     if corner_mode == "fast-close":
         from .corner_probe import CloseRangeTracker
         return CloseRangeTracker()

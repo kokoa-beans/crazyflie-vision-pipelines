@@ -71,11 +71,12 @@ class FastTracker(Tracker):
     # pixels per cell in the smaller image before using the fast result.
     min_half_edge_px = 20
 
-    def __init__(self, marker_id=1):
-        # The half-size pass already tests small windows. Search the larger
-        # native threshold windows if the initial pass needs a fallback.
+    def __init__(self, marker_id=1, *, two_windows=False):
+        # The full-size fallback searches the larger native threshold windows.
         super().__init__(marker_id, adaptive_window_min=13)
-        self.half = Tracker(marker_id, refinement=cv2.aruco.CORNER_REFINE_NONE)
+        self.half = Tracker(marker_id, refinement=cv2.aruco.CORNER_REFINE_NONE,
+                            adaptive_window_min=13 if two_windows else None,
+                            adaptive_window_max=23 if two_windows else None)
 
     def detect(self, gray):
         detection = self.detect_downscaled(gray, self.half, 2, self.min_half_edge_px)

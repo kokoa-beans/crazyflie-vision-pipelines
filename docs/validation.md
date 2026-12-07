@@ -110,7 +110,25 @@ The two-window candidate also lowered receipt-to-pose-pipe p95 in all three pace
 | Mixed preflight | 23.84 | 22.49 |
 | Burst arrivals | 25.89 | 24.18 |
 
-The follow-up compared 2,020 held-out JPEGs from six separate runs. Target counts, corner coordinates, poses, geometry results and temporal position eligibility matched. Both searches passed the geometry check on 791 images. Across 708 synthetic images with single and duplicate tags, varied perspective, uneven lighting, blur, and compression, target counts and geometry acceptance matched. Both searches reported multiple target tags on 285 synthetic scenes. Four synthetic frames yielded different corners and poses and both searches rejected those poses on reprojection error. The tests show a faster search on the measured inputs. They do not establish parity for arbitrary scenes or live behavior. The two-window search remains an offline candidate.
+The follow-up compared 2,020 held-out JPEGs from six separate runs. Target counts, corner coordinates, poses, geometry results and temporal position eligibility matched. Both searches passed the geometry check on 791 images. Across 708 synthetic images with single and duplicate tags, varied perspective, uneven lighting, blur, and compression, target counts and geometry acceptance matched. Both searches reported multiple target tags on 285 synthetic scenes. Four synthetic frames yielded different corners and poses and both searches rejected those poses on reprojection error. The tests show a faster search on the measured inputs. They do not establish parity for arbitrary scenes or live behavior.
+
+#### Ground truth and reduced-resolution experiments
+
+The onboard-liftoff camera runner uses the two-window search. It decodes full-size grayscale JPEGs, refines corners at native resolution and uses the existing full-size fallback. The other camera search modes retain their parameters.
+
+| Paced replay using the production camera entry point | Matched frames per configuration | Previous median / p95 (ms) | Two-window median / p95 (ms) |
+| --- | ---: | ---: | ---: |
+| Near takeoff | 384 | 17.09 / 22.93 | 16.34 / 18.72 |
+| Mixed preflight | 960 | 17.22 / 23.89 | 16.56 / 23.14 |
+| Burst arrivals | 384 | 15.60 / 25.20 | 14.96 / 24.22 |
+
+The table measures complete JPEG receipt to pose-pipe consumption. Each workload ran four trials per configuration. Mixed p95 was 23.45 to 23.68 ms in those trials and 23.95 to 22.49 ms in six additional trials per configuration. The mixed row includes both batches. Frame delivery, target counts and screening decisions matched. One repeatedly replayed image accounted for the mixed and burst corner differences and had a 0.00029 mm difference in its accepted XY estimate. The clean test suite ran 226 tests with one skip.
+
+A synthetic renderer used the stored camera calibration to generate distorted JPEG views of a 40 mm tag at known positions. Sixteen sequences included moving single tags, empty frames and frames with two copies of the target ID. The two-window and existing searches accepted the same 62 of 248 single-tag frames and had identical median and p95 XYZ errors of 0.312 and 0.783 mm on that subset. Both rejected all 32 empty frames. Both reported a usable single pose on 40 of 72 duplicate-tag images in this harder synthetic set. That agreement establishes parity with the existing search on these images. It also exposes a limit of the current detector on this synthetic duplicate scene. It does not establish physical accuracy or flight readiness.
+
+On 419 saved JPEGs from four sessions replayed at 30 fps timestamps, the two-window path reduced the in-process decode-and-detect p95 from 26.82 to 25.47 ms. It matched target counts and all 159 accepted frames, with identical accepted XYZ estimates. A one-window search cut the p95 to 24.57 ms and passed nine more duplicate-tag images in the separate synthetic test. Starting at quarter resolution was slower than the existing search in the 419-image prototype comparison. Periodic local search was faster than the existing search and slightly slower than two windows alone.
+
+Direct half-size JPEG decode and detection reduced the in-process p95 to 14.46 ms. It changed eligibility on three recorded replay frames and accepted none of the 248 synthetic single-tag frames, compared with 62 for the existing search. A second prototype found the marker in the half-size JPEG and refined corners using full-resolution pixels decoded from a crop. That recovered the original synthetic acceptance and error. With a separate `djpeg` process for each crop, the p95 was 37.03 ms. Using this path only after a prior detection brought p95 to 26.87 ms. A call to the crop decoder inside the camera process was not timed. [libjpeg-turbo partial image decoding](https://github.com/libjpeg-turbo/libjpeg-turbo/blob/main/doc/libjpeg.txt)
 
 ### Offline XY prediction on recorded launches
 

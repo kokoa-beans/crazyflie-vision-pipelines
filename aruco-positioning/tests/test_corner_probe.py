@@ -31,12 +31,14 @@ class CornerProbeTests(unittest.TestCase):
         small = scene(24)
         duplicate = scene(80)
         duplicate[80:160, 225:305] = marker_image(1, 80, 0)
-        for image, count in [(small, 1), (duplicate, 2)]:
-            with self.subTest(count=count), patch.object(Tracker, 'detect', autospec=True,
-                                                        side_effect=Tracker.detect) as detector:
-                self.assertEqual(FastTracker().observe(image)['target_count'], count)
-                self.assertEqual([call.args[1].shape for call in detector.call_args_list],
-                                 [(120, 160), (240, 320)])
+        for mode in ('fast', 'fast-two-windows'):
+            tracker = marker_tracker(mode)
+            for image, count in [(small, 1), (duplicate, 2)]:
+                with self.subTest(mode=mode, count=count), patch.object(
+                        Tracker, 'detect', autospec=True, side_effect=Tracker.detect) as detector:
+                    self.assertEqual(tracker.observe(image)['target_count'], count)
+                    self.assertEqual([call.args[1].shape for call in detector.call_args_list],
+                                     [(120, 160), (240, 320)])
 
     def test_close_mode_preserves_existing_detections(self):
         tracker = marker_tracker('fast-close')
