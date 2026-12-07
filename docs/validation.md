@@ -69,6 +69,24 @@ The interval is JPEG receipt to consumption from the pose pipe. The prototype mi
 
 A separate paired detection test alternated the implementations on 331 identical decoded images. All marker observations matched. The median paired wall-time saving was 0.074 ms. Detection p95 was 23.414 ms with the Python wrapper and 23.480 ms with the native call. This isolates the detector wrapper. USB arrival, radio behavior and live estimator timing require separate measurements. The C++ prototype was exercised only in the offline replay.
 
+#### C++ prototype tail latency investigation
+
+In the original mixed replay, detector p95 was 17.38 ms in Python and 17.40 ms with the C++ detector. JPEG decode p95 went from 12.67 to 14.15 ms using the same decoding code. These individual percentiles describe separate timing distributions.
+
+The missed burst frame followed frame 66 in the third original trial. Frame 66 took 21.92 ms to reach pose completion in the Python run and 50.43 ms in the C++ run. Decode took 14.00 and 21.08 ms, respectively. Detection took 7.58 and 29.01 ms. In the C++ run the following two JPEGs arrived 26 and 44 ms after frame 66, while it was still being processed. The receiver's newest-frame slot therefore replaced frame 67 with 68. The other three C++ trials processed the same frame 66 in 17.15–21.73 ms.
+
+The original prototype allocated output arrays on every Python call, allocated scratch storage in C++, and copied the four original corners into a heap-allocated vector. The revised prototype reuses the output arrays and buffers, uses stack storage for the original corners, and reuses OpenCV's grayscale JPEG destination. The replay also runs two copies of the identical Python baseline to quantify timing variation independently of implementation changes. Both versions of the C++ prototype are offline.
+
+| Workload | Python A p95 (ms) | Identical Python B p95 (ms) | Original C++ p95 (ms) | Revised C++ p95 (ms) |
+| --- | ---: | ---: | ---: | ---: |
+| Near takeoff | 19.95 | 21.83 | 25.63 | 23.60 |
+| Mixed preflight | 23.11 | 23.18 | 21.77 | 23.05 |
+| Burst arrivals | 23.99 | 25.19 | 25.02 | 24.20 |
+
+These are JPEG receipt to pose-pipe consumption percentiles, pooled across three trials per configuration with alternating order. The steady workloads had 288 matched frames per configuration. Burst had 285 matched frames because the original C++ build missed one capture index in one trial. The revised prototype delivered all 96 measured frames in every trial. Shared JPEG hashes, detections, poses and screening decisions matched. The burst maximum on matched frames went from 42.94 ms in the original C++ prototype to 30.23 ms in the revision. The two identical Python controls also differed, so the timing differences cannot all be attributed to the C++ code.
+
+In a separate same-process test, each implementation decoded and detected the same 331 JPEGs with the order rotated through all six permutations. Decoded pixels, marker detections and corners matched exactly. Median paired wall time for decode and detection improved by 0.088 ms with the original native path and by 0.176 ms with the revision, compared with Python. This isolates the work on each image from the paced receiver, preview and pose delivery.
+
 ### Offline XY prediction on recorded launches
 
 The replay estimated XY velocity from the two latest consecutive forwarded camera poses and projected the latest pose ahead by 1/30 s. Two candidates capped the horizontal displacement at 5 mm and 10 mm. All three methods, including holding the last pose, were scored against the next forwarded camera pose. A triple was eligible when both JPEG receipt intervals were 25–45 ms and the third pose became ready after the second pose was sent. The launch window ran from the host takeoff request to the first zero collective sample after nonzero collective or the recorded stop, whichever came first.
