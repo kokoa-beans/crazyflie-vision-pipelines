@@ -18,6 +18,23 @@ The subsequent video-recorded powered run used an 8 cm target and the default 2.
 
 The next two camera poses passed geometry checks but had aged 63.2 and 62.5 ms by ordinary XYZ forwarding, beyond the 60 ms timed liftoff limit. For those frames, JPEG receipt gaps were about 33 ms, decode through pose took 40.0 and 37.7 ms, and queue age at processing start reached 11.6 and 20.3 ms. The stream was still delivering frames. The trace identifies a processing backlog and leaves the contribution from video recording unmeasured.
 
+### OpenCV thread count and direct pose delivery
+
+Each setting processed the same 263 saved 1920×1080 JPEGs from the API 8 powered attempt twice. Every setting produced identical marker detections, corners, pose estimates, and screening decisions with the same supplied ages. On the 120 JPEGs screened for position in the original capture, three threads gave the lowest 95th-percentile JPEG-to-pose time in the offline sweep.
+
+| OpenCV threads | Median (ms) | 95th percentile (ms) | 99th percentile (ms) |
+| --- | ---: | ---: | ---: |
+| 2 | 20.24 | 20.46 | 20.70 |
+| 3 | 17.15 | 18.20 | 20.13 |
+| 4 | 17.44 | 30.25 | 36.20 |
+| 6 | 19.88 | 33.91 | 38.20 |
+| 8 | 26.17 | 34.72 | 37.37 |
+| 12 | 23.33 | 35.07 | 39.43 |
+
+A separate paced replay fed archived JPEGs into the camera subprocess at 30 FPS with preview and JPEG saving active. Each configuration contributed 218 observations over two passes. With direct delivery and two threads, the 95th-percentile time from JPEG receipt to the hover process fell from 46.5 to 34.4 ms. Three threads brought it to 31.9 ms. From pose completion to the hover process, the 95th-percentile time fell from 10.6 ms with file polling to 1.0 ms with direct delivery and two threads, or 1.3 ms with three. All three configurations delivered every sampled frame in the measurement window. The replay ended at the host consumer and used archived JPEGs in place of the live USB source and radio.
+
+The onboard liftoff runner defaults to three OpenCV threads. The camera publishes the screened pose before preview and recording work. The runner wakes on pose or keyboard input and uses a 10 ms idle timeout to check safety conditions. The pipe discards older queued results on overflow. The clean Python suite ran 223 tests with one skip, including replacement of queued poses and parity between published and saved pose fields. Live USB and radio timing await a props-off run with recording enabled. [Runner guide](../aruco-positioning/docs/estimator_bench.md#onboard-pulse-check)
+
 ## API 7 thrust ramp
 
 In the API 6 powered capture, the first two 10 ms samples of the late taper dropped by about 10,400 and 14,700 collective units. API 7 begins a linear reduction earlier, once the onboard estimate has risen 1 cm and is climbing with a usable, agreeing camera observation in the tracking window. It moves toward the PID's configured hover trim before the two-frame clearance decision. After clearance, it applies the same rate limit toward the live PID command and releases the override when the commands meet. The rate is capped at 240 units per millisecond, with a 240-unit maximum adjustment per motor-control iteration. The existing boost guards apply until release. An incomplete transfer ends the boost at the 500 ms deadline and latches the motor stop.
@@ -109,7 +126,7 @@ On the same 60 saved 1920×1080 JPEGs screened for position during five API 5 be
 | One | 32.3–32.9 ms | 33.3–39.1 ms |
 | Two | 25.5–25.9 ms | 26.2–26.6 ms |
 
-A second comparison across all 256 saved JPEGs from the five sessions produced identical marker and pose records for one and two threads. The hover runner now requests two OpenCV threads and logs per-stage processing times. Replay timing excludes camera transport, receiver queue, preview and radio delivery.
+A second comparison across all 256 saved JPEGs from the five sessions produced identical marker and pose records for one and two threads. The hover runner at that revision requested two OpenCV threads and logged per-stage processing times. Replay timing excludes camera transport, receiver queue, preview and radio delivery. [Current onboard liftoff timing](#opencv-thread-count-and-direct-pose-delivery)
 
 ### API 5 propellers-off pass
 

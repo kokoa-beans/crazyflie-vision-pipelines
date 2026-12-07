@@ -23,7 +23,7 @@ import numpy as np
 
 from .core import CORNER_MODES, Tracker, percentile
 from .files import safe_new_directory
-from .latest import LatestJPEG
+from .latest import LatestJPEG, publish_pose
 
 
 def marker_tracker(corner_mode):
@@ -156,6 +156,7 @@ def stream_usb(args):
                   saved_frame_format="original received JPEG, without overlays or re-encoding",
                   analysis_rotation_clockwise_deg=args.rotate)
     connection = response = receiver = estimator = quality_tracker = flex_estimator = None
+    pose_reader = pose_writer = None
     arrivals, processing_ms, sizes, hashes = [], [], [], set()
     queue_ms, residence_ms, consumer_wait_ms = [], [], []
     quality_counts = {"position_eligible_frames": 0, "orientation_eligible_frames": 0,
@@ -200,6 +201,12 @@ def stream_usb(args):
                 raise ValueError("requested image size must match calibration")
             report["pose_configuration"] = estimator.metadata
             report["pose_quality_configuration"] = quality_tracker.metadata()
+        pose_fds = getattr(args, "pose_feed_fds", None)
+        if pose_fds is not None:
+            if estimator is None:
+                raise ValueError("pose delivery requires a calibrated pose estimator")
+            pose_reader, pose_writer = pose_fds
+            report.update(pose_feed_published=0, pose_feed_superseded=0)
         if getattr(args, "flex_preview", False):
             if estimator is None or bench_preview:
                 raise ValueError("flex preview requires a camera-only capture with calibration")
@@ -314,6 +321,24 @@ def stream_usb(args):
                 done = time.monotonic()
                 host_age = (done-received)*1000
                 quality = quality_tracker.update(pose, received, host_age) if quality_tracker else None
+                dimensions = [image.shape[1], image.shape[0]]
+                if report["frames"] == 0:
+                    report["actual_decoded_dimensions"] = dimensions
+                    report["first_frame_wait_ms"] = (received-began)*1000
+                    if dimensions != [args.width, args.height]:
+                        report["warnings"].append("actual stream dimensions differ from request")
+                elif dimensions != report["actual_decoded_dimensions"]:
+                    raise RuntimeError("stream dimensions changed mid-session")
+                digest = hashlib.sha256(raw).hexdigest()
+                if pose_writer is not None:
+                    # Publish the fields the controller consumes before GUI and disk work.
+                    report["pose_feed_superseded"] += publish_pose(pose_writer, pose_reader, {
+                        "capture_index": capture_index, "jpeg_sha256": digest,
+                        "host_payload_received_s": received, "host_processing_finished_s": done,
+                        "marker": {"detected": observation["detected"]},
+                        "pose": {"candidates": pose.get("candidates", [])}, "pose_quality": quality,
+                    })
+                    report["pose_feed_published"] += 1
                 if quality:
                     quality_counts["position_eligible_frames"] += quality["position_eligible"]
                     quality_counts["orientation_eligible_frames"] += quality["orientation_eligible"]
@@ -327,17 +352,9 @@ def stream_usb(args):
                         report["underside_angle_reference_capture_index"] = capture_index
                     if angle_reference is not None:
                         angles = relative_body_angles_deg(angle_reference, current)
-                dimensions = [image.shape[1], image.shape[0]]
-                if report["frames"] == 0:
-                    report["actual_decoded_dimensions"] = dimensions
-                    report["first_frame_wait_ms"] = (received-began)*1000
-                    if dimensions != [args.width, args.height]:
-                        report["warnings"].append("actual stream dimensions differ from request")
-                    if args.save_first_frame and not cv2.imwrite(str(output/"first-frame.png"), image):
+                if report["frames"] == 0 and args.save_first_frame:
+                    if not cv2.imwrite(str(output/"first-frame.png"), image):
                         raise OSError("could not save verification image")
-                elif dimensions != report["actual_decoded_dimensions"]:
-                    raise RuntimeError("stream dimensions changed mid-session")
-                digest = hashlib.sha256(raw).hexdigest()
                 hashes.add(digest)
                 elapsed = received-(arrivals[0] if arrivals else received)
                 sample_path = None
@@ -421,6 +438,10 @@ def stream_usb(args):
     except Exception as error:
         report.update(status="failed", error=f"{type(error).__name__}: {error}")
     finally:
+        if pose_writer is not None:
+            os.close(pose_writer)
+        if pose_reader is not None:
+            os.close(pose_reader)
         if receiver is not None:
             try:
                 receiver.stop()

@@ -10,7 +10,9 @@ from datetime import datetime, timezone
 import hashlib
 import json
 import math
+import os
 from pathlib import Path
+import select
 import signal
 import subprocess
 import sys
@@ -25,6 +27,7 @@ from webcam_bench.bench_alignment import (fit_diagnostic_frame, stable_center, n
 from webcam_bench.bench_cues import StageGuide
 from webcam_bench.extpos_bridge import ExtposBridge, deliver_diagnostic, vector
 from webcam_bench.files import safe_new_directory
+from webcam_bench.latest import open_pose_pipe, take_latest_pose
 
 
 def ready(label, guide=None, instruction='', force_manual=False):
@@ -75,7 +78,7 @@ def fresh_position(row, now):
 
 
 class LiveCamera:
-    def __init__(self, output, host, marker_mm=80, corner_mode='scale-aware-v2'):
+    def __init__(self, output, host, marker_mm=80, corner_mode='scale-aware-v2', *, direct_pose=False):
         self.folder = output/'camera'
         self.frames = self.folder/'frames.jsonl'
         self.cmd = command(self.folder, host)+['--corner-mode', corner_mode]
@@ -84,18 +87,28 @@ class LiveCamera:
         self.cmd[self.cmd.index('--seconds')+1] = '900'
         self.cmd[self.cmd.index('--save-frame-every')+1] = '5'
         self.process = self.stream = self.transcript = None
+        self.direct_pose = direct_pose
+        self.pose_fd = None
 
     def start(self):
         self.transcript = (self.folder.parent/'camera_console.log').open('x')
-        self.process = subprocess.Popen(self.cmd, cwd=ROOT, stdout=self.transcript,
-                                        stderr=subprocess.STDOUT, start_new_session=True)
+        with ExitStack() as stack:
+            cmd, fds = self.cmd, ()
+            if self.direct_pose:
+                self.pose_fd, writer = open_pose_pipe()
+                stack.callback(os.close, writer)
+                fds = (self.pose_fd, writer)
+                cmd = [*cmd, '--pose-feed-fds', *map(str, fds)]
+            self.process = subprocess.Popen(cmd, cwd=ROOT, stdout=self.transcript,
+                                            stderr=subprocess.STDOUT, start_new_session=True, pass_fds=fds)
         deadline = time.monotonic()+20
         while not self.frames.exists():
             self.check()
             if time.monotonic() > deadline:
                 raise TimeoutError('Camera log not created within 20 s; inspect camera_console.log.')
             time.sleep(.05)
-        self.stream = self.frames.open('rb')
+        if not self.direct_pose:
+            self.stream = self.frames.open('rb')
         self.reset_tail()
 
     def check(self):
@@ -103,12 +116,23 @@ class LiveCamera:
             raise RuntimeError('Camera stopped; inspect camera_console.log. No further positions sent.')
 
     def reset_tail(self):
+        if self.pose_fd is not None:
+            take_latest_pose(self.pose_fd)
+            return
         self.stream.seek(0, 2)
         self.rows = tail_new_rows(self.stream)
 
     def next(self):
         self.check()
+        if self.pose_fd is not None:
+            return take_latest_pose(self.pose_fd)
         return next(self.rows)
+
+    def wait_for_update(self, input_fd, timeout=.01):
+        if self.pose_fd is None:
+            time.sleep(timeout)
+        else:
+            select.select([input_fd, self.pose_fd], [], [], timeout)
 
     def close(self):
         if self.stream:
@@ -126,6 +150,9 @@ class LiveCamera:
                     self.process.wait(timeout=3)
         if self.transcript:
             self.transcript.close()
+        if self.pose_fd is not None:
+            os.close(self.pose_fd)
+            self.pose_fd = None
 
 
 class AlignmentNotStable(TimeoutError):

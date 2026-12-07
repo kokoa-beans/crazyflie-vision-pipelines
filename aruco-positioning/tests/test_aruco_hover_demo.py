@@ -952,7 +952,8 @@ class PropsOffBenchTests(unittest.TestCase):
         with (patch('aruco_hover_demo.time.monotonic', side_effect=lambda: self.now),
               patch('aruco_hover_demo.time.sleep', side_effect=sleep),
               patch('aruco_hover_demo.read_key', side_effect=key)):
-            passed = run_motor_bench(self.demo, Mock(next=camera_row), self.radio, self.values, None, test, report)
+            camera = Mock(next=camera_row, wait_for_update=lambda unused: sleep(.01))
+            passed = run_motor_bench(self.demo, camera, self.radio, self.values, None, test, report)
         if test == 'liftoff':
             self.demo.onboard_liftoff.request.assert_called_once_with(.08, ASCENT_S, 0.)
             self.cf.high_level_commander.takeoff.assert_not_called()
@@ -993,8 +994,13 @@ class PropsOffBenchTests(unittest.TestCase):
             with self.assertRaises(SystemExit):
                 parse_args(args + ['--props-off', '--fly'])
             bench = parse_args(args + ['--props-off'])
+            more_workers = parse_args(args + ['--props-off', '--opencv-threads', '12'])
+            with self.assertRaises(SystemExit):
+                parse_args(args + ['--props-off', '--opencv-threads', '0'])
         self.assertTrue(bench.onboard_liftoff)
         self.assertTrue(bench.log_lift)
+        self.assertEqual(bench.opencv_threads, 3)
+        self.assertEqual(more_workers.opencv_threads, 12)
 
     def test_liftoff_bench_observes_onboard_stop_without_a_host_cut(self):
         report = self.exercise_motor_bench('liftoff', pulse_ms=480)

@@ -311,7 +311,7 @@ def collect_start(camera, fd, rise_m, guide=None, reference=None, *, bench=False
                 print(f'{action} | {instruction} ({status[1]}/{steady_s:.0f} s steady)', flush=True)
                 last_terminal_status = status
         if row is None:
-            time.sleep(.01)
+            camera.wait_for_update(fd)
 
 
 class Demo:
@@ -397,7 +397,8 @@ class Demo:
         self.sent += 1
         if self.trace is not None:
             self.trace.record('aruco_sent', self.clock(), phase=self.phase, xyz_m=point,
-                              capture_index=row['capture_index'], camera_host_s=self.last_pose_s)
+                              capture_index=row['capture_index'], camera_host_s=self.last_pose_s,
+                              camera_pose_ready_s=row.get('host_processing_finished_s'))
         return True
 
     def height_settled(self, row, accepted, z, speed_z, status):
@@ -1035,7 +1036,7 @@ def run_motor_bench(demo, camera, radio, values, fd, test, report, guide=None):
                             ('HOLD STILL', 'Leave the drone level on its support while the readings settle.', 'blue'))
                     guide.cue(action, instruction, color=color, feed=tracking_status(demo, values))
                 ready_shown = ready
-            time.sleep(.01)
+            camera.wait_for_update(fd)
     except (KeyboardCut, TrackingLost) as error:
         trigger_s = time.monotonic()
         report['cut'] = demo.abort(str(error))
@@ -1089,9 +1090,9 @@ def run_demo(args, output, report, guide=None):
     fd = sys.stdin.fileno()
     if hashlib.sha256(CALIBRATION.read_bytes()).hexdigest() != CALIBRATION_HASH:
         raise RuntimeError('the reviewed iPhone calibration differs')
-    camera = LiveCamera(output, args.host, args.marker_mm, 'fast')
+    camera = LiveCamera(output, args.host, args.marker_mm, 'fast', direct_pose=args.onboard_liftoff)
     camera.cmd.remove('--preview')
-    camera.cmd.extend(('--opencv-threads', '2'))
+    camera.cmd.extend(('--opencv-threads', str(args.opencv_threads)))
     if args.onboard_liftoff:
         camera.cmd.append('--grayscale-decode')
     if args.fly:
@@ -1276,7 +1277,7 @@ def run_loop(demo, camera, radio, values, fd, guide=None):
             next_cue_s = now + .2
         ready_shown = ready
         waiting_shown = waiting
-        time.sleep(.01)
+        camera.wait_for_update(fd)
 
 
 def run_simulated_liftoff(rise_m, loss_seconds, *, ascent_s=ASCENT_S, simulator=None):
@@ -1344,6 +1345,8 @@ def parse_args(argv=None):
     parser.add_argument('--uri', default=DEFAULT_RADIO_URI, help='Crazyradio URI (default: %(default)s)')
     parser.add_argument('--host', default='172.20.10.1')
     parser.add_argument('--marker-mm', type=float, help='measured black-square side in mm (required outside simulation)')
+    parser.add_argument('--opencv-threads', type=int,
+                        help='camera worker count (default: 3 for onboard liftoff, 2 otherwise)')
     parser.add_argument('--rise-cm', type=float, help='chosen rise above the launch surface')
     parser.add_argument('--faster-ascent', action='store_true',
                         help=f'request the same rise over {FASTER_ASCENT_S:g} s instead of {ASCENT_S:g} s')
@@ -1371,6 +1374,10 @@ def parse_args(argv=None):
     if args.bench == 'liftoff':
         args.onboard_liftoff = True
         args.log_lift = True
+    if args.opencv_threads is None:
+        args.opencv_threads = 3 if args.onboard_liftoff else 2
+    if args.opencv_threads < 1:
+        parser.error('--opencv-threads must be positive')
     if args.bench and args.rise_cm is None:
         args.rise_cm = 8.
     if args.marker_mm is None and not args.simulate_direct_liftoff:
@@ -1399,6 +1406,7 @@ def main():
     report = dict(status='planned', rise_cm=args.rise_cm, ascent_seconds=args.ascent_s,
                   loss_seconds=args.loss_seconds, record_video=args.record_video,
                   log_lift=args.log_lift, onboard_liftoff=args.onboard_liftoff, parameter_writes=[],
+                  opencv_threads_requested=args.opencv_threads,
                   source_exposure_time_known=False,
                   supervisor_lock_observed=False)
     guide = HoverGuide(output, args.bench) if (args.bench or args.fly) and not args.no_cue_window else None

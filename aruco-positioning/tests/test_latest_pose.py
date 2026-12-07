@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import queue
 import socket
 import tempfile
@@ -13,7 +14,7 @@ from unittest.mock import Mock, patch
 import cv2
 import numpy as np
 
-from webcam_bench.latest import LatestJPEG
+from webcam_bench.latest import LatestJPEG, open_pose_pipe, publish_pose, take_latest_pose
 from webcam_bench.pose import render_pose_view
 from webcam_bench.pose_quality import PoseQuality, display_pose
 from webcam_bench.usb import MultipartJPEG, stream_usb
@@ -34,6 +35,20 @@ class PushReader:
 
 
 class LatestReceiverTests(unittest.TestCase):
+    def test_pose_feed_replaces_queued_packets_and_delivers_latest_rejection(self):
+        reader, writer = open_pose_pipe()
+        with os.fdopen(reader, 'rb', buffering=0), os.fdopen(writer, 'wb', buffering=0) as writer_file:
+            superseded = 0
+            for index in range(100):
+                row = dict(capture_index=index, pose_quality={'position_eligible': index < 99})
+                superseded += publish_pose(writer, reader, row)
+            self.assertGreater(superseded, 0)
+            self.assertEqual(take_latest_pose(reader), row)
+            self.assertIsNone(take_latest_pose(reader))
+            writer_file.close()
+            with self.assertRaisesRegex(RuntimeError, 'pose channel closed'):
+                take_latest_pose(reader)
+
     def wait_received(self, receiver, count):
         with receiver.condition:
             self.assertTrue(receiver.condition.wait_for(lambda: receiver.received >= count, timeout=2))
@@ -141,18 +156,21 @@ class LatestReceiverTests(unittest.TestCase):
         estimator.estimate.side_effect = [estimate(yaw) for yaw in (0, 0, 0, 5)]
         tracker = Mock()
         tracker.observe.return_value = dict(detected=True, corners_px=None)
+        reader_fd, writer_fd = open_pose_pipe()
         with tempfile.TemporaryDirectory() as temp:
             args = argparse.Namespace(output=Path(temp)/'run', host='172.20.10.1', port=4747,
                 width=48, height=32, seconds=2, preview=True, rotate=0, track_marker=True,
                 save_first_frame=False, save_frame_every=1e-9, receive_mode='sequential',
                 calibration=Path('mock.json'), marker_mm=40, pose_min_edge_px=30,
-                pose_max_error_px=2, underside_angles=True, opencv_threads=2, grayscale_decode=True)
+                pose_max_error_px=2, underside_angles=True, opencv_threads=2, grayscale_decode=True,
+                pose_feed_fds=(reader_fd, writer_fd))
             with patch.dict('os.environ', {'DISPLAY': 'mock'}), \
                     patch('webcam_bench.usb.usb_route', return_value={'source_address': '172.20.10.4'}), \
                     patch('webcam_bench.usb.http.client.HTTPConnection', return_value=connection), \
                     patch('webcam_bench.usb.MultipartJPEG', return_value=reader), \
                     patch('webcam_bench.usb.marker_tracker', return_value=tracker), \
                     patch('webcam_bench.pose.PoseEstimator', return_value=estimator), \
+                    patch('webcam_bench.usb.publish_pose', wraps=publish_pose) as publish, \
                     patch('webcam_bench.pose.draw_pose_overlay') as draw, \
                     patch.object(cv2, 'setNumThreads') as set_threads, \
                     patch.object(cv2, 'getNumThreads', return_value=2), \
@@ -162,6 +180,14 @@ class LatestReceiverTests(unittest.TestCase):
                 self.assertEqual(stream_usb(args), 0)
             rows = [json.loads(line) for line in (args.output/'frames.jsonl').read_text().splitlines()]
             report = json.loads((args.output/'summary.json').read_text())
+            self.assertEqual(report['pose_feed_published'], len(rows))
+            self.assertLess(report['pose_feed_superseded'], len(rows))
+            for call, row in zip(publish.call_args_list, rows):
+                packet = call.args[2]
+                self.assertEqual(packet['capture_index'], row['capture_index'])
+                self.assertEqual(packet['jpeg_sha256'], row['jpeg_sha256'])
+                self.assertEqual(packet['pose_quality'], row['pose_quality'])
+                self.assertEqual(packet['pose']['candidates'], row['pose']['candidates'])
             set_threads.assert_called_once_with(2)
             self.assertEqual(report['opencv_threads'], 2)
             self.assertEqual(report['jpeg_decode_mode'], 'grayscale')

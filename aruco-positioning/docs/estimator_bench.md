@@ -53,7 +53,7 @@ A pass requires the firmware to acknowledge the takeoff, log a deadline abort 50
 
 For the onboard pulse, **READY** means preflight can accept a **T** press. The runner can then wait up to 100 ms for a screened camera payload received less than 60 ms earlier. The cue shows **WAITING FOR FRESH FRAME** while it waits. A rejected observation, failed preflight check, lost motor-idle interlock, or expired wait cancels the request. Press **T** again after **READY** returns for a new attempt.
 
-The onboard liftoff runner decodes JPEGs directly to grayscale with two OpenCV threads. The bench preview uses that image, and saved original JPEGs and exported video retain color. If camera timing looks irregular, compare the per-stage times in `camera/frames.jsonl` with the forwarding timestamps in `launch_telemetry.jsonl`. [Timing measurements](../../docs/validation.md#api-7-camera-timing-and-start-cue)
+The onboard liftoff runner decodes JPEGs directly to grayscale with three OpenCV threads by default. Use `--opencv-threads N` for comparisons. The camera delivers screened poses directly to the runner before preview and recording work. Saved original JPEGs and exported video retain color. In `launch_telemetry.jsonl`, subtract `camera_pose_ready_s` from `host_s` on `aruco_sent` records to measure the time from pose completion to forwarding. [Timing measurements](../../docs/validation.md#opencv-thread-count-and-direct-pose-delivery)
 
 ## Short ArUco-assisted hover demo
 

@@ -2,8 +2,49 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+import json
+import os
+from select import PIPE_BUF
 import threading
 import time
+
+
+def open_pose_pipe():
+    # Linux packet mode preserves one frame per read, even with two readers
+    # when the camera discards a superseded packet on overflow.
+    return os.pipe2(os.O_DIRECT | os.O_NONBLOCK | os.O_CLOEXEC)
+
+
+def publish_pose(writer, reader, row):
+    """Publish one screened pose, replacing queued poses if the pipe fills."""
+    payload = json.dumps(row, allow_nan=False, separators=(",", ":")).encode()
+    if len(payload) > PIPE_BUF:
+        raise ValueError("camera pose packet is too large")
+    superseded = 0
+    while True:
+        try:
+            os.write(writer, payload)
+            return superseded
+        except BlockingIOError:
+            # The receiver may have drained the queue since send() failed.
+            try:
+                os.read(reader, PIPE_BUF)
+            except BlockingIOError:
+                continue
+            superseded += 1
+
+
+def take_latest_pose(reader):
+    """Coalesce pending packets before feeding the estimator."""
+    latest = None
+    while True:
+        try:
+            packet = os.read(reader, PIPE_BUF)
+        except BlockingIOError:
+            return json.loads(latest) if latest is not None else None
+        if not packet:
+            raise RuntimeError("camera pose channel closed")
+        latest = packet
 
 
 @dataclass(frozen=True)
