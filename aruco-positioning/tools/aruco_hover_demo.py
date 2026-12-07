@@ -373,7 +373,12 @@ class Demo:
     def feed(self, row):
         if row is None or (row.get('jpeg_sha256') and row['jpeg_sha256'] == self.last_digest):
             return
-        result = self.bridge.update(row, self.clock())
+        now = self.clock()
+        if self.onboard_liftoff is not None and self.phase in ('takeoff', 'hold'):
+            received = row.get('host_payload_received_s')
+            if not isinstance(received, (int, float)) or not 0 <= now - received < LIFTOFF_FRAME_MAX_AGE_US / 1_000_000:
+                return
+        result = self.bridge.update(row, now)
         if self.phase == 'preflight' and result['reason'] != 'old_or_duplicate_frame':
             self.launch_frame_usable = result['bench_eligible']
         if self.phase != 'preflight' and result['reason'] == 'outside_diagnostic_bounds':
@@ -530,7 +535,7 @@ class OnboardLiftoff:
     """One takeoff request to firmware that owns the thrust limit and handoff."""
 
     API_PARAM = 'hlCommander.liftPulseApi'
-    API_VERSION = '8'
+    API_VERSION = '9'
     LIMIT_PARAM = 'hlCommander.liftLimitMs'
     COMMAND = 0x70
     FRAME_COMMAND = 0x71

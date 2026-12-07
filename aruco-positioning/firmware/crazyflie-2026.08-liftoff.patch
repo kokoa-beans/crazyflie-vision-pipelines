@@ -1,27 +1,17 @@
-diff --git a/src/modules/interface/controller/position_controller.h b/src/modules/interface/controller/position_controller.h
-index 87a15452..649cf990 100644
---- a/src/modules/interface/controller/position_controller.h
-+++ b/src/modules/interface/controller/position_controller.h
-@@ -33,6 +33,7 @@
- void positionControllerInit();
- void positionControllerResetAllPID(float xActual, float yActual, float zActual);
- void positionControllerResetAllfilters();
-+float positionControllerHoverCollective(void);
- void positionController(float* thrust, attitude_t *attitude, const setpoint_t *setpoint,
-                                                              const state_t *state);
- void velocityController(float* thrust, attitude_t *attitude, const Axis3f *setpoint_velocity,
 diff --git a/src/modules/interface/crtp_commander_high_level.h b/src/modules/interface/crtp_commander_high_level.h
-index 120837d0..6dff6a0a 100644
+index 120837d0..b5247cd5 100644
 --- a/src/modules/interface/crtp_commander_high_level.h
 +++ b/src/modules/interface/crtp_commander_high_level.h
-@@ -72,6 +72,16 @@ void crtpCommanderHighLevelTellState(const state_t *state);
+@@ -72,6 +72,18 @@ void crtpCommanderHighLevelTellState(const state_t *state);
  // True if we have landed or stopped.
  bool crtpCommanderHighLevelIsStopped();
 
 +typedef enum {
 +  liftoffHeightControl,
 +  liftoffThrustOverride,
-+  liftoffTrimSupport,
++  liftoffAdaptive,
++  liftoffBraking,
++  liftoffLandingBlend,
 +  liftoffMotorStop,
 +} liftoffOutput_t;
 +
@@ -33,10 +23,10 @@ index 120837d0..6dff6a0a 100644
  /**
 diff --git a/src/modules/interface/liftoff_pulse.h b/src/modules/interface/liftoff_pulse.h
 new file mode 100755
-index 00000000..4e83c231
+index 00000000..1df722be
 --- /dev/null
 +++ b/src/modules/interface/liftoff_pulse.h
-@@ -0,0 +1,368 @@
+@@ -0,0 +1,362 @@
 +#ifndef ARUCO_LIFTOFF_PULSE_H
 +#define ARUCO_LIFTOFF_PULSE_H
 +
@@ -56,15 +46,19 @@ index 00000000..4e83c231
 +#define LIFTOFF_MAX_UPWARD_SPEED_M_S 0.4f
 +#define LIFTOFF_TIME_UNSET UINT32_MAX
 +#define LIFTOFF_FULL_COLLECTIVE 60000.f
-+#define LIFTOFF_COLLECTIVE_SLEW_PER_US .24f
 +#define LIFTOFF_COLLECTIVE_STEP_US UINT32_C(1000)
-+#define LIFTOFF_TRIM_SLEW_PER_US .010f
-+#define LIFTOFF_TRIM_FADE_US UINT32_C(400000)
-+#define LIFTOFF_TRIM_END_US UINT32_C(500000)
-+#define LIFTOFF_TRIM_LOOKAHEAD_S .12f
-+#define LIFTOFF_TRIM_HEADROOM_M .02f
++#define LIFTOFF_ADAPT_DOWN_PER_US .002f
++#define LIFTOFF_ADAPT_UP_PER_US .012f
++#define LIFTOFF_BRAKE_PER_US .10f
++#define LIFTOFF_BRAKE_LOOKAHEAD_S .20f
++#define LIFTOFF_BRAKE_HEADROOM_M .01f
++#define LIFTOFF_BRAKE_BLEND_M .02f
++#define LIFTOFF_ADAPT_VZ_DEADBAND_M_S .02f
++#define LIFTOFF_ADAPT_VZ_FILTER_US 40000.f
++#define LIFTOFF_ADAPT_LIMIT_US UINT32_C(5500000)
++#define LIFTOFF_LANDING_BLEND_US UINT32_C(250000)
 +
-+bool locSrvArucoPositionIsFresh(void);
++bool locSrvArucoPositionIsFresh(float* heightM);
 +
 +typedef enum {
 +  liftoffIdle = 0,
@@ -85,6 +79,7 @@ index 00000000..4e83c231
 +  float brakingEndHeightM;
 +  float targetHeightM;
 +  float remainingSeconds;
++  float climbSeconds;
 +} liftoffHandoff_t;
 +
 +static inline bool liftoffIsActive(liftoffResult_t result)
@@ -106,16 +101,32 @@ index 00000000..4e83c231
 +  const float upwardHeadroomM = targetHeightM > startHeightM ? targetHeightM - startHeightM : upperHeadroomM;
 +  const float headroomM = speedM_s > 0.f ? upwardHeadroomM : startHeightM - launchHeightM;
 +  const float brakingSeconds = speedM_s == 0.f ? 0.f : fminf(.12f, fmaxf(0.f, headroomM) / fabsf(speedM_s));
++  const float remainingSeconds = ascentSeconds - clearanceUs * 1e-6f;
++  const float climbSeconds = speedM_s > 0.f && targetHeightM > startHeightM
++    ? fminf(remainingSeconds, 2.f * (targetHeightM - startHeightM) / speedM_s) : 0.f;
 +  return (liftoffHandoff_t){
 +    .initialHeightM = startHeightM, .initialSpeedM_s = speedM_s,
 +    .brakingSeconds = brakingSeconds, .brakingEndHeightM = startHeightM + .5f * speedM_s * brakingSeconds,
-+    .targetHeightM = targetHeightM, .remainingSeconds = ascentSeconds - clearanceUs * 1e-6f,
++    .targetHeightM = targetHeightM, .remainingSeconds = remainingSeconds, .climbSeconds = climbSeconds,
 +  };
 +}
 +
 +static inline void liftoffHandoffReference(const liftoffHandoff_t* handoff, float seconds,
 +                                           float* heightM, float* speedM_s)
 +{
++  if (handoff->climbSeconds > 0.f) {
++    // Match the measured climb at release and arrive at the target with zero
++    // vertical speed, without first braking to a stop below the target.
++    const float duration = handoff->climbSeconds;
++    const float t = fminf(1.f, seconds / duration);
++    const float remaining = 1.f - t;
++    const float distance = handoff->targetHeightM - handoff->initialHeightM;
++    *heightM = handoff->initialHeightM + distance * t * t * (3.f - 2.f * t) +
++      handoff->initialSpeedM_s * duration * t * remaining * remaining;
++    *speedM_s = 6.f * distance * t * remaining / duration +
++      handoff->initialSpeedM_s * remaining * (1.f - 3.f * t);
++    return;
++  }
 +  const float brakingSeconds = handoff->brakingSeconds;
 +  if (seconds < brakingSeconds) {
 +    const float fraction = seconds / brakingSeconds;
@@ -159,6 +170,7 @@ index 00000000..4e83c231
 +  uint32_t lastFrameUs;
 +  uint32_t lastFrameIndex;
 +  float collective;
++  float filteredVz;
 +  uint32_t collectiveUs;
 +  liftoffComparison_t comparison;
 +  liftoffHeightSample_t history[LIFTOFF_HEIGHT_HISTORY_SIZE];
@@ -166,9 +178,6 @@ index 00000000..4e83c231
 +  uint8_t heightSampleCount;
 +  uint8_t consecutive;
 +  bool haveFrame;
-+  bool rampStarted;
-+  bool feedbackAcquired;
-+  bool trimFinished;
 +  uint8_t result;
 +} liftoffPulse_t;
 +
@@ -200,86 +209,61 @@ index 00000000..4e83c231
 +  pulse->result = result;
 +}
 +
-+static inline float liftoffSlewCollective(liftoffPulse_t* pulse, uint32_t elapsedUs, float target)
++static inline bool liftoffBeginAdaptive(liftoffPulse_t* pulse, uint32_t elapsedUs, bool feedbackReady, float speedM_s)
 +{
-+  const uint32_t dtUs = pulse->collectiveUs == LIFTOFF_TIME_UNSET ? 0 : elapsedUs - pulse->collectiveUs;
++  if (pulse->result != liftoffTapering || !feedbackReady || elapsedUs >= LIFTOFF_PULSE_LIMIT_US) {
++    return false;
++  }
 +  pulse->collectiveUs = elapsedUs;
-+  // Do not catch up with a large step after a delayed stabilizer iteration.
-+  const uint32_t stepUs = dtUs < LIFTOFF_COLLECTIVE_STEP_US ? dtUs : LIFTOFF_COLLECTIVE_STEP_US;
-+  const float step = stepUs * LIFTOFF_COLLECTIVE_SLEW_PER_US;
-+  const float bounded = fminf(LIFTOFF_FULL_COLLECTIVE, fmaxf(0.f, target));
-+  pulse->collective = fminf(pulse->collective + step, fmaxf(pulse->collective - step, bounded));
-+  return pulse->collective;
-+}
-+
-+static inline float liftoffBoostCollective(liftoffPulse_t* pulse, uint32_t elapsedUs, float heightM,
-+                                           float speedM_s, float hoverCollective)
-+{
-+  if (pulse->haveFrame && heightM - pulse->launchHeightM >= LIFTOFF_CONFIRM_RISE_M && speedM_s > 0.f) {
-+    pulse->rampStarted = true;
-+  }
-+  const float trim = hoverCollective > 0.f ? hoverCollective : LIFTOFF_FULL_COLLECTIVE;
-+  const float target = pulse->rampStarted ? fminf(trim, pulse->collective) : LIFTOFF_FULL_COLLECTIVE;
-+  return liftoffSlewCollective(pulse, elapsedUs, target);
-+}
-+
-+static inline bool liftoffHandoffOutput(liftoffPulse_t* pulse, uint32_t elapsedUs, float hoverCollective,
-+                                        bool feedbackReady, float feedbackThrust, float* collective)
-+{
-+  if (!feedbackReady && pulse->feedbackAcquired) {
-+    liftoffPulseFinish(pulse, liftoffEnvelope, elapsedUs);
-+    return false;
-+  }
-+  if (feedbackReady) {
-+    pulse->feedbackAcquired = true;
-+    *collective = liftoffSlewCollective(pulse, elapsedUs, feedbackThrust);
-+    if (*collective == feedbackThrust) {
-+      liftoffPulseFinish(pulse, liftoffConfirmed, elapsedUs);
-+      return false;
-+    }
-+  } else {
-+    const float trim = hoverCollective > 0.f ? hoverCollective : pulse->collective;
-+    *collective = liftoffSlewCollective(pulse, elapsedUs, fminf(trim, pulse->collective));
-+  }
-+  if (elapsedUs >= LIFTOFF_PULSE_LIMIT_US) {
-+    liftoffPulseFinish(pulse, liftoffDeadline, elapsedUs);
-+    return false;
-+  }
++  pulse->filteredVz = speedM_s;
++  liftoffPulseFinish(pulse, liftoffConfirmed, elapsedUs);
 +  return true;
 +}
 +
-+static inline bool liftoffTrimOutput(liftoffPulse_t* pulse, uint32_t elapsedUs, bool eligible, float heightM,
-+                                     float speedM_s, float targetHeightM, float hoverCollective,
-+                                     float feedbackThrust, float* collective)
++static inline bool liftoffAdaptiveInBounds(uint32_t elapsedUs, float heightM, float speedM_s, float targetHeightM)
 +{
-+  if (pulse->result != liftoffConfirmed || pulse->trimFinished) {
-+    return false;
-+  }
++  return elapsedUs < LIFTOFF_ADAPT_LIMIT_US && isfinite(speedM_s) &&
++    heightM >= -.04f && heightM < targetHeightM + .10f;
++}
 +
-+  const uint32_t sinceHandoffUs = elapsedUs - pulse->endUs;
-+  const float headroomM = targetHeightM - heightM - LIFTOFF_TRIM_LOOKAHEAD_S * fmaxf(0.f, speedM_s);
-+  if (!eligible || sinceHandoffUs >= LIFTOFF_TRIM_END_US || !isfinite(speedM_s) ||
-+      heightM - pulse->launchHeightM < LIFTOFF_CONFIRM_RISE_M || !(headroomM > 0.f) ||
-+      speedM_s >= LIFTOFF_MAX_UPWARD_SPEED_M_S ||
-+      !(hoverCollective > 0.f && hoverCollective <= LIFTOFF_FULL_COLLECTIVE) ||
-+      !(isfinite(feedbackThrust) && feedbackThrust > 0.f)) {
-+    pulse->trimFinished = true;
-+    return false;
-+  }
-+
-+  // The release command seeds the floor. Only the PID can request above trim.
-+  // A descent pauses the floor reduction while the PID remains free to add thrust.
++static inline bool liftoffAdaptiveOutput(liftoffPulse_t* pulse, uint32_t elapsedUs, float heightM,
++                                         float cameraHeightM, float speedM_s, float targetHeightM, float feedbackThrust)
++{
 +  const uint32_t dtUs = elapsedUs - pulse->collectiveUs;
 +  pulse->collectiveUs = elapsedUs;
++  // Do not catch up with a large step after a delayed stabilizer iteration.
 +  const uint32_t stepUs = dtUs < LIFTOFF_COLLECTIVE_STEP_US ? dtUs : LIFTOFF_COLLECTIVE_STEP_US;
-+  const float step = speedM_s > 0.f ? stepUs * LIFTOFF_TRIM_SLEW_PER_US : 0.f;
-+  pulse->collective = fmaxf(0.f, fminf(hoverCollective, pulse->collective) - step);
-+  const float timeWeight = sinceHandoffUs <= LIFTOFF_TRIM_FADE_US ? 1.f :
-+    (float)(LIFTOFF_TRIM_END_US - sinceHandoffUs) / (LIFTOFF_TRIM_END_US - LIFTOFF_TRIM_FADE_US);
-+  const float headroomWeight = fminf(1.f, headroomM / LIFTOFF_TRIM_HEADROOM_M);
-+  const float correction = timeWeight * headroomWeight * fmaxf(0.f, pulse->collective - feedbackThrust);
-+  *collective = feedbackThrust + correction;
-+  return correction > 0.f;
++  pulse->filteredVz += (speedM_s - pulse->filteredVz) * stepUs / (LIFTOFF_ADAPT_VZ_FILTER_US + stepUs);
++
++  const float heightErrorM = targetHeightM - heightM;
++  // The latest screened camera position can see a climb before the fused
++  // estimate catches up. Use the higher reading only for braking decisions.
++  const float brakingHeadroomM = targetHeightM - fmaxf(heightM, cameraHeightM);
++  const bool hardBrake = speedM_s >= LIFTOFF_MAX_UPWARD_SPEED_M_S ||
++    (speedM_s > 0.f && brakingHeadroomM <= -LIFTOFF_BRAKE_HEADROOM_M);
++  const float projectedOvershootM = speedM_s * LIFTOFF_BRAKE_LOOKAHEAD_S - brakingHeadroomM;
++  const bool approachingTarget = speedM_s > .08f && projectedOvershootM > 0.f;
++  const float desiredVz = fminf(.30f, fmaxf(-.20f, 3.f * heightErrorM));
++  const float speedError = desiredVz - pulse->filteredVz;
++  if (hardBrake) {
++    pulse->collective = fminf(pulse->collective, feedbackThrust);
++  } else if (approachingTarget) {
++    const float urgency = fminf(1.f, projectedOvershootM / LIFTOFF_BRAKE_BLEND_M);
++    const float brakeRate = LIFTOFF_ADAPT_DOWN_PER_US + urgency * (LIFTOFF_BRAKE_PER_US - LIFTOFF_ADAPT_DOWN_PER_US);
++    const float lower = pulse->collective - stepUs * brakeRate;
++    pulse->collective = fminf(pulse->collective, fmaxf(lower, feedbackThrust));
++  } else if (speedError < -LIFTOFF_ADAPT_VZ_DEADBAND_M_S && speedM_s >= -LIFTOFF_ADAPT_VZ_DEADBAND_M_S) {
++    pulse->collective = fmaxf(0.f, pulse->collective - stepUs * LIFTOFF_ADAPT_DOWN_PER_US);
++  } else if (speedError > LIFTOFF_ADAPT_VZ_DEADBAND_M_S) {
++    pulse->collective = fminf(LIFTOFF_FULL_COLLECTIVE, pulse->collective + stepUs * LIFTOFF_ADAPT_UP_PER_US);
++  }
++  return hardBrake || approachingTarget;
++}
++
++static inline float liftoffLandingCollective(float previous, float feedbackThrust, uint32_t elapsedUs)
++{
++  const float fraction = fminf(1.f, (float)elapsedUs / LIFTOFF_LANDING_BLEND_US);
++  return previous + fraction * (feedbackThrust - previous);
 +}
 +
 +static inline void liftoffRememberHeight(liftoffPulse_t* pulse, liftoffHeightSample_t current)
@@ -418,7 +402,7 @@ index fac456e9..936a6b78 100644
    setpoint_mode_t mode;
  } setpoint_t;
 diff --git a/src/modules/src/controller/position_controller_pid.c b/src/modules/src/controller/position_controller_pid.c
-index ab87fdf3..1a6d0342 100644
+index ab87fdf3..3d948596 100644
 --- a/src/modules/src/controller/position_controller_pid.c
 +++ b/src/modules/src/controller/position_controller_pid.c
 @@ -226,8 +226,21 @@ void positionController(float* thrust, attitude_t *attitude, const setpoint_t *s
@@ -443,37 +427,24 @@ index ab87fdf3..1a6d0342 100644
    }
 
    velocityController(thrust, attitude, &setpoint_velocity, state);
-@@ -276,6 +289,11 @@ void positionControllerResetAllPID(float xActual, float yActual, float zActual)
-   pidReset(&this.pidVZ.pid, 0);
- }
-
-+float positionControllerHoverCollective(void)
-+{
-+  return this.thrustBase;
-+}
-+
- void positionControllerResetAllfilters() {
-   filterReset(&this.pidX.pid, POSITION_RATE, posFiltCutoff, posFiltEnable);
-   filterReset(&this.pidY.pid, POSITION_RATE, posFiltCutoff, posFiltEnable);
 diff --git a/src/modules/src/crtp_commander_high_level.c b/src/modules/src/crtp_commander_high_level.c
-index 08cdd5e2..28228665 100644
+index 08cdd5e2..790de331 100644
 --- a/src/modules/src/crtp_commander_high_level.c
 +++ b/src/modules/src/crtp_commander_high_level.c
-@@ -57,6 +57,13 @@ such as: take-off, landing, polynomial trajectories.
+@@ -57,6 +57,12 @@ such as: take-off, landing, polynomial trajectories.
  #include "commander.h"
  #include "stabilizer_types.h"
  #include "stabilizer.h"
 +#include "supervisor.h"
 +#include "platform.h"
 +#include "controller.h"
-+#include "position_controller.h"
 +#include "usec_time.h"
 +#include "../interface/liftoff_pulse.h"
 +#include "crtp_supervisor.h"
 
  // Local types
  enum TrajectoryLocation_e {
-@@ -107,6 +114,22 @@ static struct piecewise_traj_compressed  compressed_trajectory;
+@@ -107,6 +113,23 @@ static struct piecewise_traj_compressed  compressed_trajectory;
  // makes sure that we don't evaluate the trajectory while it is being changed
  static xSemaphoreHandle lockTraj;
  static StaticSemaphore_t lockTrajBuffer;
@@ -482,8 +453,9 @@ index 08cdd5e2..28228665 100644
 +static bool liftoffSetpointReady;  // Protected by lockTraj.
 +static float liftoffTrajectoryStart;  // Protected by lockTraj.
 +static float liftoffTargetHeightM, liftoffAscentSeconds;  // Protected by lockTraj.
-+static float liftoffHoverCollective;  // Protected by lockTraj.
-+static const uint8_t liftoffApi = 8;
++static bool liftoffAdaptiveEnabled;  // Protected by lockTraj.
++static uint64_t liftoffLandingAtUs;  // Protected by lockTraj.
++static const uint8_t liftoffApi = 9;
 +static const uint16_t liftoffLimitMs = LIFTOFF_PULSE_LIMIT_US / 1000;
 +static uint16_t liftoffRequestId;  // Protected by lockTraj.
 +// The logger reads this revision before and after the comparison fields.
@@ -536,7 +508,7 @@ index 08cdd5e2..28228665 100644
      setpoint->attitude.yaw = degrees(ev.yaw);
      setpoint->attitudeRate.roll = degrees(ev.omega.x);
      setpoint->attitudeRate.pitch = degrees(ev.omega.y);
-@@ -411,8 +450,189 @@ bool crtpCommanderHighLevelGetSetpoint(setpoint_t* setpoint, const state_t *stat
+@@ -411,8 +450,209 @@ bool crtpCommanderHighLevelGetSetpoint(setpoint_t* setpoint, const state_t *stat
    }
  }
 
@@ -581,7 +553,7 @@ index 08cdd5e2..28228665 100644
 +    commanderGetActivePriority() <= COMMANDER_PRIORITY_HIGHLEVEL &&
 +    fabsf(pos.x) <= 0.04f && fabsf(pos.y) <= 0.04f && fabsf(pos.z) <= 0.04f &&
 +    fabsf(vel.x) <= 0.06f && fabsf(vel.y) <= 0.06f && fabsf(vel.z) <= 0.06f &&
-+    fabsf(cameraHeightM - pos.z) <= LIFTOFF_HEIGHT_AGREEMENT_M && locSrvArucoPositionIsFresh();
++      fabsf(cameraHeightM - pos.z) <= LIFTOFF_HEIGHT_AGREEMENT_M && locSrvArucoPositionIsFresh(NULL);
 +  int result = EBUSY;
 +  if (eligible) {
 +    result = plan_takeoff(&planner, pos, yaw, heightM, yaw, durationS, (float)nowUs / 1e6f);
@@ -589,7 +561,8 @@ index 08cdd5e2..28228665 100644
 +      liftoffPulse = liftoffPulseStart(usecTimestamp(), pos.z, cameraHeightM);
 +      liftoffTargetHeightM = heightM;
 +      liftoffAscentSeconds = durationS;
-+      liftoffHoverCollective = positionControllerHoverCollective();
++      liftoffAdaptiveEnabled = false;
++      liftoffLandingAtUs = 0;
 +      memcpy(&liftoffRequestId, &packet->data[1], sizeof(liftoffRequestId));
 +      publishLiftoffComparison();
 +      liftoffFrameReady = false;
@@ -652,24 +625,19 @@ index 08cdd5e2..28228665 100644
 +      commanderGetActivePriority() <= COMMANDER_PRIORITY_HIGHLEVEL &&
 +      liftoffOwnsTrajectory() && control->controlMode == controlModeLegacy &&
 +      liftoffPoseInBounds(state->position.x, state->position.y, state->attitude.roll, state->attitude.pitch) &&
-+      locSrvArucoPositionIsFresh();
++      locSrvArucoPositionIsFresh(NULL);
 +    const bool controllerReady = liftoffSetpointReady &&
 +      commanderGetActivePriority() == COMMANDER_PRIORITY_HIGHLEVEL &&
 +      setpoint->mode.x == modeAbs && setpoint->mode.y == modeAbs &&
 +      setpoint->mode.z == modeAbs && isfinite(control->thrust) && control->thrust > 0.f;
-+    // At the deadline, only a transfer that can finish without another
-+    // override or a step larger than the slew limit is eligible to succeed.
-+    const bool deadlineDuringHandoff = wasTapering && elapsedUs >= LIFTOFF_PULSE_LIMIT_US;
-+    const bool apply = !deadlineDuringHandoff &&
-+      liftoffPulseUpdate(&liftoffPulse, nowUs, state->position.z, state->velocity.z,
-+                         eligible, controllerReady, liftoffFrameReady ? &liftoffFrame : NULL);
++    const bool apply = liftoffPulseUpdate(&liftoffPulse, nowUs, state->position.z, state->velocity.z,
++                                          eligible, controllerReady, liftoffFrameReady ? &liftoffFrame : NULL);
 +    liftoffFrameReady = false;
 +    if (comparisonSnapshot.frameIndex != liftoffPulse.comparison.frameIndex) {
 +      publishLiftoffComparison();
 +    }
 +    if (apply) {
-+      *collective = liftoffBoostCollective(&liftoffPulse, elapsedUs, state->position.z, state->velocity.z,
-+                                           liftoffHoverCollective);
++      *collective = LIFTOFF_FULL_COLLECTIVE;
 +      output = liftoffThrustOverride;
 +    } else if (liftoffPulse.result == liftoffTapering) {
 +      if (!wasTapering) {
@@ -679,8 +647,11 @@ index 08cdd5e2..28228665 100644
 +      const bool feedbackReady = eligible && controllerReady && setpoint->verticalVelocityFeedforward &&
 +        liftoffClimbInBounds(state->position.z - liftoffPulse.launchHeightM, state->velocity.z) &&
 +        elapsedUs - liftoffPulse.lastFrameUs < LIFTOFF_TRACKING_LIMIT_US;
-+      if (liftoffHandoffOutput(&liftoffPulse, elapsedUs, liftoffHoverCollective,
-+                               feedbackReady, control->thrust, collective)) {
++      *collective = liftoffPulse.collective;
++      if (liftoffBeginAdaptive(&liftoffPulse, elapsedUs, feedbackReady, state->velocity.z)) {
++        liftoffAdaptiveEnabled = true;
++        output = liftoffAdaptive;
++      } else {
 +        output = liftoffThrustOverride;
 +      }
 +    }
@@ -688,18 +659,39 @@ index 08cdd5e2..28228665 100644
 +      abortLiftoff();
 +    }
 +    liftoffOutputPending = liftoffIsActive(liftoffPulse.result);
-+  } else if (liftoffPulse.result == liftoffConfirmed && !liftoffPulse.trimFinished) {
++  } else if (liftoffAdaptiveEnabled) {
 +    const uint32_t elapsedUs = usecTimestamp() - liftoffPulse.requestedAtUs;
-+    const bool eligible = !missedTrajectoryLock && motorsAllowed && supervisorCanFly() && !isBlocked &&
-+      !crtpSupervisorIsEmergencyStopRequested() && commanderGetActivePriority() == COMMANDER_PRIORITY_HIGHLEVEL &&
-+      liftoffOwnsTrajectory() && setpoint->verticalVelocityFeedforward &&
-+      setpoint->mode.x == modeAbs && setpoint->mode.y == modeAbs && setpoint->mode.z == modeAbs &&
-+      control->controlMode == controlModeLegacy &&
-+      liftoffPoseInBounds(state->position.x, state->position.y, state->attitude.roll, state->attitude.pitch) &&
-+      locSrvArucoPositionIsFresh();
-+    if (liftoffTrimOutput(&liftoffPulse, elapsedUs, eligible, state->position.z, state->velocity.z,
-+                         liftoffTargetHeightM, liftoffHoverCollective, control->thrust, collective)) {
-+      output = liftoffTrimSupport;
++    float cameraHeightM;
++    if (!liftoffOwnsTrajectory() || commanderGetActivePriority() != COMMANDER_PRIORITY_HIGHLEVEL ||
++        missedTrajectoryLock) {
++      liftoffAdaptiveEnabled = false;
++    } else if (!motorsAllowed || !supervisorCanFly() || isBlocked || crtpSupervisorIsEmergencyStopRequested() ||
++               !setpoint->verticalVelocityFeedforward || setpoint->mode.x != modeAbs ||
++               setpoint->mode.y != modeAbs || setpoint->mode.z != modeAbs || control->controlMode != controlModeLegacy ||
++               !liftoffPoseInBounds(state->position.x, state->position.y, state->attitude.roll, state->attitude.pitch) ||
++               !locSrvArucoPositionIsFresh(&cameraHeightM) || !(isfinite(control->thrust) && control->thrust > 0.f) ||
++               !liftoffAdaptiveInBounds(elapsedUs, state->position.z, state->velocity.z, liftoffTargetHeightM)) {
++      liftoffAdaptiveEnabled = false;
++      abortLiftoff();
++      output = liftoffMotorStop;
++    } else {
++      const bool braking = liftoffAdaptiveOutput(&liftoffPulse, elapsedUs, state->position.z, cameraHeightM,
++                                                 state->velocity.z, liftoffTargetHeightM, control->thrust);
++      *collective = liftoffPulse.collective;
++      output = braking ? liftoffBraking : liftoffAdaptive;
++    }
++  } else if (liftoffLandingAtUs != 0) {
++    const uint64_t elapsedUs = usecTimestamp() - liftoffLandingAtUs;
++    if (elapsedUs >= LIFTOFF_LANDING_BLEND_US || missedTrajectoryLock || !motorsAllowed ||
++        crtpSupervisorIsEmergencyStopRequested() || isBlocked ||
++        commanderGetActivePriority() != COMMANDER_PRIORITY_HIGHLEVEL || control->controlMode != controlModeLegacy ||
++        planner.state != TRAJECTORY_STATE_LANDING || planner.planned_trajectory.t_begin != liftoffTrajectoryStart ||
++        setpoint->mode.z != modeAbs || !locSrvArucoPositionIsFresh(NULL) ||
++        !(isfinite(control->thrust) && control->thrust > 0.f)) {
++      liftoffLandingAtUs = 0;
++    } else {
++      *collective = liftoffLandingCollective(liftoffPulse.collective, control->thrust, elapsedUs);
++      output = liftoffLandingBlend;
 +    }
 +  }
 +  missedTrajectoryLock = false;
@@ -726,7 +718,7 @@ index 08cdd5e2..28228665 100644
    int ret = 0;
 
    switch(command)
-@@ -475,7 +695,16 @@ void crtpCommanderHighLevelTask(void * prm)
+@@ -475,7 +715,16 @@ void crtpCommanderHighLevelTask(void * prm)
    while(1) {
      crtpReceivePacketBlock(CRTP_PORT_SETPOINT_HL, &p);
 
@@ -744,7 +736,27 @@ index 08cdd5e2..28228665 100644
 
      //answer
      p.data[3] = ret;
-@@ -1102,4 +1331,26 @@ PARAM_ADD_CORE(PARAM_FLOAT, vland, &defaultLandingVelocity)
+@@ -585,6 +834,7 @@ int land2(const struct data_land_2* data)
+   int result = 0;
+   if (isInGroup(data->groupMask)) {
+     xSemaphoreTake(lockTraj, portMAX_DELAY);
++    const bool adaptiveLanding = liftoffAdaptiveEnabled && liftoffOwnsTrajectory();
+     float t = usecTimestamp() / 1e6;
+
+     float hover_yaw = data->yaw;
+@@ -593,6 +843,11 @@ int land2(const struct data_land_2* data)
+     }
+
+     result = plan_land(&planner, pos, yaw, data->height, hover_yaw, data->duration, t);
++    if (result == 0 && adaptiveLanding) {
++      liftoffLandingAtUs = usecTimestamp();
++      liftoffTrajectoryStart = planner.planned_trajectory.t_begin;
++      liftoffAdaptiveEnabled = false;
++    }
+     xSemaphoreGive(lockTraj);
+   }
+   return result;
+@@ -1102,4 +1357,26 @@ PARAM_ADD_CORE(PARAM_FLOAT, vland, &defaultLandingVelocity)
   */
  PARAM_ADD_CORE(PARAM_UINT8, groupmask, &group_mask)
 
@@ -772,7 +784,7 @@ index 08cdd5e2..28228665 100644
 +LOG_ADD(LOG_UINT8, revEnd, &comparisonRevision)
 +LOG_GROUP_STOP(arucoCmp)
 diff --git a/src/modules/src/crtp_localization_service.c b/src/modules/src/crtp_localization_service.c
-index b5080ef0..3aa1203d 100644
+index b5080ef0..185e608a 100644
 --- a/src/modules/src/crtp_localization_service.c
 +++ b/src/modules/src/crtp_localization_service.c
 @@ -31,6 +31,9 @@
@@ -785,19 +797,25 @@ index b5080ef0..3aa1203d 100644
  #include "crtp_supervisor.h"
  #include "log.h"
  #include "param.h"
-@@ -199,8 +202,30 @@ static void updateLogFromExtPos()
+@@ -199,8 +202,37 @@ static void updateLogFromExtPos()
    ext_pose.z = ext_pos.z;
  }
 
 +// Only ordinary XYZ packets used by the hover runner can qualify the pulse.
 +static uint64_t lastValidPositionUs;
++static float lastValidPositionZ;
 +
-+bool locSrvArucoPositionIsFresh(void)
++bool locSrvArucoPositionIsFresh(float* heightM)
 +{
 +  taskENTER_CRITICAL();
 +  const uint64_t lastUs = lastValidPositionUs;
++  const float lastZ = lastValidPositionZ;
 +  taskEXIT_CRITICAL();
-+  return lastUs != 0 && usecTimestamp() - lastUs < LIFTOFF_POSITION_MAX_AGE_US;
++  const bool fresh = lastUs != 0 && usecTimestamp() - lastUs < LIFTOFF_POSITION_MAX_AGE_US;
++  if (fresh && heightM != NULL) {
++    *heightM = lastZ;
++  }
++  return fresh;
 +}
 +
  static void extPositionHandler(CRTPPacket* pk) {
@@ -809,6 +827,7 @@ index b5080ef0..3aa1203d 100644
 +  const uint64_t receivedUs = finitePosition ? usecTimestamp() : 0;
 +  taskENTER_CRITICAL();
 +  lastValidPositionUs = receivedUs;
++  lastValidPositionZ = data->z;
 +  taskEXIT_CRITICAL();
 +  if (!finitePosition) {
 +    return;
@@ -817,19 +836,20 @@ index b5080ef0..3aa1203d 100644
    ext_pos.x = data->x;
    ext_pos.y = data->y;
 diff --git a/src/modules/src/stabilizer.c b/src/modules/src/stabilizer.c
-index 3b265e72..cd7ee040 100644
+index 3b265e72..ecb763cb 100644
 --- a/src/modules/src/stabilizer.c
 +++ b/src/modules/src/stabilizer.c
-@@ -66,6 +66,8 @@ static setpoint_t setpoint;
+@@ -66,6 +66,9 @@ static setpoint_t setpoint;
  static sensorData_t sensorData;
  static state_t state;
  static control_t control;
 +static uint8_t liftoffThrustActive;
++static uint8_t liftoffMotorMode;
 +static float liftoffAppliedCollective;
 
  static motors_thrust_uncapped_t motorThrustUncapped;
  static motors_thrust_uncapped_t motorThrustBatCompUncapped;
-@@ -357,12 +359,25 @@ static void stabilizerTask(void* param)
+@@ -357,12 +360,26 @@ static void stabilizerTask(void* param)
 
        // Critical for safety, be careful if you modify this code!
        // The supervisor will already set thrust to 0 in the setpoint if needed, but to be extra sure prevent motors from running.
@@ -840,6 +860,7 @@ index 3b265e72..cd7ee040 100644
 +      const liftoffOutput_t liftoff = crtpCommanderHighLevelLiftoff(&state, &setpoint, &control,
 +        motorsAllowed && controllerType == ControllerTypePID, &collective);
 +      liftoffThrustActive = liftoff == liftoffThrustOverride;
++      liftoffMotorMode = liftoff;
 +      if (motorsAllowed && liftoff != liftoffMotorStop) {
 +        liftoffAppliedCollective = collective;
 +        if (liftoff != liftoffHeightControl) {
@@ -857,11 +878,12 @@ index 3b265e72..cd7ee040 100644
          motorsStop();
        }
 
-@@ -575,6 +590,8 @@ LOG_GROUP_STOP(ctrltargetZ)
+@@ -575,6 +592,9 @@ LOG_GROUP_STOP(ctrltargetZ)
   * for the stabilizer module
   */
  LOG_GROUP_START(stabilizer)
 +LOG_ADD(LOG_UINT8, liftPulse, &liftoffThrustActive)
++LOG_ADD(LOG_UINT8, liftMode, &liftoffMotorMode)
 +LOG_ADD(LOG_FLOAT, liftCmd, &liftoffAppliedCollective)
  /**
   * @brief Estimated roll

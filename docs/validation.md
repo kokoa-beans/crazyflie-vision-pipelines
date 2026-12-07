@@ -2,6 +2,16 @@
 
 This record includes software checks, simulator results, and user-run physical benches. [Illustrated ArUco results](aruco_bench_results.md) · [Evidence index](evidence/README.md)
 
+## API 9 adaptive collective after confirmed liftoff
+
+In the latest API 8 powered trace, collective started falling around 0.30 s after the takeoff request and went from 60,000 to 36,000 in about 110 ms. The camera estimated 2.54 cm of rise at the clearance decision and a peak rise of 7.9 cm before the descent. The run ended at the operator stop without a settled hover. It supplied no measured hover trim.
+
+API 9 holds full collective until the two-frame clearance check and a ready altitude controller. The full-thrust launch is still subject to the 500 ms deadline and the 5 cm and 0.4 m/s guards. After handoff, a separate closed-loop phase adjusts from the applied command with a normal downward limit of 2,000 units/s and a recovery limit of 12,000 units/s. The firmware holds the command for small vertical-speed errors. The larger of screened camera height and onboard height informs braking. The predictive brake increases its reduction rate as the drone approaches the target, and the hard brake gives the PID priority. The X/Y and attitude loops keep using the ArUco-fed state.
+
+In the desktop C fixture, the normal adjustment reached 58,500 after 750 ms of continuous reduction from 60,000. A delayed iteration still removed only two units. A simulated descent paused the reduction and then raised collective, and zero vertical error held it steady. Separate cases exercised the deadline, invalid or missing camera observations, camera-aided braking, the hard speed limit, and the landing blend. Both archived height-comparison replays still rejected an injected 13 mm disagreement. These checks exercise the command logic with specified inputs. Flight response and the hover collective remain to be measured. [Hardware check and telemetry](../aruco-positioning/docs/estimator_bench.md#onboard-liftoff-firmware)
+
+The desktop C tests passed with undefined-behavior sanitization. The clean Python suite ran 224 tests with one skip. The patch built for `cf2` against Bitcraze 2026.08, and inspection of the flashing image verified API 9, the 500 ms readback, both adaptive slew constants, and the braking lookahead.
+
 ## API 8 slower reduction after the handoff
 
 In the API 7 powered run, the PID reduced collective from 35,945 at the first sample after release to 34,307 about 90 ms later. The onboard height estimate was still rising around the time of that low command. API 8 starts a temporary collective floor at the release command, capped at the configured hover trim. With fresh external position and sufficient headroom, it reduces the floor by up to 10 command units per 1 ms iteration during a climb and pauses the reduction during a descent. The PID can request more thrust throughout. The contribution fades as the estimated climb approaches the target and during the final 100 ms of its 500 ms post-handoff window. [API 7 run evidence](#api-7-powered-ramp-and-post-handoff-descent)

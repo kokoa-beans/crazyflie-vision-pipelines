@@ -51,6 +51,8 @@ static void testHandoff(void)
     lastHeight = height;
   }
   assert(fabsf(height - targetM) < 1e-7f && speed == 0.f);
+  liftoffHandoffReference(&handoff, handoff.climbSeconds * .5f, &height, &speed);
+  assert(height > .06f && height < targetM && speed > .1f);
 
   // The physical envelope and invalid camera observation still cut during taper.
   liftoffPulse_t pulse = liftoffPulseStart(accepted, 0.f, 0.f);
@@ -79,102 +81,68 @@ static void testHandoff(void)
   assert(height == .08f && speed == 0.f);
 }
 
-static void testCollectiveRamp(void)
+static void testAdaptiveCollective(void)
 {
-  const float trim = 36000.f;
-  const uint32_t clearanceUs = 471000;  // Approximate the API 6 powered run.
-  liftoffPulse_t pulse = liftoffPulseStart(accepted, 0.f, 0.f);
-  float collective = liftoffBoostCollective(&pulse, 358000, .02f, .2f, trim);
-  assert(collective == LIFTOFF_FULL_COLLECTIVE);  // Rise without agreeing camera input.
-  pulse.haveFrame = true;
-  collective = liftoffBoostCollective(&pulse, 359000, .009f, .2f, trim);
-  assert(collective == LIFTOFF_FULL_COLLECTIVE);  // A stationary bench never begins the ramp.
-  for (uint32_t us = 360000; us < clearanceUs; us += 1000) {
-    const float last = collective;
-    collective = liftoffBoostCollective(&pulse, us, .025f, .29f, trim);
-    assert(collective >= trim && collective <= last && last - collective <= 240.f);
-  }
-  assert(pulse.result == liftoffPending && collective == trim);
-  pulse.result = liftoffTapering;
-  pulse.confirmedUs = clearanceUs;
-  assert(liftoffHandoffOutput(&pulse, clearanceUs, trim, false, 25000.f, &collective));
-  assert(collective == trim);  // Wait at trim for the rebased PID reference.
-  assert(liftoffHandoffOutput(&pulse, 480000, trim, true, 35600.f, &collective));
-  assert(collective == 35760.f);  // A missed iteration cannot turn into a larger step.
-  assert(!liftoffHandoffOutput(&pulse, 481000, trim, true, 35600.f, &collective));
-  assert(pulse.result == liftoffConfirmed && pulse.confirmedUs == clearanceUs && pulse.endUs == 481000);
-  assert(collective == 35600.f);
-
-  // Positive feedback error is rate-limited too. If feedback is lost once
-  // acquired, the firmware must not resume the pre-clearance ramp.
-  pulse.result = liftoffTapering;
-  assert(liftoffHandoffOutput(&pulse, 482000, trim, true, 37000.f, &collective));
-  assert(collective == 35840.f);
-  assert(!liftoffHandoffOutput(&pulse, 483000, trim, false, 0.f, &collective));
-  assert(pulse.result == liftoffEnvelope);
-
-  // A late ramp can fail at the deadline, with no excess slew or extra boost.
-  pulse = liftoffPulseStart(accepted, 0.f, 0.f);
-  pulse.result = liftoffTapering;
-  assert(liftoffHandoffOutput(&pulse, 495000, trim, true, 35600.f, &collective));
-  assert(!liftoffHandoffOutput(&pulse, 500000, trim, true, 35600.f, &collective));
-  assert(pulse.result == liftoffDeadline && pulse.endUs == LIFTOFF_PULSE_LIMIT_US);
-  assert(collective == 59760.f);
-}
-
-static void testTrimSupport(void)
-{
-  const uint32_t releaseUs = 448000;
-  const float trim = 36000.f;
+  const uint32_t releaseUs = 431000;
   const float target = .08f;
+  const float feedbackThrust = 39000.f;
   liftoffPulse_t pulse = liftoffPulseStart(accepted, 0.f, 0.f);
+  assert(!liftoffBeginAdaptive(&pulse, releaseUs, true, .06f));
   pulse.result = liftoffTapering;
-  pulse.collective = trim;
-  pulse.collectiveUs = releaseUs - 1000;
-  float collective = 0.f;
-  assert(!liftoffTrimOutput(&pulse, releaseUs - 1000, true, .032f, .26f, target, trim, 35945.f, &collective));
-  assert(!liftoffHandoffOutput(&pulse, releaseUs, trim, true, 35945.f, &collective));
-  assert(pulse.result == liftoffConfirmed && collective == 35945.f);
-  const liftoffPulse_t afterRelease = pulse;
+  pulse.confirmedUs = releaseUs - 3000;
+  assert(!liftoffBeginAdaptive(&pulse, releaseUs, false, .06f));
+  assert(!liftoffBeginAdaptive(&pulse, LIFTOFF_PULSE_LIMIT_US, true, .06f));
+  assert(pulse.collective == LIFTOFF_FULL_COLLECTIVE);
 
-  // Near trim, the floor descends by 10 units per 1 ms climb iteration.
-  // A delayed iteration applies at most one normal step.
-  assert(liftoffTrimOutput(&pulse, releaseUs + 5000, true, .035f, .20f, target, trim, 34000.f, &collective));
-  assert(collective == 35935.f);
-  for (uint32_t deltaUs = 6000; deltaUs <= 105000; deltaUs += 1000) {
-    assert(liftoffTrimOutput(&pulse, releaseUs + deltaUs, true, .048f, .08f, target, trim, 34307.f, &collective));
+  assert(liftoffBeginAdaptive(&pulse, releaseUs, true, .06f));
+  assert(pulse.result == liftoffConfirmed && pulse.endUs == releaseUs);
+  assert(pulse.collective == LIFTOFF_FULL_COLLECTIVE);
+  assert(!liftoffBeginAdaptive(&pulse, releaseUs + 1000, true, .06f));
+
+  // At the target, a gentle climb calls for exactly 2 units per 1 ms tick.
+  // Passing through 58,500 is an observation rather than a floor.
+  for (uint32_t deltaUs = 1000; deltaUs <= 750000; deltaUs += 1000) {
+    assert(!liftoffAdaptiveOutput(&pulse, releaseUs + deltaUs, target, target, .06f, target, feedbackThrust));
   }
-  assert(collective == 34935.f);
-  assert(liftoffTrimOutput(&pulse, releaseUs + 106000, true, .048f, -.05f, target, trim, 34307.f, &collective));
-  assert(collective == 34935.f);
-  assert(!liftoffTrimOutput(&pulse, releaseUs + 107000, true, .048f, -.05f, target, trim, 42000.f, &collective));
-  assert(collective == 42000.f);
+  assert(pulse.collective == 58500.f);
+  assert(!liftoffAdaptiveOutput(&pulse, releaseUs + 755000, target, target, .06f, target, feedbackThrust));
+  assert(pulse.collective == 58498.f);  // No catch-up step after a delayed tick.
 
-  // The contribution fades to zero even during a persistent descent.
-  assert(liftoffTrimOutput(&pulse, releaseUs + LIFTOFF_TRIM_END_US - 50000, true,
-                          .03f, -.05f, target, trim, 34000.f, &collective));
-  assert(collective == 34467.5f);
-  assert(!liftoffTrimOutput(&pulse, releaseUs + LIFTOFF_TRIM_END_US, true,
-                           .03f, -.05f, target, trim, 34000.f, &collective));
-  assert(pulse.trimFinished);
+  // A sustained gentle descent restores thrust. The first negative sample
+  // already pauses reduction, before the velocity filter can change sign.
+  assert(!liftoffAdaptiveOutput(&pulse, releaseUs + 756000, target, target, -.06f, target, feedbackThrust));
+  assert(pulse.collective == 58498.f);
+  for (uint32_t deltaUs = 757000; deltaUs <= 855000; deltaUs += 1000) {
+    assert(!liftoffAdaptiveOutput(&pulse, releaseUs + deltaUs, target, target, -.06f, target, feedbackThrust));
+  }
+  assert(pulse.collective > 58498.f && pulse.collective < LIFTOFF_FULL_COLLECTIVE);
+  const float recovered = pulse.collective;
+  assert(!liftoffAdaptiveOutput(&pulse, releaseUs + 856000, target, target, -.06f, target, feedbackThrust));
+  assert(pulse.collective == recovered + 12.f);
 
-  pulse = afterRelease;
-  assert(liftoffTrimOutput(&pulse, releaseUs + 1000, true, .07f, 0.f, target, trim, 32000.f, &collective));
-  assert(fabsf(collective - 33972.5f) < .01f);
-  assert(!liftoffTrimOutput(&pulse, releaseUs + 2000, true, .067f, .12f, target, trim, 32000.f, &collective));
-  assert(!liftoffTrimOutput(&pulse, releaseUs + 3000, true, .03f, -.05f, target, trim, 32000.f, &collective));
-  assert(pulse.trimFinished);  // A climb projected into the target ends support for this launch.
+  pulse.filteredVz = 0.f;
+  const float holding = pulse.collective;
+  assert(!liftoffAdaptiveOutput(&pulse, releaseUs + 857000, target, target, 0.f, target, feedbackThrust));
+  assert(pulse.collective == holding);
 
-  pulse = afterRelease;
-  assert(!liftoffTrimOutput(&pulse, releaseUs + 1000, false, .032f, .04f, target, trim, 32000.f, &collective));
-  assert(pulse.trimFinished);  // Lost tracking, supervisor permission, or trajectory ownership.
+  assert(liftoffAdaptiveOutput(&pulse, releaseUs + 858000, .025f, .06f, .25f, target, feedbackThrust));
+  assert(pulse.collective == holding - 100.f); // Camera-aided braking is faster than trim.
+  assert(liftoffAdaptiveOutput(&pulse, releaseUs + 859000, .07f, .07f, .4f, target, feedbackThrust));
+  assert(pulse.collective == feedbackThrust); // The speed limit gives the PID priority.
+
+  assert(liftoffAdaptiveInBounds(1000000, target, 0.f, target));
+  assert(!liftoffAdaptiveInBounds(LIFTOFF_ADAPT_LIMIT_US, target, 0.f, target));
+  assert(!liftoffAdaptiveInBounds(1000000, target + .10f, 0.f, target));
+  assert(!liftoffAdaptiveInBounds(1000000, target, NAN, target));
+  assert(liftoffLandingCollective(50000.f, 38000.f, 0) == 50000.f);
+  assert(liftoffLandingCollective(50000.f, 38000.f, 125000) == 44000.f);
+  assert(liftoffLandingCollective(50000.f, 38000.f, 250000) == 38000.f);
 }
 
 int main(void)
 {
   testHandoff();
-  testCollectiveRamp();
-  testTrimSupport();
+  testAdaptiveCollective();
   liftoffPulse_t pulse = {0};
   assert(!update(&pulse, 0, 0.f, NULL));
 

@@ -127,12 +127,14 @@ class LiftTelemetryTests(unittest.TestCase):
         float_element = SimpleNamespace(ctype='float', pytype='<f')
         cf.log.toc.toc = {
             'stabilizer': dict(roll=float_element, liftPulse=SimpleNamespace(ctype='uint8_t', pytype='<B'),
+                               liftMode=SimpleNamespace(ctype='uint8_t', pytype='<B'),
                                liftCmd=float_element, thrust=float_element),
             'ctrltarget': dict(z=float_element, vz=float_element),
         }
         cf.param.values = {'stabilizer': {'controller': '1'}}
         trace = LaunchTrace()
-        lift_data = {'stabilizer.liftPulse': 1, 'stabilizer.liftCmd': 48000., 'stabilizer.thrust': 36000.,
+        lift_data = {'stabilizer.liftPulse': 1, 'stabilizer.liftMode': 1,
+                     'stabilizer.liftCmd': 60000., 'stabilizer.thrust': 36000.,
                      'ctrltarget.z': .04, 'ctrltarget.vz': .32}
         with patch.dict(sys.modules, {module.__name__: module}), \
                 patch('aruco_hover_demo.time.monotonic', return_value=100.25):
@@ -223,7 +225,7 @@ class HoverDemoTests(unittest.TestCase):
 
     def test_onboard_liftoff_requires_matching_firmware_api(self):
         versions = ((None, None), (Mock(), '2'), (Mock(), '3'), (Mock(), '4'),
-                    (Mock(), '5'), (Mock(), '6'), (Mock(), '7'))
+                    (Mock(), '5'), (Mock(), '6'), (Mock(), '7'), (Mock(), '8'))
         for field, version in versions:
             with self.subTest(version=version):
                 self.cf.param.toc.get_element_by_complete_name.return_value = field
@@ -233,8 +235,8 @@ class HoverDemoTests(unittest.TestCase):
         self.cf.send_packet.assert_not_called()
 
     def test_onboard_liftoff_rejects_missing_or_mismatched_firmware_limit(self):
-        for values, error in (({OnboardLiftoff.API_PARAM: '8'}, 'does not report its onboard liftoff limit'),
-                              ({OnboardLiftoff.API_PARAM: '8', OnboardLiftoff.LIMIT_PARAM: '100'},
+        for values, error in (({OnboardLiftoff.API_PARAM: '9'}, 'does not report its onboard liftoff limit'),
+                              ({OnboardLiftoff.API_PARAM: '9', OnboardLiftoff.LIMIT_PARAM: '100'},
                                'firmware reports a 100 ms liftoff limit')):
             with self.subTest(values=values):
                 self.cf.param.toc.get_element_by_complete_name.side_effect = values.get
@@ -247,7 +249,7 @@ class HoverDemoTests(unittest.TestCase):
         crtp = ModuleType('cflib.crtp.crtpstack')
         crtp.CRTPPacket = SimpleNamespace
         crtp.CRTPPort = SimpleNamespace(SETPOINT_HL=8)
-        self.cf.param.get_value.side_effect = {OnboardLiftoff.API_PARAM: '8',
+        self.cf.param.get_value.side_effect = {OnboardLiftoff.API_PARAM: '9',
                                              OnboardLiftoff.LIMIT_PARAM: '500'}.__getitem__
         with patch.dict(sys.modules, {crtp.__name__: crtp}):
             return OnboardLiftoff(self.cf, clock=lambda: self.now)
@@ -436,6 +438,16 @@ class HoverDemoTests(unittest.TestCase):
             with self.assertRaises(SystemExit):
                 parse_args(args + ['--bench', 'tracking', '--props-off'])
             self.assertTrue(parse_args(args + ['--fly']).onboard_liftoff)
+
+    def test_adaptive_hold_only_forwards_fresh_camera_positions(self):
+        self.demo.onboard_liftoff = Mock()
+        self.demo.phase = 'hold'
+        self.now = 1.
+        self.demo.gate.renew_control_lease()
+        self.assertIsNone(self.demo.feed(frame(1, .939)))
+        self.cf.extpos.send_extpos.assert_not_called()
+        self.assertTrue(self.demo.feed(frame(2, .941)))
+        self.cf.extpos.send_extpos.assert_called_once()
 
     def test_faster_ascent_uses_shorter_trajectory_and_height_check(self):
         args = parse_args(['--marker-mm', '40', '--rise-cm', '18', '--faster-ascent'])

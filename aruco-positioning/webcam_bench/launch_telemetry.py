@@ -7,7 +7,7 @@ from collections import Counter
 # The radio allows 26 variable bytes per packet. Keep each group below that
 # limit and use slower rates for signals that change less often.
 DIAGNOSTIC_BLOCKS = (
-    ('liftoff', 10, ('stabilizer.liftPulse', 'stabilizer.liftCmd', 'stabilizer.thrust',
+    ('liftoff', 10, ('stabilizer.liftPulse', 'stabilizer.liftMode', 'stabilizer.liftCmd', 'stabilizer.thrust',
                      'ctrltarget.z', 'ctrltarget.vz')),
     ('attitude', 50, ('stabilizer.roll', 'stabilizer.pitch', 'controller.roll', 'controller.pitch',
                       'controller.rollRate', 'controller.pitchRate')),
