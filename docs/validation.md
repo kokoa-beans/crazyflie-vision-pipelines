@@ -55,6 +55,20 @@ Each row compares a candidate with its contemporaneous baseline. Runs alternated
 
 An isolated decoder comparison used 331 saved JPEGs. Direct TurboJPEG with its default settings gave the same pixels as OpenCV and saved about 0.1 ms at the median. Its faster DCT setting changed pixels in all 331 images and changed the tracked corners and pose results in 131. The position eligibility decision matched on all 331 frames at the same replay timestamps. The tracking and controller paths use the baseline configuration.
 
+#### C++ marker detection prototype
+
+An offline prototype moved the half-size search, native-image corner refinement and full-image fallback into a single C++ call. Both implementations used the system OpenCV 4.6 with two workers. The replay used the same multipart parser, grayscale JPEG decoding, pose solver, screening, pipe, preview and recording settings. Four trials per workload alternated configuration order.
+
+| Replay | Shared samples per implementation | Python median / p95 (ms) | C++ prototype median / p95 (ms) |
+| --- | ---: | ---: | ---: |
+| Near takeoff | 384 | 16.77 / 28.01 | 16.58 / 20.59 |
+| Mixed preflight | 384 | 16.51 / 27.77 | 17.15 / 28.66 |
+| Burst arrivals | 380 | 16.41 / 28.88 | 17.28 / 30.86 |
+
+The interval is JPEG receipt to consumption from the pose pipe. The prototype missed one measured frame in one burst trial. On shared frames, marker detections, corners, poses and eligibility decisions matched. Step diagnostics on the frame following the gap used a different previous observation.
+
+A separate paired detection test alternated the implementations on 331 identical decoded images. All marker observations matched. The median paired wall-time saving was 0.074 ms. Detection p95 was 23.414 ms with the Python wrapper and 23.480 ms with the native call. This isolates the detector wrapper. USB arrival, radio behavior and live estimator timing require separate measurements. The C++ prototype was exercised only in the offline replay.
+
 ### Offline XY prediction on recorded launches
 
 The replay estimated XY velocity from the two latest consecutive forwarded camera poses and projected the latest pose ahead by 1/30 s. Two candidates capped the horizontal displacement at 5 mm and 10 mm. All three methods, including holding the last pose, were scored against the next forwarded camera pose. A triple was eligible when both JPEG receipt intervals were 25–45 ms and the third pose became ready after the second pose was sent. The launch window ran from the host takeoff request to the first zero collective sample after nonzero collective or the recorded stop, whichever came first.
