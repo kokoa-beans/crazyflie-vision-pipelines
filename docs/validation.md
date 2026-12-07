@@ -2,11 +2,44 @@
 
 This record includes software checks, simulator results, and user-run physical benches. [Illustrated ArUco results](aruco_bench_results.md) · [Evidence index](evidence/README.md)
 
+## API 12 hover and first AI-Deck yaw follow — 2026-12-07
+
+User-run flights at a 40 cm rise with `--thrust-base 57500 --xy-kp 1.3 --loss-seconds 0.8`. [Runbook](follow_flight.md)
+
+**Hover.**
+- The stock high-level land cut the motors about 7–10 cm above the pad in `015642`, and the aircraft tipped. The runner now lands with a relative trajectory and stops only after confirming touchdown.
+- `020212` then held 10 s and landed, with X/Y within 12 cm.
+- 30 s holds that started at 3.94 and 3.92 V rested reached full throttle while sinking, then overshot the ceiling. The runner now checks the resting voltage before takeoff.
+
+**Follow, log mode.**
+- `023857`: the drone climbed past the 50 cm ceiling. With the deck streaming, flight voltage averaged 3.17 V, against 3.38 V without it, and the motors saturated.
+- `033305`: deck results stopped 0.2 s after takeoff, with laptop Wi-Fi power saving still on.
+- `034026`, with power saving off: the deck streamed throughout. It detected the person in 4 of 8 hold results, and the proposed turn signs matched the person's image side.
+
+**Follow, yaw mode.**
+- Failures: `035726` and `043513` lost the tag during takeoff after the aircraft slid sideways and yaw-drifted at near-full throttle. `044528` left the 20 cm envelope after uncommanded yaw swings of ±18°. `052927` never settled and overshot the ceiling during landing. All four came after a motor cut and a drop in `035726`, and point to battery placement or prop and motor condition rather than the follow code. No turns were sent in any of them.
+- **Completed, `054036-421308`** (4.14 V at rest): the deck sent 22 results with all images saved and none dropped. During the hold, 9 results coincided with a current position. Four 10° right turns were sent as the person moved across the deck's view. The heading reached −42° against a −40° target, X/Y stayed within 5 cm, and it landed normally. The motors still touched full throttle, so the thrust margin remains thin.
+
+Software: the Python suite ran 256 tests, all passing. The AI-Deck suite passes except one test of the uncommitted motor-check limit in `yaw_assist_bench.py`.
+
 ## API 11 boost-then-PID liftoff — 2026-12-07
 
 A review of the 2026-12-06 hover attempts, including `aruco-hover-20261206-213723-158274`, found three causes. The logged collective needed to leave the pad and to hold height was in the mid-to-high 40,000s. The stock `posCtlPid.thrustBase` is 36,000, so the PID lost height after every handoff. Most attempts ended on an API 10 cutoff (frame age, tracking gap, height disagreement or the adaptive phase limit) rather than an unsafe state. Regressing camera X/Y acceleration against attitude while airborne gave the wrong sign. That points to the tag mount. The user has since rotated the tag; the next flight log must confirm the sign.
 
 API 11 removes the height comparison, the timed-frame packet, the adaptive collective and the 5.5 s limit. It keeps a boost of up to 500 ms at 60,000 collective, ends it on onboard-estimate clearance, rebases the takeoff trajectory and blends to the stock PID over 100 ms. The runner sets `posCtlPid.thrustBase` before flight and sends ordinary `extpos`. The desktop C checks passed with undefined-behavior sanitization. The patch applies to a clean 2026.08 checkout and builds for `cf2`. The Python suite ran 230 tests; the only 4 errors are in `test_integrated_estimator` and come from unrelated uncommitted `camera_relative` work. No API 11 props-off or powered run has been recorded yet. [Firmware and telemetry guide](../aruco-positioning/docs/estimator_bench.md#onboard-liftoff-firmware)
+
+### API 11 powered flights and API 12 ceiling — 2026-12-07
+
+Five user-run flights followed. Each boost cleared the pad in 308–331 ms.
+- Run 1 (`posCtlPid.thrustBase` 47,000): fell back to the pad about 1 s after liftoff.
+- Run 2 (thrust base 55,000): reached 15 cm, but the 0.8 s post-ascent settle limit landed it. The limit is now 2 s.
+- Runs 3 and 4 (thrust base 57,500): held 15–16 cm for 5.6 and 9.6 s. Hover collective was about 57,500–58,600, roughly 88% throttle. No motor reached saturation.
+- Run 4 X/Y: a sideways oscillation with a period of about 1.9 s grew from about 2 to 8 cm RMS.
+- Run 5 (`--xy-kp 1.3`): the RMS fell to 0.8–2.9 cm.
+
+Runs 3–5 ended on host tracking loss with the aircraft 11–17 cm off centre. Run 5's last frames show the tag reaching the bottom edge of the 1080-pixel image axis. Axis regression on run 1 gave X/Y slopes of +0.99/+0.87 after the tag was rotated; before, they were −0.87/−0.75.
+
+API 12 raises the firmware takeoff ceiling to 1 m and 5 s so the camera sees a wider area. Desktop C checks passed, the patch applies to clean 2026.08, and the flashing image reports API 12. [Flights](#api-12-hover-and-first-ai-deck-yaw-follow--2026-12-07)
 
 ## API 10 ArUco delivery and fusion timing
 

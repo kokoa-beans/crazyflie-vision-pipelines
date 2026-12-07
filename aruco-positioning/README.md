@@ -6,6 +6,7 @@ A fixed iPhone streams JPEGs to the laptop over a USB tether. The laptop tracks 
 
 | Goal | Guide |
 | --- | --- |
+| Fly the 40 cm hover with AI-Deck heading follow | [Follow flight runbook](../docs/follow_flight.md) |
 | Print and measure a tag | [80 mm ArUco ID 1 print sheet](assets/webcam_marker_v1/aruco_id1_80mm_print.pdf). Print at actual size, keep the white border, and measure the black square. |
 | Watch the tag and record a camera-only sweep | [Upward-facing ArUco height test](docs/camera_benches.md#upward-facing-aruco-height-test) · [Bent-tag preview](docs/camera_benches.md#compare-the-bent-tag-position-estimate) |
 | Check the onboard position estimate and stop behavior | [Propellers-off bench](docs/estimator_bench.md#propellers-off-hover-checks) |
@@ -16,7 +17,7 @@ A fixed iPhone streams JPEGs to the laptop over a USB tether. The laptop tracks 
 | Try the upright-marker setup | [Upright-marker bench](docs/estimator_bench.md#upright-marker-estimator-bench) |
 | Review saved footage without a printed tag | [Markerless motor-hub bench](docs/camera_benches.md#markerless-iphone-pose-bench) |
 
-The latest hand-carried sweep recorded close agreement on all three axes and short tracking gaps. Manual stop, tag-loss cutoff, and the onboard watchdog each produced zero motor output and a supervisor lock. Saved frames show propellers attached during these bench sessions. Absolute position accuracy, exposure latency, and powered hover remain unmeasured. [Illustrated results](../docs/aruco_bench_results.md)
+The latest hand-carried sweep recorded close agreement on all three axes and short tracking gaps. Manual stop, tag-loss cutoff, and the onboard watchdog each produced zero motor output and a supervisor lock. Saved frames show propellers attached during these bench sessions. Powered 40 cm hovers have since completed with confirmed landings ([flight results](../docs/validation.md#api-12-hover-and-first-ai-deck-yaw-follow--2026-12-07)). Absolute position accuracy and exposure latency remain unmeasured. [Illustrated results](../docs/aruco_bench_results.md)
 
 ## Data flow
 
@@ -39,7 +40,9 @@ Camera coordinates are in metres. X points image-right, Y image-down, and Z alon
 | `webcam_bench/core.py`, `webcam_bench/corner_probe.py` | Marker detection and corner refinement |
 | `webcam_bench/pose.py`, `webcam_bench/pose_quality.py` | Calibration, pose estimation and screening |
 | `webcam_bench/extpos_bridge.py` | Coordinate transform and position feed screening |
-| `tools/aruco_hover_demo.py`, `tools/bench_cue_window.py` | Guided estimator and stop checks, camera preview and orientation display |
+| `tools/aruco_hover_demo.py`, `tools/bench_cue_window.py` | Hover and follow runner, guided checks, and the camera/AI-deck dashboard |
+| `tools/follower_bench.py`, `webcam_bench/deck_preview.py`, `webcam_bench/deck_recorder.py` | AI-Deck result reader, window snapshot and background frame recorder |
+| `tools/battery_check.py`, `tools/export_deck_frames.py` | Read-only battery check; offline export of saved deck frames |
 | `tools/replay_liftoff_comparison.py` | Offline height comparison using the compiled firmware routine and local logs |
 | `tools/aruco_height_test.py`, `tools/iphone_drone_pose_bench.py` | Camera-only height sweep and saved-frame motor-hub review |
 

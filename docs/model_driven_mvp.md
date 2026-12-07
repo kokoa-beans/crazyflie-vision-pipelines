@@ -95,6 +95,19 @@ For the framing check, power-cycle after a supervisor lock. Add `--save-inputs` 
 
 The current pilot input plan is laptop keyboard only. Add `--practice --seconds 120` to the command above for an offline exercise. Use Up and Down to vary simulated thrust and WASD to correct drift. Try to hover near 0.5 m and land inside the marked ring. R resets the virtual drone, and Enter ends the session. Hold Space and tap 1 or 2 to practice taking over a turn with Q or E. The trainer uses ideal attitude response and simplified motion. Its throttle scale is for practice. The hardware bench still sends zero thrust. A first real flight needs an experienced adult pilot who can maintain a manual hover and take over from assist.
 
+## Follow mode in the ArUco hover runner
+
+`aruco-positioning/tools/aruco_hover_demo.py --follow` connects the AI-Deck stream to the hover runner that completed a 10 s hold at 40 cm on 2026-12-07. The runner stays the single command owner. It opens the deck stream after the radio, estimator and flight parameters are set up, and before takeoff. If the deck is unreachable, the run stops before the motors start.
+
+- `--follow log`: hover normally and record every proposal. The aircraft never moves because of the model.
+- `--follow yaw`: during the hold, each new GAP8 result may turn the heading. The turn is the result's capped yaw rate (at most 10 deg/s) for 1 s, flown as one relative high-level trajectory that keeps position and height. A result is used at most once, and only while it is younger than the 0.35 s proposal lease and the latest ArUco frame was accepted and sent. Target absent, distance hold, stale results, rejected camera frames and a deck stream that stops for 5 s all leave the heading unchanged. The commanded heading is clamped to ±75°, and the host heading cut widens from ±30° to ±90° only in this mode.
+
+Forward and backward proposals are logged, never flown. At a 40 cm rise the upward ArUco camera covers about ±22 cm, so translation toward a person would leave the positioning area. Landing keeps the current heading. Image left maps to a positive (left, counter-clockwise) turn. The props-off yaw bench checked the image side; on the 2026-12-07 yaw flight, the user observed the drone turning toward the person.
+
+`summary.json` gains a `follow` section with the model results, the results that coincided with a current position, the turns sent, the total degrees and the final heading target. `launch_telemetry.jsonl` records `follow` rows whenever the frame or gate state changes, and a `follow_turn` row for each turn sent. The deck reader writes its raw `results.jsonl`, route and Wi-Fi power-save state under `follower/`. Software tests cover the turn sign, one turn per result, the heading clamp, stale and rejected inputs, log mode and the wider heading cut. The first yaw-follow flight completed on 2026-12-07. [Validation](validation.md#api-12-hover-and-first-ai-deck-yaw-follow--2026-12-07) · [Runbook](follow_flight.md)
+
+**Window and saved frames.** With `--follow`, the cue window adds an **AI deck camera** column: the 128×128 model input with the person's column shaded, the model's proposal, and what the runner did with it. Every result's raw 324×244 image and model input are saved to `follower/deck_frames.bin`, with an index in `deck_frames.jsonl`, for review with `tools/export_deck_frames.py`. The deck reader only hands images over, without waiting. A separate thread at nice 19 does all disk and image work, and drops frames rather than slow anything else; the count is in `follower/summary.json` under `deck_images`. On the bench the hand-off took about 60 µs, and the background work under 1 ms per result. [Runbook: review](follow_flight.md#review)
+
 <a id="next-physical-checkpoint-combined-follower-and-aruco-bench"></a>
 
 ## Combined follower and ArUco bench
