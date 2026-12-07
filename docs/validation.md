@@ -8,7 +8,15 @@ In the API 7 powered run, the PID reduced collective from 35,945 at the first sa
 
 An offline replay interpolated the API 7 trace by onboard timestamp and fed its PID commands and estimated motion to the compiled C floor logic at 1 ms intervals. At the original command minimum 90 ms after the first release sample, collective was 34,307 in the API 7 trace and 35,045 with the new logic. The lowest command in the first 130 ms was 34,307 in the trace and 34,735 with the new logic. The replay holds the recorded motion and feedback commands fixed. The aircraft response and whether the change prevents the descent remain unverified.
 
-The desktop C checks passed with undefined-behavior sanitization. The clean Python suite ran 222 tests with one skip. Both archived camera-height replays detected an injected 13 mm disagreement. A clean Bitcraze 2026.08 checkout built the patch for `cf2`. The flashing image matched the ELF flash sections and contained API 8, the 500 ms limit readback, and the compiled trim constants. API 8 awaits its first props-off check. [Firmware and telemetry guide](../aruco-positioning/docs/estimator_bench.md#onboard-liftoff-firmware)
+The desktop C checks passed with undefined-behavior sanitization. The clean Python suite ran 222 tests with one skip. Both archived camera-height replays detected an injected 13 mm disagreement. A clean Bitcraze 2026.08 checkout built the patch for `cf2`. The flashing image matched the ELF flash sections and contained API 8, the 500 ms limit readback, and the compiled trim constants. [Firmware and telemetry guide](../aruco-positioning/docs/estimator_bench.md#onboard-liftoff-firmware)
+
+### API 8 props-off pass and powered tracking cutoff
+
+The December 6 user-run props-off bench passed. Firmware reported `deadline_expired` 500.324 ms after acceptance. The runner observed all four motor outputs at zero and a supervisor lock.
+
+The subsequent video-recorded powered run used an 8 cm target and the default 2.5 s ascent. It ended on `tracking_lost` 169.060 ms after firmware acceptance, 75.081 ms after its last usable comparison. Every boost-active sample reported 60,000 collective. The last comparison showed less than 0.1 mm of rise on both sensors. The trace recorded no clearance, ramp, or post-handoff activity. The following telemetry showed zero motor PWM and supervisor lock.
+
+The next two camera poses passed geometry checks but had aged 63.2 and 62.5 ms by ordinary XYZ forwarding, beyond the 60 ms timed liftoff limit. For those frames, JPEG receipt gaps were about 33 ms, decode through pose took 40.0 and 37.7 ms, and queue age at processing start reached 11.6 and 20.3 ms. The stream was still delivering frames. The trace identifies a processing backlog and leaves the contribution from video recording unmeasured.
 
 ## API 7 thrust ramp
 

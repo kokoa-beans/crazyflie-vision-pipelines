@@ -130,7 +130,7 @@ With `--log-lift`, `launch_telemetry.jsonl` records each distinct `liftoff_compa
 
 After handoff, compare `stabilizer.liftCmd` with `stabilizer.thrust` while `stabilizer.liftPulse` is zero to see where the floor raises the applied collective above the PID request.
 
-The API 8 patch builds against a clean 2026.08 checkout and has offline test results. An API 7 propellers-off run verified the deadline at 500.373 ms. Complete the API 8 props-off check before powered validation. Have an experienced adult supervise powered validation in a protected test area. [Props-off instructions](#onboard-pulse-check) · [API 8 offline results](../../docs/validation.md#api-8-slower-reduction-after-the-handoff)
+The API 8 patch builds against a clean 2026.08 checkout. The API 8 props-off test verified the deadline at 500.324 ms. The subsequent powered attempt ended on tracking loss before clearance. Have an experienced adult supervise powered validation in a protected test area. [Props-off instructions](#onboard-pulse-check) · [API 8 results](../../docs/validation.md#api-8-props-off-pass-and-powered-tracking-cutoff)
 
 ## Still required before takeoff
 
