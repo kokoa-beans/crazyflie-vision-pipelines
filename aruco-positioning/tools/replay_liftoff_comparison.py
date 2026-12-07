@@ -1,4 +1,6 @@
-"""Replay API 3/4 height comparisons from local logs using the patched C implementation."""
+"""Replay API 3/4 height comparisons from local logs using the patched C implementation.
+
+Historical: needs the API 10 (or older) liftoff_pulse.h. API 11 removed the height comparison.
 
 import argparse
 from bisect import bisect_right

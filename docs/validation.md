@@ -2,6 +2,12 @@
 
 This record includes software checks, simulator results, and user-run physical benches. [Illustrated ArUco results](aruco_bench_results.md) · [Evidence index](evidence/README.md)
 
+## API 11 boost-then-PID liftoff — 2026-12-07
+
+A review of the 2026-12-06 hover attempts, including `aruco-hover-20261206-213723-158274`, found three causes. The logged collective needed to leave the pad and to hold height was in the mid-to-high 40,000s. The stock `posCtlPid.thrustBase` is 36,000, so the PID lost height after every handoff. Most attempts ended on an API 10 cutoff (frame age, tracking gap, height disagreement or the adaptive phase limit) rather than an unsafe state. Regressing camera X/Y acceleration against attitude while airborne gave the wrong sign. That points to the tag mount. The user has since rotated the tag; the next flight log must confirm the sign.
+
+API 11 removes the height comparison, the timed-frame packet, the adaptive collective and the 5.5 s limit. It keeps a boost of up to 500 ms at 60,000 collective, ends it on onboard-estimate clearance, rebases the takeoff trajectory and blends to the stock PID over 100 ms. The runner sets `posCtlPid.thrustBase` before flight and sends ordinary `extpos`. The desktop C checks passed with undefined-behavior sanitization. The patch applies to a clean 2026.08 checkout and builds for `cf2`. The Python suite ran 230 tests; the only 4 errors are in `test_integrated_estimator` and come from unrelated uncommitted `camera_relative` work. No API 11 props-off or powered run has been recorded yet. [Firmware and telemetry guide](../aruco-positioning/docs/estimator_bench.md#onboard-liftoff-firmware)
+
 ## API 10 ArUco delivery and fusion timing
 
 For the API 9 attempt with a 15 cm target, 22 forwarded frames fell between the host takeoff request and the first zero collective sample. JPEG receipt to host send return took a median 28.9 ms and a 95th percentile of 38.9 ms. Pose completion to send return took a median 2.0 ms and a 95th percentile of 3.7 ms. Pairing every send with the closest onboard state telemetry within 30 ms gave a median horizontal disagreement of 22.7 mm. For the 8 cm attempt, the same window and method yielded 31 forwarded frames, 25.9 ms median and 30.6 ms 95th-percentile receipt to send return, and 7.3 mm median horizontal disagreement. These times exclude the phone's exposure and buffering and do not establish radio delivery time or absolute position accuracy. [API 9 cutoff](#api-9-motor-lock-during-sideways-drift)

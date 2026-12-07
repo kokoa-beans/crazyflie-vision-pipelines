@@ -5,10 +5,21 @@ from collections import Counter
 
 
 # The radio allows 26 variable bytes per packet. Keep each group below that
-# limit and use slower rates for signals that change less often.
+# limit and use slower rates for signals that change less often. Log packets
+# share the radio with the ArUco position uplink: with --log-lift the total,
+# including the runner's own blocks, is about 257 packets/s, the same as the
+# API 10 flights. Add a block only by slowing or removing another.
 DIAGNOSTIC_BLOCKS = (
+    # Height (mm) and climb rate (mm/s) use the compressed int16 fields so the
+    # boost, clearance and blend are all visible at 10 ms in one packet.
     ('liftoff', 10, ('stabilizer.liftPulse', 'stabilizer.liftMode', 'stabilizer.liftCmd', 'stabilizer.thrust',
-                     'ctrltarget.z', 'ctrltarget.vz', 'kalman.arucoTiming')),
+                     'ctrltarget.z', 'ctrltarget.vz', 'stateEstimateZ.z', 'stateEstimateZ.vz')),
+    # Height loop terms. A large, growing VZi means posCtlPid.thrustBase is off.
+    ('pid_z', 50, ('posCtl.targetZ', 'posCtl.targetVZ', 'posCtl.Zp', 'posCtl.VZp', 'posCtl.VZi')),
+    # X/Y loop terms. targetVX/VY should point back toward the target if the
+    # camera axes are correct.
+    ('pid_xy', 100, ('posCtl.targetX', 'posCtl.targetY', 'posCtl.targetVX', 'posCtl.targetVY',
+                    'posCtl.VXi', 'posCtl.VYi')),
     ('attitude', 50, ('stabilizer.roll', 'stabilizer.pitch', 'controller.roll', 'controller.pitch',
                       'controller.rollRate', 'controller.pitchRate')),
     ('targets', 100, ('ctrltarget.x', 'ctrltarget.y', 'ctrltarget.roll', 'ctrltarget.pitch',
@@ -35,7 +46,8 @@ class LaunchTrace:
         self.inventory = {field: element.ctype for field, element in elements.items()}
         self.parameters = {f'{group}.{name}': parameter_values[group][name]
                            for group, name in (('stabilizer', 'controller'), ('stabilizer', 'estimator'),
-                                               ('locSrv', 'extPosStdDev'), ('posCtlPid', 'thrustBase'))
+                                               ('locSrv', 'extPosStdDev'), ('posCtlPid', 'thrustBase'),
+                                               ('hlCommander', 'liftBoostCmd'), ('hlCommander', 'liftBlendMs'))
                            if name in parameter_values.get(group, {})}
         for name, period, fields in DIAGNOSTIC_BLOCKS:
             supported = tuple(field for field in fields if field in self.inventory)
@@ -64,8 +76,10 @@ class LaunchTrace:
                 log.write(json.dumps(dict(row, seconds_from_takeoff=offset)) + '\n')
         inventory_path = output / 'telemetry_inventory.json'
         counts = dict(Counter(row['kind'] for row in rows))
+        rejected = dict(Counter(row['reason'] for row in rows if row['kind'] == 'aruco_rejected'))
         inventory_path.write_text(json.dumps(dict(available_fields=self.inventory, blocks=self.blocks, samples=counts,
                                                    missing_fields=self.missing, block_errors=self.errors,
                                                    parameters=self.parameters), indent=2) + '\n')
         report['launch_telemetry'] = dict(path=path.name, rows=len(rows), inventory=inventory_path.name,
-                                          samples_by_kind=counts, block_errors=self.errors)
+                                          samples_by_kind=counts, aruco_rejected_by_reason=rejected,
+                                          block_errors=self.errors)

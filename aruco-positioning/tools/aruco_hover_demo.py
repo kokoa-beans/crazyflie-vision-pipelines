@@ -51,6 +51,9 @@ HEIGHT_SETTLE_S = .25
 HEIGHT_FRAME_GAP_S = .2
 HEIGHT_SETTLE_RANGE_M = .02
 HEIGHT_SETTLE_SPEED_M_S = .08
+# Time allowed after the planned ascent for the height to settle before landing.
+# A heavy aircraft near full throttle reaches the target about 1 s late.
+HEIGHT_WAIT_S = 2.
 HOLD_S = 2.
 DESCENT_S = 2.5
 STOP_CONFIRM_S = 2.5
@@ -60,14 +63,22 @@ LIFTOFF_CUTOFF_TELEMETRY_TOLERANCE_US = 2_000
 LIFTOFF_STATUS_TIMEOUT_S = (LIFTOFF_PULSE_LIMIT_MS + 200) / 1000
 LIFTOFF_TRACE_SAMPLES = 96
 LIFTOFF_FIELD = 'stabilizer.liftPulse'
+# A launch frame must be this fresh when the takeoff request is sent. The firmware
+# compares its height with the onboard estimate before accepting the request.
 LIFTOFF_FRAME_MAX_AGE_US = 60_000
 LIFTOFF_START_WAIT_S = .1
-LIFTOFF_COMPARISON_PERIOD_MS = 10
 LIFTOFF_REPORT_FIELDS = tuple(f'arucoLift.{field}' for field in
                                ('requestId', 'result', 'startUs', 'endUs', 'clearUs'))
-LIFTOFF_COMPARISON_FIELDS = tuple(f'arucoCmp.{field}' for field in
-                                  ('revBegin', 'requestId', 'frameIdx', 'comparedUs', 'ageUs',
-                                   'cameraRise', 'onboardRise', 'revEnd'))
+# The outcome carries its own firmware timestamps, so a slower rate only delays the
+# report. 50 ms keeps a deadline report well inside the 700 ms host backup stop.
+LIFTOFF_REPORT_PERIOD_MS = 50
+THRUST_BASE_PARAM = 'posCtlPid.thrustBase'
+THRUST_BASE_RANGE = (36000, 60000)
+BOOST_PARAM = 'hlCommander.liftBoostCmd'
+BOOST_RANGE = (40000, 62000)
+BLEND_PARAM = 'hlCommander.liftBlendMs'
+HOLD_RANGE_S = (.5, 120.)
+# Result 5 (height_disagreement) was only produced by API 10 and earlier.
 LIFTOFF_TERMINAL = {2: 'clearance_confirmed', 3: 'deadline_expired', 4: 'tracking_lost',
                     5: 'height_disagreement', 6: 'flight_envelope', 7: 'interrupted'}
 LIFTOFF_TIME_UNSET = 0xFFFFFFFF
@@ -318,9 +329,10 @@ class Demo:
     """Single owner for external-position packets, trajectory commands and stop."""
 
     def __init__(self, cf, bridge, rise_m, timeout_s, clock=time.monotonic, *,
-                 ascent_s=ASCENT_S, trace=None, onboard_liftoff=None):
+                 ascent_s=ASCENT_S, trace=None, onboard_liftoff=None, hold_s=HOLD_S):
         self.cf, self.bridge, self.rise_m, self.timeout_s = cf, bridge, rise_m, timeout_s
         self.ascent_s = ascent_s
+        self.hold_s = hold_s
         self.clock = clock
         self.trace = trace
         self.onboard_liftoff = onboard_liftoff
@@ -374,29 +386,24 @@ class Demo:
         if row is None or (row.get('jpeg_sha256') and row['jpeg_sha256'] == self.last_digest):
             return
         now = self.clock()
-        if self.onboard_liftoff is not None and self.phase in ('takeoff', 'hold'):
-            received = row.get('host_payload_received_s')
-            if not isinstance(received, (int, float)) or not 0 <= now - received < LIFTOFF_FRAME_MAX_AGE_US / 1_000_000:
-                return
         result = self.bridge.update(row, now)
         if self.phase == 'preflight' and result['reason'] != 'old_or_duplicate_frame':
             self.launch_frame_usable = result['bench_eligible']
         if self.phase != 'preflight' and result['reason'] == 'outside_diagnostic_bounds':
             raise RuntimeError('ArUco position left the demo envelope')
-        use_timed_position = (self.onboard_liftoff is not None and self.onboard_liftoff.ack_s is not None
-                              and self.phase in ('takeoff', 'hold', 'bench_motor'))
+        # A rejected frame is not sent. The onboard estimator coasts on the IMU until the
+        # next accepted frame, and the host and firmware loss limits bound the gap.
         if not result['bench_eligible']:
-            if use_timed_position and result['reason'] in ('XYZ_rejected', 'invalid_XYZ'):
-                self.gate.send_control(lambda: self.onboard_liftoff.offer_frame(row, None, self.clock()))
+            if self.trace is not None:
+                self.trace.record('aruco_rejected', now, phase=self.phase, reason=result['reason'],
+                                  capture_index=row.get('capture_index'),
+                                  camera_host_s=row.get('host_payload_received_s'))
             return
         point = result['world_marker_m']
         if self.phase != 'preflight' and point[2] < -POSE_TOLERANCE_M:
             raise RuntimeError('ArUco estimated a position below the launch surface')
         if self.phase == 'preflight':
             deliver_diagnostic(result, self.cf.extpos.send_extpos)
-        elif use_timed_position:
-            if not self.gate.send_control(lambda: self.onboard_liftoff.offer_frame(row, point, self.clock())):
-                return
         else:
             self.gate.send_control(lambda: self.cf.extpos.send_extpos(*point))
         self.last_pose_s = row['host_payload_received_s']
@@ -406,7 +413,7 @@ class Demo:
         if self.trace is not None:
             self.trace.record('aruco_sent', self.clock(), phase=self.phase, xyz_m=point,
                               capture_index=row['capture_index'], camera_host_s=self.last_pose_s,
-                              camera_pose_ready_s=row.get('host_processing_finished_s'), timed_xyz=use_timed_position)
+                              camera_pose_ready_s=row.get('host_processing_finished_s'))
         return True
 
     def height_settled(self, row, accepted, z, speed_z, status):
@@ -509,11 +516,11 @@ class Demo:
             if self.height_settled(row, accepted, xyz[2], speed_z, status):
                 self.phase, self.phase_s = 'hold', now
                 self.hover_entry_host_s = now
-            elif elapsed >= self.ascent_s + .8:
+            elif elapsed >= self.ascent_s + HEIGHT_WAIT_S:
                 if not self.flying_seen:
                     raise RuntimeError('takeoff was not confirmed by the supervisor')
                 self.begin_landing(now)
-        elif self.phase == 'hold' and elapsed >= HOLD_S:
+        elif self.phase == 'hold' and elapsed >= self.hold_s:
             self.held = True
             self.begin_landing(now)
         elif self.phase == 'land' and elapsed >= DESCENT_S:
@@ -535,13 +542,12 @@ class Demo:
 
 
 class OnboardLiftoff:
-    """One takeoff request to firmware that owns the thrust limit and handoff."""
+    """One takeoff request. The firmware boosts off the pad, then the stock PID flies."""
 
     API_PARAM = 'hlCommander.liftPulseApi'
-    API_VERSION = '10'
+    API_VERSION = '11'
     LIMIT_PARAM = 'hlCommander.liftLimitMs'
     COMMAND = 0x70
-    FRAME_COMMAND = 0x71
 
     def __init__(self, cf, clock=time.monotonic):
         available = cf.param.toc.get_element_by_complete_name
@@ -564,10 +570,6 @@ class OnboardLiftoff:
         self.request_s = self.ack_s = None
         self.terminal = None
         self.camera_launch_height_m = None
-        self.final_comparison = None
-        self.seen_comparisons = set()
-        self.last_frame_index = -1
-        self.frame_digests = set()
         self.listening = False
 
     def request(self, rise_m, ascent_s, camera_height_m):
@@ -582,29 +584,6 @@ class OnboardLiftoff:
         self.camera_launch_height_m = struct.unpack_from('<f', packet.data, 11)[0]
         self.request_s = self.clock()
         self.cf.send_packet(packet)
-
-    def offer_frame(self, row, point, now):
-        ack_s = self.ack_s
-        received = row['host_payload_received_s']
-        if (ack_s is None or not ack_s < received <= now
-                or now - received >= LIFTOFF_FRAME_MAX_AGE_US / 1_000_000
-                or (self.terminal is not None and self.terminal['outcome'] != 'clearance_confirmed')):
-            return False
-        index = row['capture_index']
-        digest = row.get('jpeg_sha256')
-        if not self.last_frame_index < index < LIFTOFF_TIME_UNSET or (digest and digest in self.frame_digests):
-            return False
-        self.last_frame_index = index
-        if digest:
-            self.frame_digests.add(digest)
-        packet = self.packet_type()
-        packet.port = self.port
-        packet.channel = 0
-        # None identifies an explicitly unusable fresh camera observation.
-        packet.data = bytes([self.FRAME_COMMAND]) + self.request_id[1:] + struct.pack(
-            '<IIfff', index, int((received - ack_s) * 1_000_000), *(point if point is not None else (math.nan,) * 3))
-        self.cf.send_packet(packet)
-        return True
 
     def on_response(self, packet):
         if packet.channel == 0 and len(packet.data) == 4 and packet.data[:3] == self.request_id:
@@ -632,30 +611,6 @@ class OnboardLiftoff:
                              boost_end_elapsed_us=end_us,
                              clearance_elapsed_us=None if clear_us == LIFTOFF_TIME_UNSET else clear_us)
 
-    def on_comparison(self, stamp, data):
-        received_s = self.clock()
-        begin, request_id, index, compared_us, age_us, camera_rise, onboard_rise, end = (
-            data[field] for field in LIFTOFF_COMPARISON_FIELDS)
-        key = (index, compared_us)
-        if (self.request_s is None or request_id != self.nonce or begin != end or index == LIFTOFF_TIME_UNSET
-                or not 0 <= age_us <= compared_us < LIFTOFF_PULSE_LIMIT_US
-                or age_us >= LIFTOFF_FRAME_MAX_AGE_US
-                or not all(math.isfinite(rise) for rise in (camera_rise, onboard_rise))
-                or key in self.seen_comparisons):
-            return
-        self.seen_comparisons.add(key)
-        sample = dict(request_id=request_id, revision=begin, frame_index=index,
-                      compared_elapsed_us=compared_us, receipt_age_upper_bound_us=age_us,
-                      matched_elapsed_us=compared_us - age_us, camera_rise_m=camera_rise,
-                      onboard_rise_m=onboard_rise, telemetry_received_host_s=received_s, telemetry_onboard_ms=stamp)
-        if self.final_comparison is None or compared_us > self.final_comparison['compared_elapsed_us']:
-            self.final_comparison = sample
-        return sample
-
-    def disagreement_comparison_observed(self):
-        return (self.final_comparison is not None
-                and self.final_comparison['compared_elapsed_us'] == self.terminal['boost_end_elapsed_us'])
-
     def require_clearance(self, elapsed):
         terminal = self.terminal
         if terminal is None:
@@ -671,10 +626,7 @@ class OnboardLiftoff:
                       request_host_s=self.request_s,
                       acknowledged_host_s=self.ack_s,
                       camera_launch_height_m=self.camera_launch_height_m,
-                      final_comparison=self.final_comparison,
                       hover_entry_host_s=hover_entry_host_s, **(terminal or {}))
-        if terminal is not None and terminal['outcome'] == 'height_disagreement':
-            report['final_comparison_is_disagreement_decision'] = self.disagreement_comparison_observed()
         if terminal is None or terminal['outcome'] != 'clearance_confirmed':
             return report
         report['boost_to_clearance_s'] = (terminal['clearance_elapsed_us'] -
@@ -759,19 +711,13 @@ def telemetry(cf, *, bench_samples=None, axes_diagnostics=False, lift_samples=No
         if bench_samples is not None:
             bench_samples.append(dict(host_s=now, onboard_ms=stamp, **data))
 
-    def on_comparison(stamp, data, _config):
-        sample = onboard_liftoff.on_comparison(stamp, data)
-        if sample is not None and trace is not None:
-            trace.record('liftoff_comparison', sample['telemetry_received_host_s'], **sample)
-
     configs = []
     try:
         blocks = [('ArUco demo state', 50, state_names, on_state),
                   ('ArUco demo variance', 100, variance_names + position_variances, on_variance)]
         if onboard_liftoff is not None:
-            blocks.append(('ArUco liftoff outcome', 20, LIFTOFF_REPORT_FIELDS, onboard_liftoff.on_status))
-            blocks.append(('ArUco height comparison', LIFTOFF_COMPARISON_PERIOD_MS,
-                           LIFTOFF_COMPARISON_FIELDS, on_comparison))
+            blocks.append(('ArUco liftoff outcome', LIFTOFF_REPORT_PERIOD_MS, LIFTOFF_REPORT_FIELDS,
+                           onboard_liftoff.on_status))
         if lift_samples is not None:
             blocks.append(('ArUco lift diagnostics', LIFT_PERIOD_MS, LIFT_FIELDS, on_motors))
         elif bench_samples is not None:
@@ -794,9 +740,6 @@ def telemetry(cf, *, bench_samples=None, axes_diagnostics=False, lift_samples=No
             trace.blocks.update(state=dict(period_ms=50, fields=state_names),
                                 variance=dict(period_ms=100, fields=variance_names),
                                 lift=dict(period_ms=LIFT_PERIOD_MS, fields=LIFT_FIELDS))
-            if onboard_liftoff is not None:
-                trace.blocks['liftoff_comparison'] = dict(period_ms=LIFTOFF_COMPARISON_PERIOD_MS,
-                                                          fields=LIFTOFF_COMPARISON_FIELDS)
 
             def on_optional(kind, stamp, data, config):
                 now = time.monotonic()
@@ -1096,6 +1039,34 @@ def run_motor_bench(demo, camera, radio, values, fd, test, report, guide=None):
     return True
 
 
+def write_flight_parameter(cf, name, value, writes, timeout_s=5.):
+    """Write one numeric parameter and wait for the Crazyflie to report it back."""
+    if cf.param.toc.get_element_by_complete_name(name) is None:
+        raise RuntimeError(f'the firmware does not expose {name}')
+    cf.param.set_value(name, str(int(value)))
+    writes.append([name, str(int(value))])
+    deadline = time.monotonic() + timeout_s
+    while int(float(cf.param.get_value(name))) != int(value):
+        if time.monotonic() > deadline:
+            raise TimeoutError(f'{name}={int(value)} was not confirmed by the Crazyflie')
+        time.sleep(.05)
+
+
+def apply_flight_parameters(cf, args, report):
+    """Set the hover thrust trim and boost settings for this session and record what the drone reports."""
+    writes = report['parameter_writes']
+    if args.thrust_base is not None:
+        write_flight_parameter(cf, THRUST_BASE_PARAM, args.thrust_base, writes)
+    if args.boost_cmd is not None:
+        write_flight_parameter(cf, BOOST_PARAM, args.boost_cmd, writes)
+    if args.blend_ms is not None:
+        write_flight_parameter(cf, BLEND_PARAM, args.blend_ms, writes)
+    available = cf.param.toc.get_element_by_complete_name
+    report['flight_parameters'] = {name: int(float(cf.param.get_value(name)))
+                                   for name in (THRUST_BASE_PARAM, BOOST_PARAM, BLEND_PARAM)
+                                   if available(name) is not None}
+
+
 def run_demo(args, output, report, guide=None):
     import cflib.crtp
     from cflib.crazyflie import Crazyflie
@@ -1170,8 +1141,10 @@ def run_demo(args, output, report, guide=None):
                     if float(cf.param.get_value(name)) != 0:
                         raise RuntimeError(f'{name} must be zero for the launch-relative frame')
                 reset_estimator(cf, True, report['parameter_writes'])
+                apply_flight_parameters(cf, args, report)
                 demo = Demo(cf, ExtposBridge(config), args.rise_cm / 100, args.loss_seconds,
-                            ascent_s=args.ascent_s, trace=trace, onboard_liftoff=onboard_liftoff)
+                            ascent_s=args.ascent_s, trace=trace, onboard_liftoff=onboard_liftoff,
+                            hold_s=args.hold_seconds)
                 try:
                     with telemetry(cf, bench_samples=bench_samples, axes_diagnostics=args.bench == 'axes',
                                    lift_samples=lift_samples, trace=trace, onboard_liftoff=onboard_liftoff) as values:
@@ -1205,15 +1178,6 @@ def run_demo(args, output, report, guide=None):
                                     break
                                 time.sleep(.02)
                             raise
-                        finally:
-                            if (onboard_liftoff is not None and onboard_liftoff.terminal is not None
-                                    and onboard_liftoff.terminal['outcome'] == 'height_disagreement'):
-                                # The outcome and exact operands arrive in separate log packets.
-                                # Retry receipt briefly after the existing stop handling.
-                                deadline = time.monotonic() + .060
-                                while (radio.is_link_open() and time.monotonic() < deadline
-                                       and not onboard_liftoff.disagreement_comparison_observed()):
-                                    time.sleep(.01)
                 except BaseException as error:
                     if demo.phase not in ('killed', 'landed'):
                         report['cut'] = demo.abort(f'{type(error).__name__}: {error}')
@@ -1368,6 +1332,16 @@ def parse_args(argv=None):
     parser.add_argument('--onboard-liftoff', action='store_true',
                         help='request the bounded thrust pulse from compatible firmware in --fly mode')
     parser.add_argument('--loss-seconds', type=float, default=.5, help='tracking-loss cutoff in seconds')
+    parser.add_argument('--thrust-base', type=int,
+                        help=f'hover thrust trim written to {THRUST_BASE_PARAM} for this session '
+                             f'({THRUST_BASE_RANGE[0]}-{THRUST_BASE_RANGE[1]}); required with --onboard-liftoff')
+    parser.add_argument('--boost-cmd', type=int,
+                        help=f'full-thrust boost collective written to {BOOST_PARAM} '
+                             f'({BOOST_RANGE[0]}-{BOOST_RANGE[1]}; firmware default 60000)')
+    parser.add_argument('--blend-ms', type=int,
+                        help=f'boost-to-PID blend written to {BLEND_PARAM} (0-300 ms; firmware default 100)')
+    parser.add_argument('--hold-seconds', type=float, default=HOLD_S,
+                        help='hover hold before landing (default: %(default)s)')
     parser.add_argument('--output', type=Path)
     args = parser.parse_args(argv)
     for option, value, minimum in (('--sim-pad-delay-ms', args.sim_pad_delay_ms, 0),
@@ -1389,6 +1363,18 @@ def parse_args(argv=None):
     if args.bench == 'liftoff':
         args.onboard_liftoff = True
         args.log_lift = True
+    if args.onboard_liftoff and args.fly and args.thrust_base is None:
+        parser.error('--onboard-liftoff flight requires --thrust-base. The stock 36000 cannot hold this drone up.')
+    if args.thrust_base is not None and not THRUST_BASE_RANGE[0] <= args.thrust_base <= THRUST_BASE_RANGE[1]:
+        parser.error(f'--thrust-base must be between {THRUST_BASE_RANGE[0]} and {THRUST_BASE_RANGE[1]}')
+    if (args.boost_cmd is not None or args.blend_ms is not None) and not args.onboard_liftoff:
+        parser.error('--boost-cmd and --blend-ms require --onboard-liftoff')
+    if args.boost_cmd is not None and not BOOST_RANGE[0] <= args.boost_cmd <= BOOST_RANGE[1]:
+        parser.error(f'--boost-cmd must be between {BOOST_RANGE[0]} and {BOOST_RANGE[1]}')
+    if args.blend_ms is not None and not 0 <= args.blend_ms <= 300:
+        parser.error('--blend-ms must be between 0 and 300')
+    if not (math.isfinite(args.hold_seconds) and HOLD_RANGE_S[0] <= args.hold_seconds <= HOLD_RANGE_S[1]):
+        parser.error(f'--hold-seconds must be between {HOLD_RANGE_S[0]:g} and {HOLD_RANGE_S[1]:g}')
     if args.opencv_threads < 1:
         parser.error('--opencv-threads must be positive')
     if args.bench and args.rise_cm is None:
@@ -1417,6 +1403,7 @@ def main():
         session = 'aruco-simulated-liftoff'
     output = safe_new_directory(args.output or ROOT / 'data' / f'{session}-{stamp}')
     report = dict(status='planned', rise_cm=args.rise_cm, ascent_seconds=args.ascent_s,
+                  hold_seconds=args.hold_seconds, thrust_base_requested=args.thrust_base,
                   loss_seconds=args.loss_seconds, record_video=args.record_video,
                   log_lift=args.log_lift, onboard_liftoff=args.onboard_liftoff, parameter_writes=[],
                   opencv_threads_requested=args.opencv_threads,
@@ -1439,6 +1426,8 @@ def main():
             if args.onboard_liftoff:
                 print(f'Onboard liftoff requested with a {LIFTOFF_PULSE_LIMIT_MS} ms maximum boost. '
                       f'This mode requires firmware API {OnboardLiftoff.API_VERSION}.')
+                if args.thrust_base is not None:
+                    print(f'Hover thrust trim {THRUST_BASE_PARAM}={args.thrust_base} for this session.')
                 if args.fly:
                     print('Complete the props-off cutoff check first. Have an experienced adult supervise '
                           'powered validation in a protected test area.')
