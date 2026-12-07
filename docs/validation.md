@@ -22,6 +22,12 @@ At the start of the tracking gap, camera frame 1054 finished processing about 24
 
 The last external-position receipt tick was 46330. The last nonzero collective sample was at onboard tick 46430 and the first zero was at 46440, consistent with expiry of the 100 ms onboard freshness window during adaptive flight. The host first observed the lock at about 1.24 s after takeoff and issued the backup stop after the motor output had already reached zero. The firmware logs the motor mode and supervisor state but does not record which adaptive guard requested the stop. The evidence points to loss of fresh external position as the trigger.
 
+### API 9 motor lock during sideways drift
+
+A later powered attempt used a 15 cm target. Firmware confirmed clearance 420.428 ms after acceptance and left the full-thrust launch at 421.502 ms. In adaptive mode, collective declined from 59,989 to 59,718 over 140 ms of onboard sampling. Protective braking then became active. The first zero collective sample arrived about 0.728 s after the host takeoff request, while the remaining recorded climb continued toward a peak camera rise of 15.9 cm. The host reported the lock at about 0.80 s.
+
+The onboard X estimate moved from 3.86 to 4.78 cm in the state samples bracketing the cut, crossing the adaptive controller's 4 cm per-axis position guard. The latest external-position receipt tick was 42672, five ticks before the first zero collective sample. Nearby camera frames continued to pass the pose checks, and roll and pitch samples stayed within their 10° bounds. The evidence points to the X guard. The firmware records a general motor-lock outcome and leaves the exact triggering condition unlogged.
+
 ## API 8 slower reduction after the handoff
 
 In the API 7 powered run, the PID reduced collective from 35,945 at the first sample after release to 34,307 about 90 ms later. The onboard height estimate was still rising around the time of that low command. API 8 starts a temporary collective floor at the release command, capped at the configured hover trim. With fresh external position and sufficient headroom, it reduces the floor by up to 10 command units per 1 ms iteration during a climb and pauses the reduction during a descent. The PID can request more thrust throughout. The contribution fades as the estimated climb approaches the target and during the final 100 ms of its 500 ms post-handoff window. [API 7 run evidence](#api-7-powered-ramp-and-post-handoff-descent)
