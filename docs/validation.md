@@ -38,6 +38,23 @@ Each configuration consumed 96 measured frames per trial across three trials per
 
 To check the mixed input's higher p95, six more trials per worker count used the updated receiver on both sides. Across the 95 common frame indexes per trial, JPEG receipt to pose consumption was 19.41 ms median and 25.65 ms p95 with three workers and 18.14 ms median and 25.52 ms p95 with two. The parser's separate in-memory benchmark used one 387,926-byte JPEG. Across six alternating trials of 2,500 reads per configuration, median time per read fell from 46.0 to 11.8 μs. The replay exercises the host path with a simulated source and consumer. It leaves phone, radio, estimator and motor timing unmeasured.
 
+### Camera latency follow-up across three workloads
+
+The comparisons used `ffe0fb1` with two OpenCV workers as the baseline, repeated the takeoff and mixed preflight inputs above, and added the same mixed JPEG sequence with uneven arrivals. The burst input cycled receipt offsets of 0, 15, 8, −8 and −15 ms around a 30 fps grid. This alternated intervals of about 17 to 48 ms. Preview snapshot encoding and periodic JPEG writes ran in all trials. The measurement starts at complete JPEG receipt and ends when the host consumer reads the pose. The scope is offline host latency.
+
+| Candidate | Near takeoff p95 (ms) | Mixed preflight p95 (ms) | Burst p95 (ms) |
+| --- | ---: | ---: | ---: |
+| Separate JPEG decode worker | 20.20 → 28.54 | 23.26 → 28.27 | 25.16 → 31.39 |
+| Faster CPU cores, two workers | 22.90 → 19.19 | 24.39 → 23.13 | 24.47 → 25.44 |
+| Faster CPU cores, four workers | 22.90 → 21.27 | 24.39 → 23.60 | 24.47 → 24.13 |
+| Faster CPU cores and scheduler utilization hint | 23.12 → 18.77 | 23.39 → 22.20 | 23.26 → 24.27 |
+| Start the full image search in parallel after a fallback | 23.14 → 24.21 | 22.19 → 28.24 | 26.59 → 32.83 |
+| Encode the preview in a background worker | 26.30 → 23.71 | 22.02 → 23.41 | 25.75 → 25.98 |
+
+Each row compares a candidate with its contemporaneous baseline. Runs alternated configuration order. The separate decoder, CPU affinity and parallel search comparisons used three trials per configuration with 288 matched frames per steady workload and configuration. Their burst trials had 288, 285 and 282 matched frames, respectively. The utilization hint and preview worker used two trials, with 192 matched frames per workload apart from 190 for the burst utilization hint. The four-worker setting slightly reduced each p95 and increased the median in all three workloads. The two-worker affinity setting increased peak burst latency from 31.56 to 44.34 ms. The parallel search delivered one fewer measured burst frame per trial and changed reacquisition decisions on shared frames. For the other candidates in the table, the inputs, marker detections, corners, poses and screening decisions matched on shared frames.
+
+An isolated decoder comparison used 331 saved JPEGs. Direct TurboJPEG with its default settings gave the same pixels as OpenCV and saved about 0.1 ms at the median. Its faster DCT setting changed pixels in all 331 images and changed the tracked corners and pose results in 131. The position eligibility decision matched on all 331 frames at the same replay timestamps. The tracking and controller paths use the baseline configuration.
+
 ### Offline XY prediction on recorded launches
 
 The replay estimated XY velocity from the two latest consecutive forwarded camera poses and projected the latest pose ahead by 1/30 s. Two candidates capped the horizontal displacement at 5 mm and 10 mm. All three methods, including holding the last pose, were scored against the next forwarded camera pose. A triple was eligible when both JPEG receipt intervals were 25–45 ms and the third pose became ready after the second pose was sent. The launch window ran from the host takeoff request to the first zero collective sample after nonzero collective or the recorded stop, whichever came first.
