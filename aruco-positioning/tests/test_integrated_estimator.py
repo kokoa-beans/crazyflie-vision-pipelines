@@ -343,7 +343,7 @@ class SessionTests(unittest.TestCase):
                 raise KeyboardInterrupt
             return counts
         args = SimpleNamespace(motor_safety='mixed-two-two', configure_ekf=False, host='test', uri='radio://test', phase_seconds=30,
-                               manual_stages=not automatic, stage_delay=10, no_cue_window=False, with_follower=False)
+                               manual_stages=not automatic, stage_delay=10, no_cue_window=False, with_follower=False, camera_relative=False)
         answers = ['disabled', confirm, 'notes at end'] if automatic else ['disabled', confirm, '', '', '']
         with patch.dict(sys.modules, modules), patch.object(bench, 'ready') as ready, \
                 patch.object(bench, 'StageGuide') as guides, \
