@@ -4,7 +4,7 @@ The AI-Deck's Himax camera looks forward for a person. The GAP8 chip runs the qu
 
 [![Four turns during the December 7 hover. The highlighted block marks the horizontal column reported by the AI-Deck.](../docs/media/yaw-follow-preview.gif)](../docs/media/yaw-follow.mp4)
 
-During the December 7 flight, **four fresh detections led to four 10° right turns** while the drone held its position. The clip visualizes saved detector outputs and shows the aircraft from the two external cameras. [Full flight](../docs/media/README.md) · [Flight validation](../docs/validation.md#api-12-hover-and-first-ai-deck-yaw-follow--2026-12-07)
+During the December 7 flight, **four fresh detections led to four 10° right turns** while the drone held its position. The clip pairs the onboard camera and its detector overlay with the two external views so you can see the person move and the drone turn. [Full flight](../docs/media/README.md) · [Flight validation](../docs/validation.md#api-12-hover-and-first-ai-deck-yaw-follow--2026-12-07)
 
 ## From pixels to a turn
 

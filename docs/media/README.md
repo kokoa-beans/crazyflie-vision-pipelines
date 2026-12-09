@@ -2,14 +2,14 @@
 
 | Video | What to watch |
 | --- | --- |
-| [Takeoff, hover, heading follow, and landing](flight-overview.mp4) · 22 s | The side-camera crop shows the aircraft and pad. The upward-facing iPhone crop shows the underside tag rotating. The lower panel shows the recorded flight phase, estimated rise and heading, and turn count. |
-| [Four-turn excerpt](yaw-follow.mp4) · 6.5 s | The AI-Deck panel highlights the reported horizontal column. The heading target advances in four 10° steps, and the estimated heading responds. |
+| [Full synchronized flight](flight-overview.mp4) · 22 s | The wide side view shows takeoff, hover, and landing. The upward-facing iPhone shows the underside tag, and the AI-Deck view shows the person and the detector overlay. Includes the original side-camera audio. |
+| [Four-turn excerpt](yaw-follow.mp4) · 6.5 s | Watch the person move in the side view and the underside tag rotate. The AI-Deck overlay highlights the detected image column when the model sees the person. |
 
-![Six-second excerpt of the real flight with drone and tag crops, a diagram of the AI-Deck detection, and the turn counter.](yaw-follow-preview.gif)
+![Synchronized wide side view, upward-facing ArUco view, and AI-Deck camera with its detector overlay.](yaw-follow-preview.gif)
 
-Both edits come from the same user-run flight, `aruco-hover-20261207-054036-421308`. The side and underside views use synchronized crops of the drone. The AI-Deck panel visualizes saved detector outputs. The panel uses approximate capture timing and holds each result until the next one appears. The turn counter uses command timestamps, so a detector result can appear before the corresponding turn. Both edits are silent. [Flight validation and run ID](../validation.md#api-12-hover-and-first-ai-deck-yaw-follow--2026-12-07)
+Both videos come from the same user-run flight, `aruco-hover-20261207-054036-421308`. The side and underside views were aligned using motion at takeoff and landing. The AI-Deck uses approximate capture timing and holds each annotated frame until the next one appears, about every 1.2 seconds. [Flight validation and run ID](../validation.md#api-12-hover-and-first-ai-deck-yaw-follow--2026-12-07)
 
-**What the flight showed.** The drone completed the 10-second hold at a 40 cm target height and landed normally. The deck returned 22 results over the session. Nine results coincided with fresh position during the hold. Four became right turns, and the onboard heading estimate reached −42° against a −40° target. Rise and heading in the videos are onboard estimates.
+**What the flight showed.** The drone completed the 10-second hold at a 40 cm target height and landed normally. The deck returned 22 results over the session. Nine results coincided with fresh position during the hold. Four became right turns, and the onboard heading estimate reached −42° against a −40° target. The reported heading comes from the onboard estimator.
 
 ## How we tested it
 

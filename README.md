@@ -2,9 +2,9 @@
 
 A Crazyflie 2.1 takes off, holds its position, and turns its nose toward a person. Its AI-Deck runs the person detector onboard. A fixed iPhone looks up at an ArUco tag under the drone to supply position updates.
 
-[![Flight excerpt showing the underside tag rotating and the AI-Deck result changing as four right-turn commands are sent.](docs/media/yaw-follow-preview.gif)](docs/media/flight-overview.mp4)
+[![Synchronized side, underside, and onboard views of the Crazyflie turning toward a person during hover.](docs/media/yaw-follow-preview.gif)](docs/media/flight-overview.mp4)
 
-[Full flight video](docs/media/flight-overview.mp4) · [Four-turn excerpt](docs/media/yaw-follow.mp4) · [Video and test notes](docs/media/README.md)
+[Full three-angle flight video](docs/media/flight-overview.mp4) · [Four-turn excerpt](docs/media/yaw-follow.mp4) · [Video and test notes](docs/media/README.md)
 
 In the December 7, 2026 flight, the drone completed a **10-second hold at a 40 cm target height**, received **four 10° right-turn commands**, and landed normally. The onboard estimate reached −42° against a −40° heading target. This flight demonstrated heading-only following. [Flight validation](docs/validation.md#api-12-hover-and-first-ai-deck-yaw-follow--2026-12-07)
 
