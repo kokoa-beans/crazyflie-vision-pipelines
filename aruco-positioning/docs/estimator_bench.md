@@ -1,6 +1,6 @@
 # ArUco estimator and bench guide
 
-Start with the [props-off checks](#propellers-off-hover-checks) for the underside tag and the required bench setup. Use the upright-marker and timing procedures for their specific diagnostic questions. [Validation results](../../docs/validation.md)
+Start with the [propellers-off checks](#propellers-off-hover-checks) for the underside tag. The [API 12 firmware section](#onboard-liftoff-firmware) describes the powered runner. Use the [flight runbook](../../docs/follow_flight.md) for the setup used in the recorded demo. [Validation results](../../docs/validation.md)
 
 ## Propellers-off hover checks
 
@@ -37,7 +37,7 @@ Use the same command with each mode below in place of `axes`. Keep the drone on 
 | `tracking` | Block the view when **COVER** appears. Wait for the zero-output prompt, then **UNCOVER**. The host should cut after roughly 0.5 seconds without a usable position under the default settings. The tag must reappear while the supervisor remains locked and all four PWM values stay at zero. |
 | `watchdog` | Keep the view clear. The runner stops sending keepalives as soon as all four motors show positive PWM and continues receiving telemetry. The onboard watchdog should lock and cut output without a host stop command. A missing confirmation triggers a fallback stop and a failed check. |
 
-Power-cycle the Crazyflie after each motor check to clear the latch. Each run prints the path to `summary.json` and saves host-timestamped readings in `bench_telemetry.jsonl` alongside the camera trace. The watchdog run exercises loss of keepalive delivery with the radio receiver available for readback. Timing includes telemetry sampling and return delay. Flight stability and altitude accuracy still need physical validation. [Bitcraze supervisor watchdog](https://www.bitcraze.io/documentation/repository/crazyflie-firmware/master/functional-areas/supervisor/#emergency-stops)
+Power-cycle the Crazyflie after each motor check to clear the latch. Each run prints the path to `summary.json` and saves host-timestamped readings in `bench_telemetry.jsonl` alongside the camera trace. The watchdog run exercises loss of keepalive delivery with the radio receiver available for readback. Timing includes telemetry sampling and return delay. These tests measure the stop response. The powered results and their limits are in the [December 7 record](../../docs/validation.md#api-12-hover-and-first-ai-deck-yaw-follow--2026-12-07). [Bitcraze supervisor watchdog](https://www.bitcraze.io/documentation/repository/crazyflie-firmware/master/functional-areas/supervisor/#emergency-stops)
 
 The props-off modes save original stream JPEGs about once a second in `camera/samples/`. Each photo has a timestamp and detection status in `camera/frames.jsonl`. The session summary records the interval and number of photos saved. Use onboard telemetry to time short events such as a motor cutoff. The photos and raw logs stay in the local session folder.
 
@@ -57,9 +57,11 @@ The onboard liftoff runner decodes JPEGs directly to grayscale and searches two 
 
 ## Short ArUco-assisted hover demo
 
-The experimental runner uses one Crazyradio connection to feed position and request takeoff, a two-second hold, and landing. Center the underside tag under the drone with the printed top toward the nose. Use a level, stable launch surface that exposes the tag to the upward-facing phone at launch and touchdown. Keep the phone level and fixed, clear the flight area, and close other radio clients.
+For the tested 40 cm hover and AI-Deck follow flight, follow the [follow flight runbook](../../docs/follow_flight.md). This section explains the runner itself.
 
-Run from `aruco-positioning/` with the existing cflib host Python. Replace `CHOSEN_RISE_CM` with the measured rise above your launch surface, within the demo's 8–25 cm envelope. Use the actual marker width and pass `--uri` if the displayed default radio target differs from your configuration.
+The runner uses one Crazyradio connection to feed position and request takeoff, a hold, and landing. Center the underside tag under the drone with the printed top toward the nose. Use a level, stable launch surface that exposes the tag to the upward-facing phone at launch and touchdown. Keep the phone level and fixed, clear the flight area, and close other radio clients.
+
+Run from `aruco-positioning/` with the existing cflib host Python. Replace `CHOSEN_RISE_CM` with the rise above your launch surface: 8–25 cm, or up to 100 cm with `--onboard-liftoff`. Use the actual marker width and pass `--uri` if the displayed default radio target differs from your configuration.
 
 ```bash
 python -B tools/aruco_hover_demo.py --marker-mm 40 --rise-cm CHOSEN_RISE_CM
@@ -86,7 +88,7 @@ The props-off modes also support `--log-lift` for checking that the telemetry ar
 
 **Use Emergency stop in the dashboard or press Enter, Space, Esc, Q, or Ctrl+C in the terminal to request a latching motor cut.** Closing the dashboard during flight also cuts the motors. The automatic cut triggers after 0.5 s without screened position or a fresh onboard external-position reception. The onboard watchdog also covers a host or link failure. A cut in the air drops the drone. The orientation-checked sweep included a 0.97 s tracking gap near the bottom of its path. A gap of that length would trigger the cutoff. Normal completion waits for fresh supervisor telemetry showing that flight and the high-level trajectory have ended. The onboard watchdog can lock the supervisor after the program closes, so power-cycle before another run. [Bench results](../../docs/validation.md#aruco-cutoff-checks--2026-12-04) · [Bitcraze supervisor behavior](https://www.bitcraze.io/documentation/repository/crazyflie-firmware/master/functional-areas/supervisor/)
 
-The runner has fake-radio coverage and recorded motor output and cutoff observations. Saved frames show propellers attached in those sessions. For future motor tests, disconnect power and remove all four propellers before running the bench. Camera exposure age, marker-to-body offset, and powered hover remain unverified. The printed session contains the camera trace and a summary of position sends, phase reached, and any cutoff.
+The runner has fake-radio coverage and recorded motor output and cutoff observations. Saved frames show propellers attached in those sessions. For future motor tests, disconnect power and remove all four propellers before running the bench. Camera exposure age and marker-to-body offset remain unverified. Powered hovers are recorded in the [validation record](../../docs/validation.md#api-12-hover-and-first-ai-deck-yaw-follow--2026-12-07). The printed session contains the camera trace and a summary of position sends, phase reached, and any cutoff.
 
 ## Simulate direct thrust at liftoff
 
@@ -110,21 +112,27 @@ Use `--sim-frame-delay-ms` and `--sim-drop-frames` to exercise delayed delivery 
 
 ## Onboard liftoff firmware
 
-The source patch targets Bitcraze firmware 2026.08 on the brushed Crazyflie 2.1 with the PID controller. API 11 uses a short boost to get off the pad and then hands the flight to the stock PID. Attitude control, motor mixing and the supervisor stay active throughout. [Firmware source patch](../firmware/crazyflie-2026.08-liftoff.patch)
+The source patch targets Bitcraze firmware 2026.08 on the brushed Crazyflie 2.1 with the PID controller. API 12 uses a short boost to clear the pad, then hands control to the stock PID. Attitude control, motor mixing and the supervisor stay active throughout. [Firmware source patch](../firmware/crazyflie-2026.08-liftoff.patch)
 
-**Why API 11.** The 2026-12-06 flights showed three problems. The stock `posCtlPid.thrustBase` of 36,000 is about 10,000 below what this aircraft needs to hover, so the PID sagged after every handoff. The API 10 cutoffs were too fragile: 60 ms frame age, 75 ms tracking gap, single-frame height disagreement, and a 5.5 s adaptive limit. Most runs ended on one of these, not on a real fault. Finally, the camera X/Y feedback had the wrong sign because of how the tag was mounted. The tag has since been rotated; confirm the sign on the next flight log.
+**Development history.** API 11 introduced the boost-to-PID handoff after runs that lost height or met tracking cutoffs. Rotating the tag corrected the measured X/Y signs in the next flight logs. API 12 extended the range of accepted setpoints. The completed powered demonstration used a 40 cm target. [API 11 and API 12 results](../../docs/validation.md#api-11-powered-flights-and-api-12-ceiling--2026-12-07)
 
-**Takeoff request.** The runner sends one takeoff request (HL command 0x70) with the camera's launch height. The firmware accepts it only when the high-level commander is idle, the PID controller is selected, the estimate is at rest and within 1.2 cm of the camera height, and an external position arrived in the last 200 ms. It then starts the normal takeoff trajectory.
+**Takeoff request.** The runner sends one takeoff request (HL command 0x70) with the camera's launch height. API 12 accepts targets from 8 cm to 1 m and climb times up to 5 s; API 11 stopped at 25 cm and 3 s. The firmware accepts it only when the high-level commander is idle, the PID controller is selected, the estimate is at rest and within 1.2 cm of the camera height, and an external position arrived in the last 200 ms. It then starts the normal takeoff trajectory. With `--onboard-liftoff`, `--rise-cm` accepts up to 100. The default climb command takes `rise / 0.16 m/s`, bounded to 2.5–5 s. Without `--onboard-liftoff` the limit stays 25 cm. The sideways cut-off stays 20 cm.
+
+**Landing.** The runner does not use the stock high-level land command. That command switches the motors off when its timer ends, wherever the aircraft is. On 2026-12-07 a 40 cm flight lagged its 2.5 s descent by about 7–10 cm, and its motors stopped while it was still above the pad. Camera frames near the pad were also being rejected for corner error. The aircraft dropped and tipped over. The runner now sends an ordinary relative trajectory to 2 cm below the pad. The descent command uses `rise / 0.10 m/s`, bounded to 2.5–10 s. A 40 cm command takes 4 s. It sends `stop` only when a fresh camera height and the onboard height are both within 3 cm of the pad and the vertical speed is below 8 cm/s. If that is not confirmed within 2 s after the descent time, the run fails and cuts the motors.
+
+**Battery check.** With `--fly`, the runner reads `pm.vbat` five times at 100 ms after the estimator reset and flight parameters, while the motors are still off. The median is the resting voltage. It refuses to fly below `--min-battery-v` (default 4.0 V, range 3.6–4.2; use 4.15 V for follow flights, because the streaming deck sags the battery further) and records `battery` in `summary.json`. `tools/battery_check.py` reads the same voltage without flying. The temporary log block is removed before flight telemetry starts. On 2026-12-07, a 4.06 V start completed a 10 s hold at 40 cm. Starts at 3.94 and 3.92 V reached full throttle while sinking and ended on the envelope cut.
+
+**Camera coverage.** With the 1920×1080 iPhone calibration (fy ≈ 1361 px), the short image axis covers ±21.6°. The camera sits about 24 cm below the tag at launch. To keep the whole 40 mm tag in view, the tag centre can move about ±12.5 cm along that axis at a 15 cm rise. That grows to about ±16.5 cm at 25 cm, ±22 cm at 40 cm and ±30 cm at 60 cm. The long axis allows about 1.8 times as much. The tag image shrinks from about 140 px at 15 cm to 65 px at 60 cm, still above the 30 px minimum.
 
 **Boost.** When the PID first has a takeoff setpoint, the firmware sends `hlCommander.liftBoostCmd` (default 60,000, limited to 40,000–62,000) to motor mixing. The boost ends on clearance, judged from the onboard Kalman estimate: 1 cm rise while climbing at least 0.05 m/s, or 2.5 cm rise, or 0.5 cm rise at 0.4 m/s or more. It aborts with an emergency stop on: 500 ms without clearance, no external position for 200 ms, tilt over 20°, a 3 cm drop, a non-finite estimate, loss of eligibility, or any other high-level command during the boost.
 
 **Handoff.** At clearance, the takeoff trajectory restarts from the measured height and climb rate (capped at 0.4 m/s) and ends at the requested height. The remaining ascent time is at least 1 s. Collective blends linearly from the boost to the PID output over `hlCommander.liftBlendMs` (default 100 ms, maximum 300). From then on, the stock PID flies the ascent, hover and landing. No adaptive controller or flight time limit is added.
 
-**Thrust base.** With `--onboard-liftoff --fly`, the runner requires `--thrust-base` (36,000–60,000). It writes `posCtlPid.thrustBase`, waits until the value reads back, and records it in `summary.json` under `flight_parameters`. `--boost-cmd` and `--blend-ms` set the boost parameters in the same way. This aircraft (with AI deck and tag) hovered at about 57,500 on 2026-12-07; start there. If the aircraft sinks after the blend, raise it; if it climbs past the target, lower it. Change it 1,000 at a time.
+**Thrust base.** With `--onboard-liftoff --fly`, the runner requires `--thrust-base` (36,000–60,000). It writes `posCtlPid.thrustBase`, waits until the value reads back, and records it in `summary.json` under `flight_parameters`. `--boost-cmd` and `--blend-ms` set the boost parameters in the same way. The documented December 7 flight used 57,500 with the AI-Deck and tag installed. `--xy-kp` sets `posCtlPid.xKp` and `posCtlPid.yKp` (0.5–2.0, stock 2.0) for the session. On 2026-12-07 a 10 s hold at the stock gain showed a sideways oscillation with a period of about 1.9 s. It grew from about 2 cm to 8 cm RMS until the tag left the camera view, with no motor saturation.
 
 **Camera positions.** After acknowledgement, accepted ArUco poses go to the ordinary `extpos` path, the same as before takeoff. Rejected frames are not sent; the Kalman filter coasts on the IMU between accepted frames. The bridge's 200 ms host age limit and the firmware's 200 ms freshness check bound a tracking gap.
 
-Before preflight, the runner requires `hlCommander.liftPulseApi=11` and `hlCommander.liftLimitMs=500`. The `liftoff` section of `summary.json` records the outcome and the times from acceptance to boost start, clearance and boost end. `--hold-seconds` sets the hover hold (default as before, 0.5–120 s).
+Before preflight, the runner requires `hlCommander.liftPulseApi=12` and `hlCommander.liftLimitMs=500`. The `liftoff` section of `summary.json` records the outcome and the times from acceptance to boost start, clearance and boost end. `--hold-seconds` sets the hover hold (default as before, 0.5–120 s).
 
 With `--log-lift`, the `liftoff` telemetry block (10 ms) records `stabilizer.liftPulse`, `stabilizer.liftCmd` (collective sent to mixing), `stabilizer.thrust` (PID output), the target height and vertical speed, and the onboard height and climb rate (`stateEstimateZ.z`/`vz`, mm and mm/s). The `pid_z` block (50 ms) records the height loop terms; a large or growing `posCtl.VZi` means the thrust base is off. The `pid_xy` block (100 ms) records the X/Y targets and velocity commands, for checking that corrections point back toward the target. Each rejected camera frame is logged as `aruco_rejected` with its reason, and `summary.json` counts them by reason. Log packets share the radio with the position uplink, so the total log rate is held at the API 10 level (about 257 packets/s requested). On the 2026-12-06 flights at that rate, 97–100% of log packets arrived, with no gaps in the 10 ms block. `stabilizer.liftMode` is PID control (0), boost (1), blend (2) or motor stop (5). The `arucoLift` block reports the request ID, result, and boost start, end and clearance times. Result codes: 1 boosting, 2 clearance confirmed, 3 deadline, 4 tracking lost, 6 flight envelope, 7 interrupted.
 
@@ -132,14 +140,27 @@ With `--log-lift`, the `liftoff` telemetry block (10 ms) records `stabilizer.lif
 /usr/bin/python3 -B tools/review_aruco_latency.py --hover-session data/YOUR_RUN
 ```
 
-The API 9 props-off check verified the 500 ms deadline at 500.172 ms. Powered runs have completed clearance and ended in supervisor locks during a tracking gap or sideways drift. Have an experienced adult supervise powered validation in a protected test area. [Props-off instructions](#onboard-pulse-check) · [API 9 sideways drift result](../../docs/validation.md#api-9-motor-lock-during-sideways-drift)
+The API 9 propellers-off check recorded a deadline at 500.172 ms. API 12 held a 40 cm target for 10 s and landed on December 7. [Deadline check](#onboard-pulse-check) · [Flight evidence](../../docs/evidence/follow_flight_20261207.json)
 
-## Still required before takeoff
+### Build the API 12 image
 
-- Review the [recorded sweep and cutoff results](../../docs/validation.md#aruco-cutoff-checks--2026-12-04) for the conditions used during the tests.
-- Align heading/gravity and handle marker-to-body offset, including attitude dependence. This bench deliberately feeds **marker center**, not a validated drone body position.
-- Characterize source delay/buffering; the 200 ms host-age limit is not full sensor freshness or a validated flight threshold.
-- Obtain separate readiness/authorization for a bounded hover, then small translations. External position reception alone does not establish autonomous navigation.
+Use a clean Bitcraze firmware 2026.08 checkout at `54f31e243a0b`, with its submodules initialized and the ARM GCC toolchain available. Set the firmware path below and run from the root of this repository. The build writes `build/cf2.bin` in the firmware checkout.
+
+```bash
+firmware_src=/path/to/clean/crazyflie-firmware
+liftoff_patch="$PWD/aruco-positioning/firmware/crazyflie-2026.08-liftoff.patch"
+git -C "$firmware_src" apply --check "$liftoff_patch" &&
+  git -C "$firmware_src" apply "$liftoff_patch" &&
+  make -C "$firmware_src" cf2_defconfig &&
+  make -C "$firmware_src" -j4
+```
+
+## Open items
+
+- The runner feeds the **marker centre**, not a validated body position. Marker-to-body offset and its attitude dependence are not handled.
+- Source delay and buffering are not characterised. The 200 ms host-age limit is not full sensor freshness.
+- Thrust margin is thin: hover takes about 88% throttle with the AI Deck and tag, and the motors briefly saturate.
+- Translations beyond the hover position are untested. The upward camera sees about ±22 cm at 40 cm.
 
 References: [external-position API](https://www.bitcraze.io/documentation/repository/crazyflie-lib-python/master/api/cflib/crazyflie/extpos/), [coordinate frame](https://www.bitcraze.io/documentation/system/platform/cf2-coordinate-system/), [supervisor stop/watchdog API](https://www.bitcraze.io/documentation/repository/crazyflie-lib-python/master/api/cflib/crazyflie/supervisor/).
 
@@ -147,7 +168,7 @@ References: [external-position API](https://www.bitcraze.io/documentation/reposi
 
 Add `--with-follower` to the command below for the [combined MVP bench](../../docs/model_driven_mvp.md#combined-follower-and-aruco-bench). It keeps the alignment stages and runs one simultaneous model and position phase with visual cues. Model proposals go to the log while diagnostic external positions go to the estimator. The original three phases remain available when the flag is omitted.
 
-`tools/integrated_estimator_bench.py` checks mounting and movement signs with the **upright marker facing a fixed phone**. Two user-run sessions reached alignment. The latest alignment retry fix is software-tested and awaits physical retest. The runner supports all four propellers removed or the operator's **mixed-two-two** configuration with two motors electrically disconnected and the other two propellers removed. Confirm that every motor retaining a propeller is electrically disconnected. The older `external_position_bench.py --props-off` requires all four propellers removed.
+`tools/integrated_estimator_bench.py` checks mounting and movement signs with the **upright marker facing a fixed phone**. Two user-run sessions reached alignment. The alignment retry fix has offline coverage. This upright-marker record is separate from the underside-tag flight. The runner supports all four propellers removed or the operator's **mixed-two-two** configuration with two motors electrically disconnected and the other two propellers removed. Confirm that every motor retaining a propeller is electrically disconnected. The older `external_position_bench.py --props-off` requires all four propellers removed.
 
 With drone power disconnected, check the declared arrangement, secure the upright paper and keep other copies of ID 1 out of view. Close cfclient and all flight/control clients. Keep the phone fixed at the existing rear-main 1x settings, USB tether on and DroidCam foreground. Use the close camera-visible area. This is a hand-carried estimator bench, not flight.
 
@@ -172,9 +193,9 @@ Feeding pauses during every prompt/countdown and between tests. Live feeding ski
 
 The session folder retains `estimator.jsonl`, `events.jsonl`, camera frames/summary/sparse samples, alignment attempt/window diagnostics, points/candidate/confirmed diagnostic transform, parameter-write history and per-test notes/counts. Raw data remain private. "Completed pending offline review" means the protocol finished, not that estimator accuracy, recovery or flight readiness passed. During intentional marker loss the onboard estimator may predict/drift; withholding packets does not freeze its estimate. Marker center, source exposure age and body offset remain unvalidated. Review the supplied session before deciding the next step toward a hover.
 
-First attempt (2026-11-17): radio logging worked (624 onboard samples), START alignment passed, but UP failed before any external positions were sent. The operator moved after the countdown; the first sampler incorrectly aborted on the first variable two-second window rather than waiting for settling within its deadline. The rolling-window/retry fix above is software-tested; physical retest pending. [Aggregate evidence and original source hashes](../../docs/evidence/integration_attempt_20261117.json). This is physical radio/logging evidence, not validated ArUco fusion.
+First attempt (2026-11-17): radio logging worked (624 onboard samples), START alignment passed, but UP failed before any external positions were sent. The operator moved after the countdown; the first sampler incorrectly aborted on the first variable two-second window rather than waiting for settling within its deadline. The rolling-window and retry fix was subsequently tested offline. This session verified radio logging and ended before the fusion test. [Aggregate evidence and original source hashes](../../docs/evidence/integration_attempt_20261117.json)
 
-Second attempt (2026-11-17): 784 onboard samples,689/694 camera frames XYZ-eligible and four accepted endpoints, but initial-origin UP/FORWARD angle73.8337deg failed the unchanged abs-dot<=0.25 check before sending any positions. The operator confirmed START/heading return; estimated pre-cue starts differed from the first origin. This does not independently identify placement error versus vision bias. Fresh local START sampling and immediate same-direction geometry retries are now software-tested; the old session's transform is not approved and no fusion/flight pass is claimed. [Aggregate evidence and hashes](../../docs/evidence/integration_directions_20261117.json).
+Second attempt (2026-11-17): 784 onboard samples, 689 of 694 camera frames eligible for XYZ, and four accepted endpoints. The 73.83° UP/FORWARD angle failed the geometry check before the runner sent any positions. The operator confirmed START/heading return; estimated pre-cue starts differed from the first origin. This does not independently identify placement error versus vision bias. Fresh local START sampling and immediate same-direction geometry retries are now software-tested; the old session's transform is not approved and no fusion/flight pass is claimed. [Aggregate evidence and hashes](../../docs/evidence/integration_directions_20261117.json).
 
 ## Measure camera-to-estimator latency
 

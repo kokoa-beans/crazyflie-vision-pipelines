@@ -6,10 +6,15 @@ import json
 import math
 import os
 from pathlib import Path
+import sys
 import textwrap
 import time
 
 from PIL import Image, ImageDraw, ImageFont
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from webcam_bench.deck_preview import (DECK_DECISION_FILENAME, DECK_PREVIEW_MAX_AGE_S, X_BINS, describe_view,
+                                       load_deck_decision, load_deck_view)
 
 
 COLORS = {'blue': '#093653', 'amber': '#493400', 'green': '#123d28',
@@ -201,6 +206,86 @@ def render_dashboard(state, snapshot, width, height, current):
     return canvas
 
 
+DECK_COLUMN_PX = 440  # at 800 px window height
+TONES = {'sent': '#74efbb', 'blocked': '#ffdf77', 'muted': '#adc8d7'}
+
+
+def deck_is_current(view, state, now):
+    return view is not None and not state.get('finished') and 0 <= now - view['received_s'] < DECK_PREVIEW_MAX_AGE_S
+
+
+def render_deck_panel(view, decision, width, height, current):
+    """What the AI Deck model saw in its own camera, and what the runner did with it."""
+    scale = height / 800
+    canvas = Image.new('RGB', (width, height), '#0b202f')
+    draw = ImageDraw.Draw(canvas)
+    pad = round(20 * scale)
+    muted, green, amber = '#adc8d7', '#74efbb', '#ffdf77'
+
+    def text(x, y, value, size, color='white', anchor=None):
+        font = ImageFont.truetype(FONT, max(11, round(size * scale)))
+        draw.text((x, y), value, font=font, fill=color, anchor=anchor)
+        return y + round(font.size * 1.3)
+
+    draw.line((0, 0, 0, height), fill='#1d3b4f', width=max(1, round(2 * scale)))
+    text(pad, pad, 'AI deck camera', 28)
+    if view is not None and not current:
+        text(width - pad, pad + round(5 * scale), 'Last result', 20, amber, 'ra')
+    side = width - 2 * pad
+    top = round(70 * scale)
+    draw.rectangle((pad, top, pad + side, top + side), fill='#07141d')
+    if view is None:
+        text(width // 2, top + side // 2, 'Waiting for the AI deck', 22, muted, 'mm')
+        return canvas
+    described = describe_view(view)
+    detection = view['detection']
+    if view.get('image') is not None:
+        picture = view['image'].resize((side, side), Image.Resampling.BILINEAR).convert('RGB')
+        canvas.paste(picture, (pad, top))
+    else:
+        text(width // 2, top + side // 2, 'No image with this result', 20, muted, 'mm')
+    # The model reports which of nine image columns the person is in, left to right.
+    overlay = Image.new('RGBA', (side, side), (0, 0, 0, 0))
+    shade = ImageDraw.Draw(overlay)
+    column = side / X_BINS
+    chosen = detection['x_bin']
+    left = round(chosen * column)
+    right = round((chosen + 1) * column)
+    if current and described['seen']:
+        shade.rectangle((left, 0, right, side), fill=(116, 239, 187, 70))
+    for index in range(1, X_BINS):
+        x = round(index * column)
+        shade.line((x, 0, x, side), fill=(173, 200, 215, 70), width=1)
+    canvas.paste(overlay, (pad, top), overlay)
+    if current and described['seen']:
+        draw.rectangle((pad + left, top, pad + right, top + side), outline=green, width=max(2, round(3 * scale)))
+    centre = pad + side / 2
+    draw.polygon([(centre - 8 * scale, top + side + 2), (centre + 8 * scale, top + side + 2),
+                  (centre, top + side - 10 * scale)], fill=muted)
+
+    y = text(pad, top + side + round(8 * scale),
+             f'Result #{view["frame_id"]}  •  shaded column = where the person is', 13, muted) + round(6 * scale)
+    if not current:
+        y = text(pad, y, 'No recent result from the deck', 24, amber)
+    else:
+        y = text(pad, y, described['headline'], 34, green if described['seen'] else muted)
+    y = text(pad, y, described['score'], 16, muted)
+    for line in (described['where'], described['size']):
+        if line:
+            y = text(pad, y, line, 19)
+    y = text(pad, y + round(4 * scale), described['proposal'], 19, 'white')
+    if decision is not None and decision.get('frame_id') == view['frame_id']:
+        runner, tone = decision['text'], decision.get('tone', 'muted')
+    else:
+        runner, tone = 'Runner: follow acts only during the hold', 'muted'
+    font = ImageFont.truetype(FONT, max(11, round(19 * scale)))
+    y += round(4 * scale)
+    for line in textwrap.wrap(runner, width=34):
+        draw.text((pad, y), line, font=font, fill=TONES.get(tone, muted))
+        y += round(font.size * 1.3)
+    return canvas
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--state', required=True, type=Path)
@@ -208,6 +293,7 @@ def main():
     parser.add_argument('--ready-file', type=Path)
     parser.add_argument('--parent', type=int)
     parser.add_argument('--camera-preview', type=Path)
+    parser.add_argument('--deck-preview', type=Path)
     parser.add_argument('--no-topmost', action='store_true')
     parser.add_argument('--render-preview', type=Path)
     args = parser.parse_args()
@@ -220,7 +306,7 @@ def main():
     from PIL import ImageTk
     root = tk.Tk()
     root.title('ArUco tracking dashboard')
-    root.geometry('1280x800')
+    root.geometry('1720x800' if args.deck_preview else '1280x800')
     root.minsize(800, 600)
     if not args.no_topmost:
         root.attributes('-topmost', True)
@@ -228,6 +314,7 @@ def main():
     label.pack(fill='both', expand=True)
     current, previous, fullscreen = {}, None, [False]
     snapshot, snapshot_stamp = None, None
+    deck_view, deck_stamp, deck_decision, decision_stamp = None, None, None, None
 
     def stop(unused=None):
         args.stop.touch()
@@ -252,7 +339,7 @@ def main():
     root.bind('<F11>', toggle)
 
     def refresh():
-        nonlocal current, previous, snapshot, snapshot_stamp
+        nonlocal current, previous, snapshot, snapshot_stamp, deck_view, deck_stamp, deck_decision, decision_stamp
         try:
             current = json.loads(args.state.read_text())
         except (OSError, ValueError):
@@ -272,13 +359,39 @@ def main():
                     snapshot_stamp = stamp
             except (OSError, ValueError):
                 pass
+        deck_live = False
+        if args.deck_preview is not None:
+            try:
+                stamp = args.deck_preview.stat().st_mtime_ns
+                if stamp != deck_stamp:
+                    deck_view = load_deck_view(args.deck_preview)
+                    deck_stamp = stamp
+            except (OSError, ValueError, KeyError):
+                pass
+            decision_path = args.deck_preview.with_name(DECK_DECISION_FILENAME)
+            try:
+                stamp = decision_path.stat().st_mtime_ns
+                if stamp != decision_stamp:
+                    deck_decision = load_deck_decision(decision_path)
+                    decision_stamp = stamp
+            except OSError:
+                pass
+            deck_live = deck_is_current(deck_view, current, time.monotonic())
         live = preview_is_current(snapshot, current, time.monotonic())
-        key = (json.dumps(current, sort_keys=True), width, height, snapshot_stamp, live)
+        key = (json.dumps(current, sort_keys=True), width, height, snapshot_stamp, live,
+               deck_stamp, decision_stamp, deck_live)
         if key != previous:
+            deck_width = round(DECK_COLUMN_PX * height / 800) if args.deck_preview is not None else 0
+            main_width = width - deck_width
             if args.camera_preview is not None:
-                canvas = render_dashboard(current, snapshot, width, height, live)
+                canvas = render_dashboard(current, snapshot, main_width, height, live)
             else:
-                canvas = render(current, width, height)
+                canvas = render(current, main_width, height)
+            if deck_width:
+                full = Image.new('RGB', (width, height))
+                full.paste(canvas)
+                full.paste(render_deck_panel(deck_view, deck_decision, deck_width, height, deck_live), (main_width, 0))
+                canvas = full
             photo = ImageTk.PhotoImage(canvas)
             label.configure(image=photo); label.image = photo
             if current.get('stop_button'):

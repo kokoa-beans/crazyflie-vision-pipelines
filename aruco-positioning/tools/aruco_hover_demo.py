@@ -2,7 +2,7 @@
 
 import argparse
 from collections import deque
-from contextlib import contextmanager
+from contextlib import ExitStack, contextmanager
 import csv
 from datetime import datetime
 from functools import partial
@@ -22,6 +22,7 @@ import numpy as np
 from integrated_estimator_bench import LiveCamera, configure_estimator, fresh_position, reset_estimator
 from distance_test import CALIBRATION, CALIBRATION_HASH, ROOT
 from webcam_bench.bench_cues import StageGuide
+from webcam_bench.deck_preview import DECK_DECISION_FILENAME, DECK_PREVIEW_FILENAME, turn_words, write_deck_decision
 from webcam_bench.extpos_bridge import ExtposBridge, deliver_diagnostic
 from webcam_bench.files import safe_new_directory
 from webcam_bench.hover_video import SAMPLE_INTERVAL_S, export_hover_video
@@ -44,7 +45,14 @@ VERTICAL_SWEEP_S = 30.
 START_RADIUS_M = .02
 START_TILT_DEG = 12
 XY_LIMIT_M = .20
+# The stock takeoff path stays limited to the original low demo. The API 12
+# onboard liftoff accepts up to 1 m so the camera sees a wider area.
 MAX_RISE_CM = 25
+ONBOARD_MAX_RISE_CM = 100
+# Above 40 cm, climbs and landings take longer so the average speed stays
+# near 0.16 m/s. The firmware accepts up to 5 s.
+TRAVEL_SPEED_M_S = .16
+MAX_TRAVEL_S = 5.
 ASCENT_S = 2.5
 FASTER_ASCENT_S = 2.
 HEIGHT_SETTLE_S = .25
@@ -56,6 +64,35 @@ HEIGHT_SETTLE_SPEED_M_S = .08
 HEIGHT_WAIT_S = 2.
 HOLD_S = 2.
 DESCENT_S = 2.5
+# The stock high-level land command switches the motors off as soon as its timer
+# ends, even if the aircraft is still lagging several centimetres above the pad.
+# The runner instead flies a normal trajectory to slightly below the pad and
+# stops the motors only after the camera and onboard estimate confirm touchdown.
+LAND_BELOW_PAD_M = .02
+# AI-Deck following while hovering over the ArUco camera. The camera covers only
+# about +/-22 cm at a 40 cm rise, so the aircraft holds its position and turns
+# toward the person. Forward and backward proposals are logged, never flown.
+FOLLOW_MODES = ('log', 'yaw')
+FOLLOW_POSITION_MAX_AGE_S = .2
+# Each new GAP8 result may turn the heading by its capped yaw rate (at most
+# 10 deg/s) times this many seconds, flown as one bounded relative trajectory.
+FOLLOW_TURN_S = 1.
+FOLLOW_MAX_HEADING_DEG = 75.
+FOLLOW_HEADING_LIMIT_DEG = 90.
+HEADING_LIMIT_DEG = 30.
+# Resting battery check before flight. This aircraft hovers near 88% throttle.
+# On 2026-12-07 a 4.06 V start completed; 3.94 V and 3.92 V starts ran out of
+# thrust (full throttle while sinking) and ended on the envelope cut.
+MIN_BATTERY_V = 4.0
+BATTERY_V_RANGE = (3.6, 4.2)
+BATTERY_SAMPLES = 5
+BATTERY_PERIOD_MS = 100
+BATTERY_TIMEOUT_S = 5.
+# The deck reader's own deadline; the hover session ends long before this.
+FOLLOWER_SESSION_S = 3600.
+DESCENT_SPEED_M_S = .10
+MAX_DESCENT_S = 10.
+LAND_VERIFY_S = 2.
 STOP_CONFIRM_S = 2.5
 LIFTOFF_PULSE_LIMIT_MS = 500
 LIFTOFF_PULSE_LIMIT_US = LIFTOFF_PULSE_LIMIT_MS * 1000
@@ -74,6 +111,10 @@ LIFTOFF_REPORT_FIELDS = tuple(f'arucoLift.{field}' for field in
 LIFTOFF_REPORT_PERIOD_MS = 50
 THRUST_BASE_PARAM = 'posCtlPid.thrustBase'
 THRUST_BASE_RANGE = (36000, 60000)
+# Position-loop gain for X and Y (stock 2.0). Lower values damp the slow sideways
+# oscillation seen with camera-only position feedback.
+XY_KP_PARAMS = ('posCtlPid.xKp', 'posCtlPid.yKp')
+XY_KP_RANGE = (.5, 2.)
 BOOST_PARAM = 'hlCommander.liftBoostCmd'
 BOOST_RANGE = (40000, 62000)
 BLEND_PARAM = 'hlCommander.liftBlendMs'
@@ -118,9 +159,10 @@ class StartReferenceError(ValueError):
 
 
 class HoverGuide(StageGuide):
-    def __init__(self, output, bench=None):
+    def __init__(self, output, bench=None, deck=False):
         super().__init__(output, camera_preview=Path(output) / 'camera' / PREVIEW_FILENAME,
-                         keep_above=bench is not None)
+                         keep_above=bench is not None,
+                         deck_preview=Path(output) / DECK_PREVIEW_FILENAME if deck else None)
         self.title = BENCH_TITLES[bench] if bench else 'ArUco-guided hover'
 
     def cue(self, action, instruction, *, stage='', color='blue', number='',
@@ -329,9 +371,25 @@ class Demo:
     """Single owner for external-position packets, trajectory commands and stop."""
 
     def __init__(self, cf, bridge, rise_m, timeout_s, clock=time.monotonic, *,
-                 ascent_s=ASCENT_S, trace=None, onboard_liftoff=None, hold_s=HOLD_S):
+                 ascent_s=ASCENT_S, trace=None, onboard_liftoff=None, hold_s=HOLD_S, descent_s=DESCENT_S,
+                 follower=None, follow_mode=None, deck_decision=None):
         self.cf, self.bridge, self.rise_m, self.timeout_s = cf, bridge, rise_m, timeout_s
+        # Optional window file: what the runner did with each AI-Deck result.
+        self.deck_decision = deck_decision
+        if (follower is None) != (follow_mode is None) or follow_mode not in (None, *FOLLOW_MODES):
+            raise ValueError('a follower needs a follow mode')
+        self.follower, self.follow_mode = follower, follow_mode
+        self.position_feed = None
+        if follower is not None:
+            from follower_bench import PositionFeed
+            self.position_feed = PositionFeed(FOLLOW_POSITION_MAX_AGE_S, source='aruco_extpos_send')
+        self.heading_limit_deg = FOLLOW_HEADING_LIMIT_DEG if follow_mode == 'yaw' else HEADING_LIMIT_DEG
+        self.follow_heading_deg = 0.
+        self.follow_last_frame = self.follow_last_status = None
+        self.follow_stats = dict(samples=0, model_results=0, both_current=0, turns_sent=0,
+                                 turn_degrees_sent=0., heading_clamped=0, reasons={})
         self.ascent_s = ascent_s
+        self.descent_s = descent_s
         self.hold_s = hold_s
         self.clock = clock
         self.trace = trace
@@ -387,6 +445,9 @@ class Demo:
             return
         now = self.clock()
         result = self.bridge.update(row, now)
+        if self.position_feed is not None and result['reason'] != 'old_or_duplicate_frame':
+            # Only a screened frame that is about to be sent makes follow proposals eligible.
+            self.position_feed.observe(row, result, result['bench_eligible'])
         if self.phase == 'preflight' and result['reason'] != 'old_or_duplicate_frame':
             self.launch_frame_usable = result['bench_eligible']
         if self.phase != 'preflight' and result['reason'] == 'outside_diagnostic_bounds':
@@ -469,8 +530,8 @@ class Demo:
                 violations.append(f'Sideways distance {horizontal * 100:.1f} cm exceeds {XY_LIMIT_M * 100:g} cm')
             if not -POSE_TOLERANCE_M <= xyz[2] <= ceiling:
                 violations.append(f'Rise {xyz[2] * 100:+.1f} cm is outside {-POSE_TOLERANCE_M * 100:g} to {ceiling * 100:g} cm')
-            if abs(yaw) > 30:
-                violations.append(f'Heading {yaw:+.1f}° exceeds the ±30° limit')
+            if abs(yaw) > self.heading_limit_deg:
+                violations.append(f'Heading {yaw:+.1f}° exceeds the ±{self.heading_limit_deg:g}° limit')
             if violations:
                 raise OnboardLimit(self.phase, state_s, xyz, yaw, violations)
             if not self.gate.service_watchdog():
@@ -520,15 +581,17 @@ class Demo:
                 if not self.flying_seen:
                     raise RuntimeError('takeoff was not confirmed by the supervisor')
                 self.begin_landing(now)
+        elif self.phase == 'hold' and elapsed < self.hold_s and self.follower is not None:
+            self.follow_step(now)
         elif self.phase == 'hold' and elapsed >= self.hold_s:
             self.held = True
             self.begin_landing(now)
-        elif self.phase == 'land' and elapsed >= DESCENT_S:
+        elif self.phase == 'land' and elapsed >= self.descent_s:
             if (self.flying_seen and self.fresh(self.last_pose_s, .2) and abs(xyz[2]) <= .03
                     and abs(self.pose[2]) <= .03 and abs(speed_z) <= .08):
                 self.gate.send_control(self.cf.high_level_commander.stop)
                 self.phase, self.phase_s = 'stopping', self.clock()
-            elif elapsed >= DESCENT_S + 1:
+            elif elapsed >= self.descent_s + LAND_VERIFY_S:
                 raise RuntimeError('landing height was not verified')
         elif self.phase == 'stopping':
             if state_s > self.phase_s and not status & (IN_FLIGHT | HIGH_LEVEL_ACTIVE):
@@ -536,8 +599,78 @@ class Demo:
             elif elapsed >= STOP_CONFIRM_S:
                 raise RuntimeError('supervisor did not confirm the end of flight')
 
+    def follow_step(self, now):
+        """Sample the newest AI-Deck proposal; in yaw mode, turn once per new model result."""
+        proposal = self.follower.sample(self.position_feed)
+        stats = self.follow_stats
+        stats['samples'] += 1
+        frame_id = proposal.get('frame_id')
+        new_result = frame_id is not None and frame_id != self.follow_last_frame
+        key = (frame_id, proposal['status'], proposal['both_current'])
+        if self.trace is not None and key != self.follow_last_status:
+            self.trace.record('follow', now, frame_id=frame_id, status=proposal['status'],
+                              reason=proposal['reason'], both_current=proposal['both_current'],
+                              position_status=proposal['position_status'],
+                              model_yaw_deg_s=proposal['model_yaw_deg_s'],
+                              model_forward_m_s=proposal['model_forward_m_s'],
+                              detection=proposal.get('detection'), heading_target_deg=self.follow_heading_deg)
+        self.follow_last_status = key
+        if not new_result or proposal['status'] != 'model_proposal':
+            return
+        # Each model result is used at most once, while it and the camera position are current.
+        self.follow_last_frame = frame_id
+        stats['model_results'] += 1
+        stats['reasons'][proposal['reason']] = stats['reasons'].get(proposal['reason'], 0) + 1
+        if not proposal['both_current']:
+            self.show_decision(frame_id, 'Not used: the phone camera position is not current', 'blocked')
+            return
+        stats['both_current'] += 1
+        if proposal['yaw_deg_s'] == 0:
+            self.show_decision(frame_id, f'Heading held at {self.follow_heading_deg:+.0f}°: nothing to turn toward')
+            return
+        if self.follow_mode != 'yaw':
+            self.show_decision(frame_id, f'Log only: would {turn_words(proposal["yaw_deg_s"])} (not sent)')
+            return
+        target = self.follow_heading_deg + proposal['yaw_deg_s'] * FOLLOW_TURN_S
+        clamped = max(-FOLLOW_MAX_HEADING_DEG, min(FOLLOW_MAX_HEADING_DEG, target))
+        stats['heading_clamped'] += clamped != target
+        delta = clamped - self.follow_heading_deg
+        if delta == 0:
+            self.show_decision(frame_id, f'Not turned: already at the {FOLLOW_MAX_HEADING_DEG:.0f}° turn limit', 'blocked')
+            return
+        # Relative to the current setpoint: position and height stay; only the heading changes.
+        self.gate.send_control(lambda: self.cf.high_level_commander.go_to(
+            0., 0., 0., math.radians(delta), FOLLOW_TURN_S, relative=True))
+        self.follow_heading_deg = clamped
+        stats['turns_sent'] += 1
+        stats['turn_degrees_sent'] += abs(delta)
+        if self.trace is not None:
+            self.trace.record('follow_turn', now, frame_id=frame_id, delta_deg=delta,
+                              heading_target_deg=clamped)
+        side = 'left' if delta > 0 else 'right'
+        self.show_decision(frame_id, f'Turned {side} {abs(delta):.0f}° (heading now {clamped:+.0f}°)', 'sent')
+
+    def show_decision(self, frame_id, text, tone='muted'):
+        if self.deck_decision is None:
+            return
+        try:
+            write_deck_decision(self.deck_decision, frame_id, text, tone)
+        except OSError:
+            pass  # The window line is optional; flight control does not depend on it.
+
+    def follow_summary(self):
+        if self.follower is None:
+            return None
+        return dict(mode=self.follow_mode, turn_seconds=FOLLOW_TURN_S, max_heading_deg=FOLLOW_MAX_HEADING_DEG,
+                    heading_limit_deg=self.heading_limit_deg, final_heading_target_deg=self.follow_heading_deg,
+                    results_received=self.follower.results_received, follower_error=self.follower.failure,
+                    **self.follow_stats)
+
     def begin_landing(self, now):
-        self.gate.send_control(lambda: self.cf.high_level_commander.land(0., DESCENT_S))
+        # Relative to the hold setpoint, which is the requested rise once the takeoff
+        # trajectory has finished. The aircraft keeps flying until stop() is sent.
+        self.gate.send_control(lambda: self.cf.high_level_commander.go_to(
+            0., 0., -(self.rise_m + LAND_BELOW_PAD_M), 0., self.descent_s, relative=True))
         self.phase, self.phase_s = 'land', now
 
 
@@ -545,7 +678,7 @@ class OnboardLiftoff:
     """One takeoff request. The firmware boosts off the pad, then the stock PID flies."""
 
     API_PARAM = 'hlCommander.liftPulseApi'
-    API_VERSION = '11'
+    API_VERSION = '12'
     LIMIT_PARAM = 'hlCommander.liftLimitMs'
     COMMAND = 0x70
 
@@ -1043,13 +1176,50 @@ def write_flight_parameter(cf, name, value, writes, timeout_s=5.):
     """Write one numeric parameter and wait for the Crazyflie to report it back."""
     if cf.param.toc.get_element_by_complete_name(name) is None:
         raise RuntimeError(f'the firmware does not expose {name}')
-    cf.param.set_value(name, str(int(value)))
-    writes.append([name, str(int(value))])
+    text = str(int(value)) if float(value).is_integer() else f'{float(value):g}'
+    cf.param.set_value(name, text)
+    writes.append([name, text])
     deadline = time.monotonic() + timeout_s
-    while int(float(cf.param.get_value(name))) != int(value):
+    while abs(float(cf.param.get_value(name)) - float(value)) > 1e-4:
         if time.monotonic() > deadline:
-            raise TimeoutError(f'{name}={int(value)} was not confirmed by the Crazyflie')
+            raise TimeoutError(f'{name}={text} was not confirmed by the Crazyflie')
         time.sleep(.05)
+
+
+def check_battery(cf, minimum_v, report, timeout_s=BATTERY_TIMEOUT_S):
+    """Read the resting battery voltage before flight and refuse to fly below the minimum.
+
+    Uses a short temporary log block that is removed again before the flight
+    telemetry starts, so it adds no radio traffic during flight.
+    """
+    from cflib.crazyflie.log import LogConfig
+
+    readings = []
+    config = LogConfig('ArUco battery check', BATTERY_PERIOD_MS)
+    config.add_variable('pm.vbat')
+    config.data_received_cb.add_callback(lambda stamp, data, unused: readings.append(float(data['pm.vbat'])))
+    cf.log.add_config(config)
+    try:
+        config.start()
+        deadline = time.monotonic() + timeout_s
+        while len(readings) < BATTERY_SAMPLES:
+            if time.monotonic() > deadline:
+                raise TimeoutError('the Crazyflie did not report its battery voltage')
+            time.sleep(.02)
+    finally:
+        try:
+            config.stop()
+            config.delete()
+        except (AttributeError, RuntimeError, KeyError):
+            pass
+    rest_v = float(np.median(readings[:BATTERY_SAMPLES]))
+    report['battery'] = dict(rest_v=round(rest_v, 3), minimum_v=minimum_v,
+                             samples=[round(v, 3) for v in readings[:BATTERY_SAMPLES]])
+    print(f'Battery at rest: {rest_v:.2f} V (minimum {minimum_v:.2f} V).', flush=True)
+    if not rest_v >= minimum_v:
+        raise RuntimeError(f'Battery at rest is {rest_v:.2f} V, below the {minimum_v:.2f} V minimum. '
+                           'Charge or swap the battery, power-cycle and try again.')
+    return rest_v
 
 
 def apply_flight_parameters(cf, args, report):
@@ -1061,10 +1231,15 @@ def apply_flight_parameters(cf, args, report):
         write_flight_parameter(cf, BOOST_PARAM, args.boost_cmd, writes)
     if args.blend_ms is not None:
         write_flight_parameter(cf, BLEND_PARAM, args.blend_ms, writes)
+    if getattr(args, 'xy_kp', None) is not None:
+        for name in XY_KP_PARAMS:
+            write_flight_parameter(cf, name, args.xy_kp, writes)
     available = cf.param.toc.get_element_by_complete_name
     report['flight_parameters'] = {name: int(float(cf.param.get_value(name)))
                                    for name in (THRUST_BASE_PARAM, BOOST_PARAM, BLEND_PARAM)
                                    if available(name) is not None}
+    report['flight_parameters'].update({name: float(cf.param.get_value(name)) for name in XY_KP_PARAMS
+                                        if available(name) is not None})
 
 
 def run_demo(args, output, report, guide=None):
@@ -1095,7 +1270,7 @@ def run_demo(args, output, report, guide=None):
     trace = LaunchTrace() if args.log_lift else None
     values = {}
     try:
-        with keyboard_mode(fd), shutdown_signals():
+        with keyboard_mode(fd), shutdown_signals(), ExitStack() as resources:
             if guide is not None:
                 guide.check()
                 guide.cue('STARTING CAMERA', 'Leave the phone facing up with DroidCam open. Keep the tag visible.')
@@ -1142,9 +1317,24 @@ def run_demo(args, output, report, guide=None):
                         raise RuntimeError(f'{name} must be zero for the launch-relative frame')
                 reset_estimator(cf, True, report['parameter_writes'])
                 apply_flight_parameters(cf, args, report)
+                if args.fly:
+                    # Motors are still off here, so this is the resting voltage.
+                    check_battery(cf, args.min_battery_v, report)
+                follower = None
+                if args.follow:
+                    from follower_bench import BenchFollower
+                    if guide is not None:
+                        guide.cue('CONNECTING AI DECK', 'Keep the drone still. The laptop Wi-Fi must be on the AI Deck.',
+                                  feed=f'AI Deck {args.follower_host} on {args.follower_interface}')
+                    # Fails here, before takeoff, if the deck stream is not reachable.
+                    follower = resources.enter_context(BenchFollower(
+                        output / 'follower', args.follower_host, args.follower_interface, FOLLOWER_SESSION_S,
+                        preview=output / DECK_PREVIEW_FILENAME))
                 demo = Demo(cf, ExtposBridge(config), args.rise_cm / 100, args.loss_seconds,
                             ascent_s=args.ascent_s, trace=trace, onboard_liftoff=onboard_liftoff,
-                            hold_s=args.hold_seconds)
+                            hold_s=args.hold_seconds, descent_s=args.descent_s,
+                            follower=follower, follow_mode=args.follow,
+                            deck_decision=output / DECK_DECISION_FILENAME if follower is not None else None)
                 try:
                     with telemetry(cf, bench_samples=bench_samples, axes_diagnostics=args.bench == 'axes',
                                    lift_samples=lift_samples, trace=trace, onboard_liftoff=onboard_liftoff) as values:
@@ -1188,6 +1378,8 @@ def run_demo(args, output, report, guide=None):
                         report['liftoff'] = onboard_liftoff.summary(demo.hover_entry_host_s)
                     report.update(phase=demo.phase, positions_sent=demo.sent, cut_reason=demo.gate.reason,
                                   takeoff_host_s=demo.takeoff_host_s, hold_completed=demo.held)
+                    if demo.follower is not None:
+                        report['follow'] = demo.follow_summary()
     finally:
         try:
             camera.close()
@@ -1340,6 +1532,18 @@ def parse_args(argv=None):
                              f'({BOOST_RANGE[0]}-{BOOST_RANGE[1]}; firmware default 60000)')
     parser.add_argument('--blend-ms', type=int,
                         help=f'boost-to-PID blend written to {BLEND_PARAM} (0-300 ms; firmware default 100)')
+    parser.add_argument('--xy-kp', type=float,
+                        help=f'X/Y position gain written to {XY_KP_PARAMS[0]} and {XY_KP_PARAMS[1]} '
+                             f'({XY_KP_RANGE[0]:g}-{XY_KP_RANGE[1]:g}; firmware default 2.0)')
+    parser.add_argument('--follow', choices=FOLLOW_MODES,
+                        help='AI-Deck following during the hold: log records proposals only; yaw also turns '
+                             'toward the person while holding position')
+    parser.add_argument('--follower-host', default='192.168.4.1', help='AI Deck address (default: %(default)s)')
+    parser.add_argument('--follower-interface', default='wlp0s20f3',
+                        help='laptop Wi-Fi interface joined to the AI Deck (default: %(default)s)')
+    parser.add_argument('--min-battery-v', type=float, default=MIN_BATTERY_V,
+                        help='lowest resting battery voltage allowed before flight '
+                             f'({BATTERY_V_RANGE[0]:g}-{BATTERY_V_RANGE[1]:g} V; default: %(default)s)')
     parser.add_argument('--hold-seconds', type=float, default=HOLD_S,
                         help='hover hold before landing (default: %(default)s)')
     parser.add_argument('--output', type=Path)
@@ -1373,6 +1577,12 @@ def parse_args(argv=None):
         parser.error(f'--boost-cmd must be between {BOOST_RANGE[0]} and {BOOST_RANGE[1]}')
     if args.blend_ms is not None and not 0 <= args.blend_ms <= 300:
         parser.error('--blend-ms must be between 0 and 300')
+    if not (math.isfinite(args.min_battery_v) and BATTERY_V_RANGE[0] <= args.min_battery_v <= BATTERY_V_RANGE[1]):
+        parser.error(f'--min-battery-v must be between {BATTERY_V_RANGE[0]:g} and {BATTERY_V_RANGE[1]:g} V')
+    if args.follow and not (args.fly and args.onboard_liftoff):
+        parser.error('--follow requires --fly --onboard-liftoff')
+    if args.xy_kp is not None and not (math.isfinite(args.xy_kp) and XY_KP_RANGE[0] <= args.xy_kp <= XY_KP_RANGE[1]):
+        parser.error(f'--xy-kp must be between {XY_KP_RANGE[0]:g} and {XY_KP_RANGE[1]:g}')
     if not (math.isfinite(args.hold_seconds) and HOLD_RANGE_S[0] <= args.hold_seconds <= HOLD_RANGE_S[1]):
         parser.error(f'--hold-seconds must be between {HOLD_RANGE_S[0]:g} and {HOLD_RANGE_S[1]:g}')
     if args.opencv_threads < 1:
@@ -1385,14 +1595,24 @@ def parse_args(argv=None):
         parser.error('marker size must be positive')
     if args.simulate_direct_liftoff and (args.record_video or args.log_lift):
         parser.error('camera video and aircraft telemetry require a camera or radio session')
-    if args.rise_cm is None or not 8 <= args.rise_cm <= MAX_RISE_CM:
-        parser.error(f'rise must be between 8 and {MAX_RISE_CM} cm for this low demo')
+    max_rise_cm = ONBOARD_MAX_RISE_CM if args.onboard_liftoff else MAX_RISE_CM
+    if args.rise_cm is None or not (math.isfinite(args.rise_cm) and 8 <= args.rise_cm <= max_rise_cm):
+        parser.error(f'rise must be between 8 and {max_rise_cm} cm'
+                     + ('' if args.onboard_liftoff else ' without --onboard-liftoff'))
+    if args.faster_ascent and args.rise_cm > MAX_RISE_CM:
+        parser.error(f'--faster-ascent is limited to {MAX_RISE_CM} cm')
     if not .2 <= args.loss_seconds <= .8:
         parser.error('loss timeout must be between 0.2 and 0.8 seconds')
     if (args.fly or args.bench) and (not sys.stdin.isatty() or not args.uri.startswith('radio://')):
         parser.error('hardware modes require an interactive terminal and a radio:// URI')
-    args.ascent_s = FASTER_ASCENT_S if args.faster_ascent else ASCENT_S
+    args.ascent_s = FASTER_ASCENT_S if args.faster_ascent else travel_seconds(args.rise_cm / 100, ASCENT_S)
+    args.descent_s = round(min(MAX_DESCENT_S, max(DESCENT_S, args.rise_cm / 100 / DESCENT_SPEED_M_S)), 2)
     return args
+
+
+def travel_seconds(rise_m, minimum_s):
+    """Climb or landing time: the low-demo default, stretched for higher targets."""
+    return round(min(MAX_TRAVEL_S, max(minimum_s, rise_m / TRAVEL_SPEED_M_S)), 2)
 
 
 def main():
@@ -1403,13 +1623,15 @@ def main():
         session = 'aruco-simulated-liftoff'
     output = safe_new_directory(args.output or ROOT / 'data' / f'{session}-{stamp}')
     report = dict(status='planned', rise_cm=args.rise_cm, ascent_seconds=args.ascent_s,
+                  descent_seconds=args.descent_s,
                   hold_seconds=args.hold_seconds, thrust_base_requested=args.thrust_base,
                   loss_seconds=args.loss_seconds, record_video=args.record_video,
                   log_lift=args.log_lift, onboard_liftoff=args.onboard_liftoff, parameter_writes=[],
                   opencv_threads_requested=args.opencv_threads,
                   source_exposure_time_known=False,
                   supervisor_lock_observed=False)
-    guide = HoverGuide(output, args.bench) if (args.bench or args.fly) and not args.no_cue_window else None
+    guide = (HoverGuide(output, args.bench, deck=bool(args.follow))
+             if (args.bench or args.fly) and not args.no_cue_window else None)
     if args.simulate_direct_liftoff:
         model = SimulatedLiftoff(pad_delay_ms=args.sim_pad_delay_ms or 0,
                                  boost_limit_ms=args.sim_boost_limit_ms or SimulatedLiftoff.DEFAULT_BOOST_LIMIT_MS,

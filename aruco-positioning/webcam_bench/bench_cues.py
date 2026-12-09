@@ -6,10 +6,12 @@ from pathlib import Path
 
 
 class StageGuide:
-    def __init__(self, output, automatic=True, delay=10, window=True, camera_preview=None, *, keep_above=True):
+    def __init__(self, output, automatic=True, delay=10, window=True, camera_preview=None, *, keep_above=True,
+                 deck_preview=None):
         self.output, self.automatic, self.delay = Path(output), automatic, delay
         self.window = window
         self.camera_preview = camera_preview
+        self.deck_preview = deck_preview
         self.keep_above = keep_above
         self.state = self.output/'visual_cue.json'
         self.stop = self.output/'visual_stop'
@@ -41,6 +43,8 @@ class StageGuide:
                '--stop', str(self.stop), '--ready-file', str(self.ready_file), '--parent', str(os.getpid())]
         if self.camera_preview is not None:
             cmd += ['--camera-preview', str(self.camera_preview)]
+        if self.deck_preview is not None:
+            cmd += ['--deck-preview', str(self.deck_preview)]
         if not self.keep_above:
             cmd.append('--no-topmost')
         self.process = subprocess.Popen(

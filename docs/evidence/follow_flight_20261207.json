@@ -1,0 +1,64 @@
+{
+  "run": "aruco-hover-20261207-054036-421308",
+  "validation": "One user-run powered flight on firmware API 12",
+  "source_files": [
+    "summary.json",
+    "follower/summary.json",
+    "launch_telemetry.jsonl"
+  ],
+  "takeoff": {
+    "firmware_api": 12,
+    "boost_to_clearance_ms": 340.551,
+    "resting_battery_v": 4.138,
+    "minimum_battery_v_configured_for_run": 4.1
+  },
+  "hover": {
+    "target_rise_cm": 40.0,
+    "requested_hold_s": 10.0,
+    "hold_started_s_from_takeoff": 3.459,
+    "descent_started_s_from_takeoff": 13.468,
+    "onboard_state_samples_during_hold": 201,
+    "max_onboard_xy_radius_during_hold_cm": 4.97
+  },
+  "heading_follow": {
+    "deck_results_whole_session": 22,
+    "deck_frames_saved": 22,
+    "deck_frames_dropped": 0,
+    "results_with_current_position_during_hold": 9,
+    "turn_duration_s": 1.0,
+    "turns": [
+      {
+        "seconds_from_takeoff": 4.419,
+        "yaw_step_deg": -10.0,
+        "heading_target_deg": -10.0
+      },
+      {
+        "seconds_from_takeoff": 5.649,
+        "yaw_step_deg": -10.0,
+        "heading_target_deg": -20.0
+      },
+      {
+        "seconds_from_takeoff": 6.882,
+        "yaw_step_deg": -10.0,
+        "heading_target_deg": -30.0
+      },
+      {
+        "seconds_from_takeoff": 8.131,
+        "yaw_step_deg": -10.0,
+        "heading_target_deg": -40.0
+      }
+    ],
+    "onboard_heading_samples_after_final_turn_during_hold": 87,
+    "median_onboard_heading_after_final_turn_during_hold_deg": -40.1
+  },
+  "landing": {
+    "phase": "landed",
+    "confirmed_landed_s_from_takeoff": 20.559
+  },
+  "measurement_notes": {
+    "hold_window": "Host-monotonic phase markers from hold entry through the start of descent.",
+    "xy_radius": "Maximum hypot(stateEstimate.x, stateEstimate.y) over state rows in the hold window.",
+    "heading_window": "State rows from the last follow_turn plus its one-second duration to the start of descent.",
+    "limits": "Onboard estimator readings. No independent absolute position or exposure-latency measurement. Heading-only flight."
+  }
+}

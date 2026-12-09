@@ -13,6 +13,7 @@ import subprocess
 import sys
 from tempfile import TemporaryDirectory
 from types import ModuleType, SimpleNamespace
+import tempfile
 import unittest
 from unittest.mock import Mock, patch
 
@@ -20,11 +21,11 @@ import cv2
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'tools'))
-from aruco_hover_demo import (ASCENT_S, CAN_FLY, DESCENT_S, FASTER_ASCENT_S, HEIGHT_SETTLE_S, HEIGHT_WAIT_S, HIGH_LEVEL_ACTIVE,
+from aruco_hover_demo import (FOLLOW_MAX_HEADING_DEG, FOLLOW_TURN_S, LAND_BELOW_PAD_M, LAND_VERIFY_S, ASCENT_S, CAN_FLY, DESCENT_S, FASTER_ASCENT_S, HEIGHT_SETTLE_S, HEIGHT_WAIT_S, HIGH_LEVEL_ACTIVE,
                               HOLD_S, IN_FLIGHT, LIFTOFF_REPORT_FIELDS,
                               LIFTOFF_TRACE_SAMPLES, LOCKED, STOP_CONFIRM_S, THRUST_BASE_PARAM, BOOST_PARAM,
                               BLEND_PARAM, Demo, HoverGuide, KeyboardCut,
-                              OnboardLiftoff, OnboardLimit, apply_flight_parameters, collect_start,
+                              OnboardLiftoff, OnboardLimit, apply_flight_parameters, check_battery, collect_start,
                               parse_args, read_controls, read_key, run_loop, run_motor_bench, run_vertical_sweep,
                               run_simulated_liftoff, save_lift_telemetry, start_frame, telemetry, wait_for_axis_startup)
 from webcam_bench.extpos_bridge import ExtposBridge
@@ -225,6 +226,15 @@ class HoverDemoTests(unittest.TestCase):
         self.frame = start_frame([frame(i, i * .15) for i in range(8)], .18)
         self.demo = Demo(self.cf, ExtposBridge(self.frame), .18, .5, clock=lambda: self.now)
 
+    def assert_landing(self, rise_m, duration_s):
+        # The runner never uses the stock land command, which stops the motors on a timer.
+        self.cf.high_level_commander.land.assert_not_called()
+        call = self.cf.high_level_commander.go_to.call_args
+        self.cf.high_level_commander.go_to.assert_called_once()
+        x, y, z, yaw, duration = call.args
+        self.assertEqual((x, y, yaw, duration, call.kwargs), (0., 0., 0., duration_s, {'relative': True}))
+        self.assertAlmostEqual(z, -(rise_m + LAND_BELOW_PAD_M))
+
     def tick(self, altitude=0., status=CAN_FLY, *, start=False, eligible=True, input_s=None, yaw=0.,
              speed_z=0., camera_altitude=None, camera_frame=True, camera_age=0., start_allowed=True):
         self.index += 1
@@ -248,7 +258,7 @@ class HoverDemoTests(unittest.TestCase):
 
     def test_onboard_liftoff_requires_matching_firmware_api(self):
         versions = ((None, None), (Mock(), '2'), (Mock(), '3'), (Mock(), '4'),
-                    (Mock(), '5'), (Mock(), '6'), (Mock(), '7'), (Mock(), '8'), (Mock(), '9'), (Mock(), '10'))
+                    (Mock(), '5'), (Mock(), '6'), (Mock(), '7'), (Mock(), '8'), (Mock(), '9'), (Mock(), '10'), (Mock(), '11'))
         for field, version in versions:
             with self.subTest(version=version):
                 self.cf.param.toc.get_element_by_complete_name.return_value = field
@@ -258,8 +268,8 @@ class HoverDemoTests(unittest.TestCase):
         self.cf.send_packet.assert_not_called()
 
     def test_onboard_liftoff_rejects_missing_or_mismatched_firmware_limit(self):
-        for values, error in (({OnboardLiftoff.API_PARAM: '11'}, 'does not report its onboard liftoff limit'),
-                              ({OnboardLiftoff.API_PARAM: '11', OnboardLiftoff.LIMIT_PARAM: '100'},
+        for values, error in (({OnboardLiftoff.API_PARAM: '12'}, 'does not report its onboard liftoff limit'),
+                              ({OnboardLiftoff.API_PARAM: '12', OnboardLiftoff.LIMIT_PARAM: '100'},
                                'firmware reports a 100 ms liftoff limit')):
             with self.subTest(values=values):
                 self.cf.param.toc.get_element_by_complete_name.side_effect = values.get
@@ -272,7 +282,7 @@ class HoverDemoTests(unittest.TestCase):
         crtp = ModuleType('cflib.crtp.crtpstack')
         crtp.CRTPPacket = SimpleNamespace
         crtp.CRTPPort = SimpleNamespace(SETPOINT_HL=8)
-        self.cf.param.get_value.side_effect = {OnboardLiftoff.API_PARAM: '11',
+        self.cf.param.get_value.side_effect = {OnboardLiftoff.API_PARAM: '12',
                                              OnboardLiftoff.LIMIT_PARAM: '500'}.__getitem__
         with patch.dict(sys.modules, {crtp.__name__: crtp}):
             return OnboardLiftoff(self.cf, clock=lambda: self.now)
@@ -380,7 +390,7 @@ class HoverDemoTests(unittest.TestCase):
         liftoff.on_status(85, dict(zip(LIFTOFF_REPORT_FIELDS, (nonce, 2, 1_000, 450_000, 450_000))))
         liftoff.require_clearance(.5)
         summary = liftoff.summary(3.7)
-        self.assertEqual(summary['firmware_api'], 11)
+        self.assertEqual(summary['firmware_api'], 12)
         self.assertEqual(summary['boost_to_clearance_s'], .449)
         self.assertEqual(summary['clearance_to_boost_end_s'], 0.)
         self.assertNotIn('final_comparison', summary)
@@ -452,6 +462,25 @@ class HoverDemoTests(unittest.TestCase):
         self.assertEqual(report['parameter_writes'], [[THRUST_BASE_PARAM, '47000'], [BLEND_PARAM, '50']])
         self.assertEqual(report['flight_parameters'], {THRUST_BASE_PARAM: 47000, BOOST_PARAM: 60000, BLEND_PARAM: 50})
 
+    def test_xy_gain_is_written_to_both_axes_and_reported(self):
+        stored = {THRUST_BASE_PARAM: '36000', 'posCtlPid.xKp': '2.0', 'posCtlPid.yKp': '2.0'}
+        self.cf.param.toc.get_element_by_complete_name.side_effect = lambda name: Mock() if name in stored else None
+        self.cf.param.get_value.side_effect = stored.__getitem__
+        self.cf.param.set_value.side_effect = stored.__setitem__
+        report = dict(parameter_writes=[])
+        apply_flight_parameters(self.cf, SimpleNamespace(thrust_base=57500, boost_cmd=None, blend_ms=None, xy_kp=1.3),
+                                report)
+        self.assertEqual(report['parameter_writes'], [[THRUST_BASE_PARAM, '57500'], ['posCtlPid.xKp', '1.3'],
+                                                      ['posCtlPid.yKp', '1.3']])
+        self.assertEqual(report['flight_parameters'], {THRUST_BASE_PARAM: 57500, 'posCtlPid.xKp': 1.3,
+                                                       'posCtlPid.yKp': 1.3})
+        base = ['--marker-mm', '40', '--rise-cm', '15', '--fly', '--onboard-liftoff', '--thrust-base', '57500']
+        with patch('sys.stdin.isatty', return_value=True), patch('sys.stderr'):
+            self.assertEqual(parse_args(base + ['--xy-kp', '1.3']).xy_kp, 1.3)
+            for bad in ('0.2', '3', 'nan'):
+                with self.subTest(bad=bad), self.assertRaises(SystemExit):
+                    parse_args(base + ['--xy-kp', bad])
+
     def test_unconfirmed_flight_parameter_stops_the_session(self):
         self.cf.param.toc.get_element_by_complete_name.return_value = Mock()
         self.cf.param.get_value.return_value = '36000'
@@ -492,6 +521,29 @@ class HoverDemoTests(unittest.TestCase):
         self.assertEqual((rejected[0]['reason'], rejected[0]['capture_index'], rejected[0]['phase']),
                          ('XYZ_rejected', 1, 'hold'))
 
+    def test_higher_rise_requires_onboard_liftoff_and_stretches_travel_time(self):
+        base = ['--marker-mm', '40', '--fly', '--thrust-base', '57500']
+        with patch('sys.stdin.isatty', return_value=True), patch('sys.stderr'):
+            low = parse_args(base + ['--onboard-liftoff', '--rise-cm', '25'])
+            self.assertEqual((low.ascent_s, low.descent_s), (ASCENT_S, DESCENT_S))
+            mid = parse_args(base + ['--onboard-liftoff', '--rise-cm', '60'])
+            self.assertEqual((mid.ascent_s, mid.descent_s), (3.75, 6.))
+            top = parse_args(base + ['--onboard-liftoff', '--rise-cm', '100'])
+            self.assertEqual((top.ascent_s, top.descent_s), (5., 10.))
+            for bad in (['--onboard-liftoff', '--rise-cm', '101'], ['--onboard-liftoff', '--rise-cm', 'nan'],
+                        ['--onboard-liftoff', '--rise-cm', '40', '--faster-ascent']):
+                with self.subTest(bad=bad), self.assertRaises(SystemExit):
+                    parse_args(base + bad)
+        with patch('sys.stdin.isatty', return_value=True), patch('sys.stderr'), self.assertRaises(SystemExit):
+            parse_args(['--marker-mm', '40', '--fly', '--rise-cm', '40'])
+
+    def test_landing_uses_the_configured_descent_time(self):
+        self.demo = Demo(self.cf, ExtposBridge(self.frame), .18, .5, clock=lambda: self.now, descent_s=4.)
+        self.now = 1.
+        self.demo.gate.renew_control_lease()
+        self.demo.begin_landing(1.)
+        self.assert_landing(.18, 4.)
+
     def test_hold_duration_is_configurable(self):
         self.demo = Demo(self.cf, ExtposBridge(self.frame), .18, .5, clock=lambda: self.now, hold_s=5.)
         self.enter_takeoff()
@@ -531,7 +583,7 @@ class HoverDemoTests(unittest.TestCase):
             self.assertEqual(self.demo.phase, 'takeoff')
         self.tick(.05, status)
         self.assertEqual(self.demo.phase, 'land')
-        self.cf.high_level_commander.land.assert_called_once_with(0., DESCENT_S)
+        self.assert_landing(self.demo.rise_m, DESCENT_S)
 
     def test_start_alignment_matches_upward_camera_and_body_heading(self):
         np.testing.assert_allclose(self.frame['origin_marker_camera_m'], [0, 0, .4], atol=1e-10)
@@ -549,8 +601,29 @@ class HoverDemoTests(unittest.TestCase):
         for _ in range(round(HOLD_S / .05) + 2):
             self.tick(.18, CAN_FLY | IN_FLIGHT | HIGH_LEVEL_ACTIVE)
         self.assertTrue(self.demo.held)
-        self.cf.high_level_commander.land.assert_called_once_with(0., DESCENT_S)
+        self.assert_landing(self.demo.rise_m, DESCENT_S)
         self.cf.high_level_commander.stop.assert_not_called()
+
+    def test_landing_keeps_flying_until_touchdown_is_confirmed(self):
+        self.enter_landing()
+        # Still 6 cm up when the descent time ends: no stop, the aircraft keeps descending.
+        for _ in range(round(DESCENT_S / .05) + 1):
+            self.tick(.06, CAN_FLY | IN_FLIGHT)
+        self.cf.high_level_commander.stop.assert_not_called()
+        self.assertEqual(self.demo.phase, 'land')
+        self.tick(.01, CAN_FLY | IN_FLIGHT)
+        self.cf.high_level_commander.stop.assert_called_once_with()
+        self.assertEqual(self.demo.phase, 'stopping')
+
+    def test_unconfirmed_touchdown_fails_after_the_verify_window(self):
+        self.enter_landing()
+        # enter_landing() returns a few ticks after the descent began.
+        for _ in range(round((DESCENT_S + LAND_VERIFY_S) / .05) - 8):
+            self.tick(.06, CAN_FLY | IN_FLIGHT)
+        self.assertEqual(self.demo.phase, 'land')
+        with self.assertRaisesRegex(RuntimeError, 'landing height was not verified'):
+            for _ in range(8):
+                self.tick(.06, CAN_FLY | IN_FLIGHT)
 
     def test_one_takeoff_hold_and_landing_uses_external_position_without_kill(self):
         self.enter_landing()
@@ -592,7 +665,7 @@ class HoverDemoTests(unittest.TestCase):
         self.demo.abort('tracking loss')
         self.assertEqual(self.cf.supervisor.send_emergency_stop.call_count, 3)
         self.assertEqual(self.cf.extpos.send_extpos.call_count, before)
-        self.cf.high_level_commander.land.assert_not_called()
+        self.cf.high_level_commander.go_to.assert_not_called()
 
     def test_hover_requires_fresh_aruco_readings_after_a_rejected_frame(self):
         self.enter_takeoff()
@@ -626,7 +699,7 @@ class HoverDemoTests(unittest.TestCase):
         for index in range(round((ASCENT_S + HEIGHT_WAIT_S) / .05) + 1):
             self.tick(.18, status, camera_altitude=.165 if index % 2 else .195)
         self.assertEqual(self.demo.phase, 'land')
-        self.cf.high_level_commander.land.assert_called_once_with(0., DESCENT_S)
+        self.assert_landing(self.demo.rise_m, DESCENT_S)
 
     def test_hover_does_not_start_while_onboard_vertical_speed_is_high(self):
         self.enter_takeoff()
@@ -634,7 +707,7 @@ class HoverDemoTests(unittest.TestCase):
         for _ in range(round((ASCENT_S + HEIGHT_WAIT_S) / .05) + 1):
             self.tick(.18, status, speed_z=.12)
         self.assertEqual(self.demo.phase, 'land')
-        self.cf.high_level_commander.land.assert_called_once_with(0., DESCENT_S)
+        self.assert_landing(self.demo.rise_m, DESCENT_S)
 
     def test_direct_kill_latches_out_further_control(self):
         self.enter_takeoff()
@@ -701,6 +774,232 @@ class HoverDemoTests(unittest.TestCase):
 
 
 @unittest.skipUnless(shutil.which('ffmpeg') and shutil.which('ffprobe'), 'FFmpeg tools are required to verify export')
+def person_tensor(x_bin=4, visible=True, size_bucket=2):
+    tensor = [0] * 14
+    tensor[x_bin] = 100
+    tensor[9] = 50 if visible else -50
+    tensor[10 + size_bucket] = 100
+    return tensor
+
+
+class FakeFollower:
+    """The real proposal lease and position gate, fed by the test instead of the deck socket."""
+    def __init__(self, clock):
+        sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'aideck-person-following' / 'tools'))
+        try:
+            from follow_runtime import ModelProposalLease
+        finally:
+            sys.path.pop(0)
+        from follower_bench import gate_proposal
+        self.gate_proposal, self.clock = gate_proposal, clock
+        self.lease = ModelProposalLease()
+        self.results_received, self.failure = 0, None
+        self.frame_id = 0
+
+    def offer(self, tensor, age_s=0.):
+        self.frame_id += 1
+        self.results_received += 1
+        now = self.clock()
+        self.lease.offer(self.frame_id, tensor, now - age_s, now)
+
+    def sample(self, position):
+        now = self.clock()
+        return self.gate_proposal(self.lease.sample(now), position, now)
+
+
+class FollowModeTests(unittest.TestCase):
+    def setUp(self):
+        self.now = 0.
+        self.index = 0
+        self.cf = Mock()
+        self.frame = start_frame([frame(i, i * .15) for i in range(8)], .18)
+
+    def make(self, mode, hold_s=30.):
+        self.follower = FakeFollower(lambda: self.now)
+        self.demo = Demo(self.cf, ExtposBridge(self.frame), .18, .5, clock=lambda: self.now, hold_s=hold_s,
+                         follower=self.follower, follow_mode=mode)
+        self.demo.trace = LaunchTrace()
+
+    def tick(self, altitude=.18, status=CAN_FLY | IN_FLIGHT | HIGH_LEVEL_ACTIVE, *, start=False, eligible=True,
+             yaw=0.):
+        self.index += 1
+        self.now = self.index * .05
+        point = {'stateEstimate.x': 0., 'stateEstimate.y': 0., 'stateEstimate.z': altitude,
+                 'stateEstimate.vz': 0., 'stabilizer.yaw': yaw, 'supervisor.info': status}
+        self.demo.tick(frame(self.index, self.now, altitude, eligible), (self.now, point),
+                       (self.now, (.001, .001, .001)), self.now, start)
+
+    def enter_hold(self):
+        self.tick(0., CAN_FLY, start=True)
+        for _ in range(42):
+            self.tick(0., CAN_FLY)
+        self.tick(0., CAN_FLY, start=True)
+        self.assertEqual(self.demo.phase, 'takeoff')
+        for _ in range(round((ASCENT_S + HEIGHT_SETTLE_S) / .05) + 2):
+            self.tick()
+        self.assertEqual(self.demo.phase, 'hold')
+
+    def turns(self):
+        return [call for call in self.cf.high_level_commander.go_to.call_args_list]
+
+    def test_yaw_mode_turns_once_per_fresh_result_toward_the_person(self):
+        self.make('yaw')
+        self.enter_hold()
+        self.cf.high_level_commander.go_to.assert_not_called()
+        self.follower.offer(person_tensor(x_bin=0))  # person on the image left: turn left
+        for _ in range(5):
+            self.tick()
+        self.assertEqual(len(self.turns()), 1)
+        x, y, z, yaw, duration = self.turns()[0].args
+        self.assertEqual((x, y, z, duration, self.turns()[0].kwargs), (0., 0., 0., FOLLOW_TURN_S, {'relative': True}))
+        self.assertAlmostEqual(math.degrees(yaw), 10.)
+        self.follower.offer(person_tensor(x_bin=8))  # now on the right: turn right
+        self.tick()
+        self.assertAlmostEqual(math.degrees(self.turns()[1].args[3]), -10.)
+        self.assertEqual(self.demo.follow_heading_deg, 0.)
+        for reason, tensor in (('distance_hold', person_tensor()), ('target_absent', person_tensor(visible=False))):
+            self.follower.offer(tensor)
+            self.tick()
+        self.assertEqual(len(self.turns()), 2)
+        stats = self.demo.follow_summary()
+        self.assertEqual((stats['turns_sent'], stats['model_results'], stats['both_current']), (2, 4, 4))
+        self.assertEqual(stats['reasons'], {'turn': 2, 'distance_hold': 1, 'target_absent': 1})
+
+    def test_turns_stop_at_the_heading_clamp(self):
+        self.make('yaw')
+        self.enter_hold()
+        for _ in range(9):
+            self.follower.offer(person_tensor(x_bin=0))
+            self.tick()
+        deltas = [round(math.degrees(call.args[3]), 6) for call in self.turns()]
+        self.assertEqual(deltas, [10.] * 7 + [5.])
+        self.assertEqual(self.demo.follow_heading_deg, FOLLOW_MAX_HEADING_DEG)
+        self.assertEqual(self.demo.follow_summary()['heading_clamped'], 2)
+
+    def test_stale_proposals_and_rejected_positions_never_turn(self):
+        self.make('yaw')
+        self.enter_hold()
+        # Received 0.4 s ago: the 0.35 s lease has already expired when it is sampled.
+        self.follower.offer(person_tensor(x_bin=0), age_s=.4)
+        self.tick()
+        self.cf.high_level_commander.go_to.assert_not_called()
+        self.follower.offer(person_tensor(x_bin=0))
+        self.tick(eligible=False)  # the camera frame on this tick was rejected
+        self.cf.high_level_commander.go_to.assert_not_called()
+        self.assertEqual(self.demo.follow_summary()['both_current'], 0)
+
+    def test_window_decision_says_what_the_runner_did_with_each_result(self):
+        from webcam_bench.deck_preview import load_deck_decision
+        with tempfile.TemporaryDirectory() as tmp:
+            for mode, tensor, expected, tone in (
+                    ('yaw', person_tensor(x_bin=8), 'Turned right 10° (heading now -10°)', 'sent'),
+                    ('log', person_tensor(x_bin=0), 'Log only: would turn left 10°/s (not sent)', 'muted'),
+                    ('yaw', person_tensor(visible=False), 'Heading held at +0°: nothing to turn toward', 'muted')):
+                self.index = 0
+                self.make(mode)
+                self.demo.deck_decision = Path(tmp) / 'deck_decision.json'
+                self.enter_hold()
+                self.follower.offer(tensor)
+                self.tick()
+                decision = load_deck_decision(self.demo.deck_decision)
+                self.assertEqual((decision['frame_id'], decision['text'], decision['tone']), (1, expected, tone))
+            self.follower.offer(person_tensor(x_bin=0))
+            self.tick(eligible=False)
+            self.assertEqual(load_deck_decision(self.demo.deck_decision)['tone'], 'blocked')
+
+    def test_log_mode_records_proposals_without_moving(self):
+        self.make('log')
+        self.enter_hold()
+        for x_bin in (0, 8, 0):
+            self.follower.offer(person_tensor(x_bin=x_bin))
+            self.tick()
+        self.cf.high_level_commander.go_to.assert_not_called()
+        self.assertEqual(self.demo.follow_summary()['both_current'], 3)
+        follow_rows = [row for row in self.demo.trace.rows if row['kind'] == 'follow']
+        self.assertTrue(any(row['model_yaw_deg_s'] == 10. for row in follow_rows))
+        self.assertEqual(self.demo.heading_limit_deg, 30.)
+
+    def test_yaw_mode_widens_the_heading_cut_only_for_following(self):
+        self.make('yaw')
+        self.enter_hold()
+        self.tick(yaw=60.)
+        self.assertEqual(self.demo.phase, 'hold')
+        with self.assertRaises(OnboardLimit):
+            self.tick(yaw=91.)
+
+    def test_follow_requires_a_live_onboard_liftoff_flight(self):
+        base = ['--marker-mm', '40', '--rise-cm', '40']
+        with patch('sys.stdin.isatty', return_value=True), patch('sys.stderr'):
+            for bad in (['--follow', 'yaw'], ['--fly', '--thrust-base', '57500', '--follow', 'yaw'],
+                        ['--fly', '--onboard-liftoff', '--thrust-base', '57500', '--follow', 'forward']):
+                with self.subTest(bad=bad), self.assertRaises(SystemExit):
+                    parse_args(base + bad)
+            args = parse_args(base + ['--fly', '--onboard-liftoff', '--thrust-base', '57500', '--follow', 'yaw'])
+        self.assertEqual((args.follow, args.follower_host, args.follower_interface),
+                         ('yaw', '192.168.4.1', 'wlp0s20f3'))
+        with self.assertRaises(ValueError):
+            Demo(self.cf, ExtposBridge(self.frame), .18, .5, follower=Mock())
+
+
+class BatteryCheckTests(unittest.TestCase):
+    def run_check(self, readings, minimum_v=4.):
+        configs = []
+
+        def make_config(name, period):
+            config = Mock()
+            callbacks = []
+            config.data_received_cb.add_callback.side_effect = callbacks.append
+            config.start.side_effect = lambda: [callbacks[0](i, {'pm.vbat': v}, config)
+                                                for i, v in enumerate(readings)]
+            configs.append((name, period, config))
+            return config
+
+        module = ModuleType('cflib.crazyflie.log')
+        module.LogConfig = Mock(side_effect=make_config)
+        report = {}
+        with patch.dict(sys.modules, {module.__name__: module}), patch('aruco_hover_demo.time.sleep'):
+            try:
+                return check_battery(Mock(), minimum_v, report, timeout_s=.05), report, configs
+            except (RuntimeError, TimeoutError) as error:
+                error.report, error.configs = report, configs
+                raise
+
+    def test_charged_battery_passes_and_is_reported(self):
+        rest_v, report, configs = self.run_check([4.07, 4.06, 4.06, 4.05, 4.06])
+        self.assertAlmostEqual(rest_v, 4.06)
+        self.assertEqual(report['battery']['rest_v'], 4.06)
+        self.assertEqual(report['battery']['minimum_v'], 4.)
+        (name, period, config), = configs
+        config.add_variable.assert_called_once_with('pm.vbat')
+        # The temporary block is removed before flight telemetry starts.
+        config.stop.assert_called_once_with()
+        config.delete.assert_called_once_with()
+
+    def test_partly_used_battery_is_refused_before_flight(self):
+        # Resting voltages of the two 2026-12-07 runs that ran out of thrust.
+        for rest in (3.94, 3.92):
+            with self.subTest(rest=rest), self.assertRaisesRegex(RuntimeError, 'below the 4.00 V minimum') as caught:
+                self.run_check([rest] * 5)
+            self.assertEqual(caught.exception.report['battery']['rest_v'], rest)
+            caught.exception.configs[0][2].delete.assert_called_once_with()
+
+    def test_missing_battery_reading_stops_and_cleans_up(self):
+        with self.assertRaisesRegex(TimeoutError, 'battery voltage') as caught:
+            self.run_check([4.1, 4.1])
+        caught.exception.configs[0][2].delete.assert_called_once_with()
+
+    def test_minimum_is_configurable_within_range(self):
+        base = ['--marker-mm', '40', '--rise-cm', '40', '--fly', '--onboard-liftoff', '--thrust-base', '57500']
+        with patch('sys.stdin.isatty', return_value=True), patch('sys.stderr'):
+            self.assertEqual(parse_args(base).min_battery_v, 4.)
+            self.assertEqual(parse_args(base + ['--min-battery-v', '3.9']).min_battery_v, 3.9)
+            for bad in ('3.5', '4.3', 'nan'):
+                with self.subTest(bad=bad), self.assertRaises(SystemExit):
+                    parse_args(base + ['--min-battery-v', bad])
+        rest_v, _, _ = self.run_check([3.92] * 5, minimum_v=3.9)
+        self.assertAlmostEqual(rest_v, 3.92)
+
+
 class HoverVideoTests(unittest.TestCase):
     def test_export_preserves_sample_timing_and_links_commands(self):
         with TemporaryDirectory() as directory:
@@ -1029,7 +1328,7 @@ class PropsOffBenchTests(unittest.TestCase):
             self.cf.high_level_commander.takeoff.assert_not_called()
         else:
             self.cf.high_level_commander.takeoff.assert_called_once_with(.08, ASCENT_S)
-        self.cf.high_level_commander.land.assert_not_called()
+        self.cf.high_level_commander.go_to.assert_not_called()
         self.assertEqual(passed, expected_pass)
         self.assertTrue(report['supervisor_lock_observed'])
         self.assertTrue(report['zero_motor_pwm_observed'])

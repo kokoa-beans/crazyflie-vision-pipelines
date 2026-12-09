@@ -38,7 +38,8 @@ class SimulatedLiftoff:
         self._boost_start_index = None
         self._target_m = None
         self._height_control = False
-        self.high_level_commander = SimpleNamespace(takeoff=self.takeoff, land=self.land, stop=self.stop)
+        self.high_level_commander = SimpleNamespace(takeoff=self.takeoff, land=self.land, go_to=self.go_to,
+                                                    stop=self.stop)
         self.extpos = SimpleNamespace(send_extpos=lambda *_: None)
         self.supervisor = SimpleNamespace(send_emergency_stop=self.stop, send_emergency_stop_watchdog=lambda: None)
 
@@ -57,6 +58,9 @@ class SimulatedLiftoff:
 
     def land(self, height_m, _duration_s):
         self._target_m = height_m
+
+    def go_to(self, _x, _y, z, _yaw, _duration_s, relative=False):
+        self._target_m = (self._target_m or 0.) + z if relative else z
 
     def stop(self):
         self._boost_start_index = None

@@ -21,6 +21,8 @@ venv/
 *.MOV
 *.mov
 *.mp4
+!/docs/media/crazyflie-three-angle.mp4
+!/docs/media/yaw-follow.mp4
 *.avi
 *.bag
 /aideck-person-following/data/

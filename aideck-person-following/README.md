@@ -1,19 +1,24 @@
 # AI-Deck person-following pipeline
 
-The `plain_follow` model predicts person visibility, horizontal position and apparent size. GAP8 runs the quantized network; the laptop decodes its output into proposed follow commands. This is now the active source of following intent for the [combined MVP](../docs/model_driven_mvp.md). External ArUco supplies drone position; it does not track the person or choose the following target.
+The AI-Deck's Himax camera looks forward for a person. The GAP8 chip runs the quantized `plain_follow` model onboard. A laptop reads those results over Wi-Fi and sends heading commands during an ArUco-guided hover.
 
-## Data flow
+[![Four turns during the December 7 hover. The highlighted block marks the horizontal column reported by the AI-Deck.](../docs/media/three-angle-preview.gif)](../docs/media/yaw-follow.mp4)
+
+During the December 7 flight, **four fresh detections led to four 10° right turns** while the drone held its position. The clip pairs the onboard camera and its detector overlay with the two external views so you can see the person move and the drone turn. [Full flight](../docs/media/README.md) · [Flight validation](../docs/validation.md#api-12-hover-and-first-ai-deck-yaw-follow--2026-12-07)
+
+## From pixels to a turn
 
 ```mermaid
-flowchart LR
-    A[Himax 324 × 244] --> B[Center crop + resize 128 × 128]
-    B --> C[Quantized GAP8 network]
-    C --> D[14 int32 outputs]
-    D --> E[CPX / Wi-Fi]
-    E --> F[Laptop proposal logger]
+flowchart TD
+    A["AI-Deck · 324 × 244 Himax image"] --> B["Center crop and resize · 128 × 128 grayscale"]
+    B --> C["GAP8 · quantized plain_follow"]
+    C -->|14 outputs over Wi-Fi| D["Laptop · decode person visibility, column, and size"]
+    E["iPhone ArUco · current drone position"] --> F["Hover runner · check position and result age"]
+    D --> F
+    F -->|Crazyradio| G["Crazyflie · heading step of up to 10°"]
 ```
 
-The `xbin9_size_bucket4` head contains nine horizontal-bin logits, one visibility value and four size-bucket logits. Size buckets describe apparent person size; they are not calibrated metric distances. The shared proposal policy turns, approaches, holds distance, backs away or reports target absence.
+The 14 outputs are nine horizontal scores, one visibility value, and four apparent-size scores. Apparent size can suggest approach or backing away in the shared policy. The powered flight uses only heading commands. A missing target or an ineligible result leaves the heading target unchanged.
 
 ## Source map
 
@@ -47,7 +52,7 @@ To inspect the receive-only monitor plan from this directory:
 /usr/bin/python3 -B tools/monitor_aideck_follow.py --plan-only
 ```
 
-The [validation record](../docs/validation.md#ai-deck-person-following) covers GVSOC parity, physical inference and receipt cadence. Physical following remains pending.
+[Model validation](../docs/validation.md#ai-deck-person-following) covers GVSOC parity, physical inference, and the CrazySim follow loop. [Powered flight validation](../docs/validation.md#api-12-hover-and-first-ai-deck-yaw-follow--2026-12-07) covers the first completed heading-follow flight.
 
 ## Check the packaged application
 
@@ -60,7 +65,7 @@ From this directory, with Python 3 and Pillow plus a C compiler:
 
 The first command verifies checkpoint/application hashes and the output contract. The second compares portable C preprocessing with Pillow on 13 synthetic fixtures. Neither connects to hardware.
 
-The host environment uses `requirements_host.txt` (cflib 0.1.34, Pillow 12.2.0). Run the host tests from this directory:
+Install [the host requirements](requirements_host.txt) in the Python environment used for the tests and radio tools. The packet-encoding test imports cflib and runs offline. Run the host tests from this directory:
 
 ```bash
 python -B -m unittest discover -s tests -q
@@ -74,7 +79,7 @@ With Docker and the pinned AI-Deck SDK image available, the separate GVSOC check
 bash run_plain_follow_app_val.sh
 ```
 
-Training/export use separate environments: `requirements_trainenv.txt`, `requirements_nemoenv.txt` and `requirements_doryenv.txt` are the inherited requirements, not one combined environment. Full regeneration additionally needs COCO/calibration images, DORY and compatible SDK/toolchains; datasets are excluded. Set the release driver's `--dory-root` and related environment paths explicitly.
+Training, quantization, and DORY export each use their own requirements. Full regeneration also needs local COCO and calibration images, DORY, and the compatible SDK. The export guide documents the release driver and required paths. [Export guide](export/README.md)
 
 For the optional simulator bridge, set `CRAZYSIM_ROOT` to the external, compatible CrazySim checkout and use its Python environment. That checkout's local simulator changes and person texture are not bundled; this source snapshot does not make an upstream CrazySim clone sufficient by itself.
 

@@ -1,4 +1,4 @@
-// Desktop checks for the API 11 liftoff boost logic in liftoff_pulse.h.
+// Desktop checks for the API 11+ liftoff boost logic in liftoff_pulse.h.
 // Build against a patched firmware checkout, for example:
 //   gcc -std=c11 -Wall -Wextra -Werror -fsanitize=undefined -fno-sanitize-recover
 //       -I FIRMWARE/src/modules/interface firmware/test_liftoff_pulse.c -lm -o test_liftoff_pulse
@@ -153,6 +153,6 @@ int main(void)
   testBlend();
   testRebase();
   testParameterClamps();
-  puts("liftoff_pulse API 11: all checks passed");
+  printf("liftoff_pulse API %d: all checks passed\n", LIFTOFF_API_VERSION);
   return 0;
 }

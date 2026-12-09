@@ -25,7 +25,7 @@ from follower_bench import BenchFollower, PositionFeed
 from webcam_bench.bench_alignment import (fit_diagnostic_frame, stable_center, norm, subtract,
                                          diagnostic_axes, DirectionAlignmentError)
 from webcam_bench.bench_cues import StageGuide
-from webcam_bench.extpos_bridge import ExtposBridge, deliver_diagnostic, vector
+from webcam_bench.extpos_bridge import CameraRelativeBridge, ExtposBridge, deliver_diagnostic, vector
 from webcam_bench.files import safe_new_directory
 from webcam_bench.latest import open_pose_pipe, take_latest_pose
 
@@ -342,7 +342,9 @@ def feed_phase(camera, bridge, send, state, check_radio, label, seconds, events,
     end, next_status = time.monotonic()+seconds, 0
     last_sent, last_target = None, None
     cue_shown = None
-    position = PositionFeed(bridge.max_host_age_ms/1000) if follower else None
+    camera_relative = send is None
+    source = 'camera_relative_preview' if camera_relative else 'external_position_send'
+    position = PositionFeed(bridge.max_host_age_ms/1000, source) if follower else None
     cues = PHASE_CUES.get(label, [])
     if label == 'latency_sweep':
         cues = [(0, 'SWEEP UP AND DOWN smoothly through the range you choose. Keep the drone level and the tag visible.')]
@@ -354,6 +356,13 @@ def feed_phase(camera, bridge, send, state, check_radio, label, seconds, events,
             (seconds*.33, 'COVER only the ArUco marker. Keep the drone and phone still.'),
             (seconds*.57, 'UNCOVER the marker and return to the AI Deck view.'),
             (seconds*.80, 'STEP OUT of the AI Deck view. Leave the marker visible to the phone.'),
+        ]
+    if camera_relative:
+        counts['positions_logged'] = 0
+        cues = [
+            (0, 'ENTER the AI Deck view. Keep the drone still and marker visible to the phone.'),
+            (seconds*.40, 'MOVE one small step toward the AI Deck camera and hold.'),
+            (seconds*.75, 'STEP OUT of the AI Deck view. Leave the drone marker visible.'),
         ]
     while time.monotonic() < end:
         check_radio()
@@ -374,31 +383,36 @@ def feed_phase(camera, bridge, send, state, check_radio, label, seconds, events,
                           'MOVE FORWARD AND BACK' if 'FORWARD and BACK' in due[-1][1] else
                           'MOVE LEFT AND BACK' if 'LEFT and BACK' in due[-1][1] else
                           'SWEEP UP AND DOWN' if 'SWEEP UP AND DOWN' in due[-1][1] else
+                          'STEP CLOSER' if 'one small step' in due[-1][1] else
                           'STEP OUT' if 'STEP OUT' in due[-1][1] else
                           'ENTER VIEW' if 'ENTER' in due[-1][1] else 'HOLD STILL')
                 guide.show(action, due[-1][1], stage=label,
                            color='purple' if action == 'COVER MARKER' else 'green',
-                           feed='DIAGNOSTIC FEED - accepted fresh positions only')
+                           feed='CAMERA XYZ LOG' if camera_relative else 'DIAGNOSTIC FEED - accepted fresh positions only')
         if row is None:
             counts['idle_polls'] += 1
         else:
             result = bridge.update(row, now)
             # No stale sample is resent, extrapolated or held through a rejection.
-            send_started = time.monotonic() if label == 'latency_sweep' else None
-            sent = deliver_diagnostic(result, send)
-            if sent:
-                if send_started is not None:
+            if camera_relative:
+                accepted = result['status'] == 'camera_relative_position'
+                counts['positions_logged'] += accepted
+            else:
+                send_started = time.monotonic() if label == 'latency_sweep' else None
+                accepted = deliver_diagnostic(result, send)
+                if accepted and send_started is not None:
                     result.update(host_send_call_started_s=send_started, host_send_call_finished_s=time.monotonic())
-                counts['positions_sent'] += 1
+                counts['positions_sent'] += accepted
+            if accepted:
                 last_sent = now
-                last_target = result['world_marker_m']
+                last_target = result.get('camera_relative_marker_m', result['world_marker_m'])
             else:
                 counts['blocked'] += 1
             events.write(json.dumps(dict(phase=label, host_checked_s=now,
                                          capture_index=row.get('capture_index'), **result), allow_nan=False)+'\n')
             events.flush()
             if position is not None:
-                position.observe(row, result, sent)
+                position.observe(row, result, accepted)
         if follower:
             proposal = follower.sample(position)
             proposal_log.write(json.dumps(dict(phase=label, **proposal), allow_nan=False)+'\n')
@@ -413,11 +427,16 @@ def feed_phase(camera, bridge, send, state, check_radio, label, seconds, events,
                 raise RuntimeError(f"AI Deck proposal stream stopped: {proposal['reason']}")
         if now >= next_status:
             sending = last_sent is not None and now-last_sent <= .25
-            print(f"{label} t={seconds-(end-now):.1f}s: sent={counts['positions_sent']} blocked={counts['blocked']} "
-                  f"feed={'recent packet' if sending else 'NO CURRENT FEED'} "
-                  f"aruco={last_target if sending else None} estimate={state.get('latest')}", flush=True)
+            if camera_relative:
+                print(f"{label} t={elapsed:.1f}s: logged={counts['positions_logged']} blocked={counts['blocked']} "
+                      f"camera-relative XYZ={last_target if position.status(now) == 'position_current' else None}", flush=True)
+            else:
+                print(f"{label} t={elapsed:.1f}s: sent={counts['positions_sent']} blocked={counts['blocked']} "
+                      f"feed={'recent packet' if sending else 'NO CURRENT FEED'} "
+                      f"aruco={last_target if sending else None} estimate={state.get('latest')}", flush=True)
             next_status = now+1
-            status = f"t={elapsed:.0f}s - {'RECENT PACKET' if sending else 'NO CURRENT FEED'} - sent {counts['positions_sent']}"
+            status = (f"t={elapsed:.0f}s - camera XYZ logged {counts['positions_logged']}" if camera_relative else
+                      f"t={elapsed:.0f}s - {'RECENT PACKET' if sending else 'NO CURRENT FEED'} - sent {counts['positions_sent']}")
             if follower:
                 status += f" - model {proposal['status']} - overlap {counts['both_current_rows']}"
                 print(f"Model {proposal['status']}: {proposal['reason']}. Both current rows: {counts['both_current_rows']}.", flush=True)
@@ -426,6 +445,38 @@ def feed_phase(camera, bridge, send, state, check_radio, label, seconds, events,
         if row is None:
             time.sleep(.02)
     return counts
+
+
+def run_camera_relative_session(args, output, report, guide):
+    print('Power the propulsion-disabled drone and leave it still at START. Fix the USB-tethered iPhone with DroidCam open.')
+    print('Keep the marker facing the phone. Join the AI Deck Wi-Fi with power saving off and close any other stream client.')
+    report['current_stage'] = 'camera_start'
+    ready('Open phone camera', guide, 'Keep the drone still at START and the marker visible.', force_manual=True)
+    camera = LiveCamera(output, args.host, args.marker_mm, args.corner_mode)
+    try:
+        camera.start()
+        origin = sample_alignment_point(camera, guide.check, 'origin',
+                                        'HOLD START for the one camera-relative reference sample.',
+                                        output, report, guide)
+        report['camera_relative_origin_marker_m'] = origin
+        ready('Combined camera-relative test', guide, 'Leave the drone still at START. Follow the person movement cues.')
+        report['current_stage'] = label = 'combined_camera_relative'
+        counts = dict(label=label, positions_sent=0, blocked=0, idle_polls=0,
+                      status='in_progress', host_started_s=time.monotonic())
+        report['phases'].append(counts)
+        try:
+            with BenchFollower(output/'follower', args.follower_host, args.follower_interface, args.phase_seconds) as follower, \
+                    (output/'events.jsonl').open('x') as events, (output/'combined_proposals.jsonl').open('x') as proposals:
+                feed_phase(camera, CameraRelativeBridge(origin), None, {}, guide.check,
+                           label, args.phase_seconds, events, counts=counts, guide=guide,
+                           follower=follower, proposal_log=proposals)
+                if not counts['both_current_rows']:
+                    raise RuntimeError('No overlap between current model proposals and camera-relative positions.')
+            counts['status'] = 'completed'
+        finally:
+            counts['host_finished_s'] = time.monotonic()
+    finally:
+        camera.close()
 
 
 def run_session(args, output, report):
@@ -437,7 +488,10 @@ def run_session(args, output, report):
                        window=not args.no_cue_window)
     try:
         guide.start()
-        run_hardware_session(args, output, report, guide)
+        if args.camera_relative:
+            run_camera_relative_session(args, output, report, guide)
+        else:
+            run_hardware_session(args, output, report, guide)
     except BaseException:
         guide.finish(False)
         raise
@@ -626,7 +680,10 @@ def main():
     parser.add_argument('--output', type=Path)
     parser.add_argument('--host', default='172.20.10.1')
     parser.add_argument('--uri')
-    parser.add_argument('--bench-radio', action='store_true')
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument('--bench-radio', action='store_true')
+    mode.add_argument('--camera-relative', action='store_true',
+                      help='combine live model and camera-relative XYZ with one stationary START, no radio')
     parser.add_argument('--plan-only', action='store_true')
     parser.add_argument('--motor-safety', choices=['props-removed', 'mixed-two-two'])
     parser.add_argument('--configure-ekf', action='store_true')
@@ -647,10 +704,14 @@ def main():
         parser.error('stage-delay must be in [5,60]')
     if not math.isfinite(args.marker_mm) or args.marker_mm <= 0:
         parser.error('marker-mm must be finite and positive')
-    if args.latency_log and args.with_follower:
-        parser.error('choose one of --latency-log or --with-follower')
-    live = args.bench_radio and not args.plan_only
-    if live and (not args.uri or not args.uri.startswith('radio://') or not args.motor_safety):
+    if args.latency_log and (args.with_follower or args.camera_relative):
+        parser.error('choose one of --latency-log, --with-follower or --camera-relative')
+    live = (args.bench_radio or args.camera_relative) and not args.plan_only
+    if args.camera_relative and (args.uri or args.configure_ekf):
+        parser.error('--camera-relative uses no radio URI or estimator settings')
+    if live and not args.motor_safety:
+        parser.error('live bench requires a --motor-safety arrangement')
+    if live and args.bench_radio and (not args.uri or not args.uri.startswith('radio://')):
         parser.error('live bench requires explicit radio:// URI and --motor-safety arrangement')
     if live and not sys.stdin.isatty():
         parser.error('live bench requires an interactive terminal')
@@ -660,20 +721,23 @@ def main():
     test_stages = ['combined_follower'] if args.with_follower else ['stationary', 'hand_movement', 'cover_recovery']
     if args.latency_log:
         test_stages = ['latency_sweep']
+    planned_stages = (['camera_start', 'align_origin', 'combined_camera_relative'] if args.camera_relative else
+                      ['radio_log_only', 'camera_start', 'align_origin', 'align_up',
+                       'align_forward', 'align_left', 'confirm_alignment', *test_stages])
     report = dict(schema_version='integrated-estimator-bench.v1', status='planned',
                   created_utc=datetime.now(timezone.utc).isoformat(), uri=args.uri,
                   mode='live_user_run' if live else 'plan_only', motor_safety=args.motor_safety,
                   configure_ekf=args.configure_ekf, parameter_writes=[], phases=[], positions_sent=0,
                   estimator_samples=0, operator_notes={}, phase_seconds=args.phase_seconds,
-                  planned_stages=['radio_log_only', 'camera_start', 'align_origin', 'align_up',
-                                  'align_forward', 'align_left', 'confirm_alignment', *test_stages],
-                  with_follower=args.with_follower, latency_log=args.latency_log, marker_mm=args.marker_mm,
-                  corner_mode=args.corner_mode, motor_commands_sent=0,
+                  planned_stages=planned_stages, camera_relative=args.camera_relative,
+                  with_follower=args.with_follower or args.camera_relative, latency_log=args.latency_log,
+                  marker_mm=args.marker_mm, corner_mode=args.corner_mode, motor_commands_sent=0,
                   start_delay_seconds=args.stage_delay, automatic_stages=not args.manual_stages,
                   visual_cue_window=not args.no_cue_window,
                   calibration_sha256=CALIBRATION_HASH, valid_for_control=False, flight_ready=False,
                   sensor_age_known=False, body_offset_applied=False,
-                  limitations='Manual diagnostic frame and marker-center feed only. Keyboard q/Enter or Ctrl+C stops this feed, not a flight emergency-stop system.')
+                  limitations=('Camera-relative marker XYZ and model proposal logs. No estimator feed.' if args.camera_relative else
+                               'Manual diagnostic frame and marker-center feed only. Keyboard q/Enter or Ctrl+C stops this feed, not a flight emergency-stop system.'))
     print('Session folder:', output, flush=True)
     try:
         if live:
