@@ -2,10 +2,10 @@
 
 | Video | What to watch |
 | --- | --- |
-| [Full synchronized flight](flight-overview.mp4) · 22 s | The wide side view shows takeoff, hover, and landing. The upward-facing iPhone shows the underside tag, and the AI-Deck view shows the person and the detector overlay. Includes the original side-camera audio. |
+| [Full synchronized flight](crazyflie-three-angle.mp4) · 22 s | The wide side view shows takeoff, hover, and landing. The upward-facing iPhone shows the underside tag, and the AI-Deck view shows the person and the detector overlay. Includes the original side-camera audio. |
 | [Four-turn excerpt](yaw-follow.mp4) · 6.5 s | Watch the person move in the side view and the underside tag rotate. The AI-Deck overlay highlights the detected image column when the model sees the person. |
 
-![Synchronized wide side view, upward-facing ArUco view, and AI-Deck camera with its detector overlay.](yaw-follow-preview.gif)
+![Synchronized wide side view, upward-facing ArUco view, and AI-Deck camera with its detector overlay.](three-angle-preview.gif)
 
 Both videos come from the same user-run flight, `aruco-hover-20261207-054036-421308`. The side and underside views were aligned using motion at takeoff and landing. The AI-Deck uses approximate capture timing and holds each annotated frame until the next one appears, about every 1.2 seconds. [Flight validation and run ID](../validation.md#api-12-hover-and-first-ai-deck-yaw-follow--2026-12-07)
 
