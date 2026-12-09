@@ -2,6 +2,10 @@
 
 The files below contain aggregate results from local experiments. Raw camera images, frame logs, room trajectories and network/device metadata stay local. [Validation record](../validation.md)
 
+## Powered flight
+
+[December 7 API 12 heading-follow flight](follow_flight_20261207.json) records the phase timings, command count, hold-window estimates, and landing result for the [three-angle demo](../media/README.md). The accompanying [validation entry](../validation.md#api-12-hover-and-first-ai-deck-yaw-follow--2026-12-07) includes the preceding attempts.
+
 ## Figure inputs
 
 | Dataset | Evidence | Limits |

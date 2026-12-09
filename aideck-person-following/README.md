@@ -65,7 +65,7 @@ From this directory, with Python 3 and Pillow plus a C compiler:
 
 The first command verifies checkpoint/application hashes and the output contract. The second compares portable C preprocessing with Pillow on 13 synthetic fixtures. Neither connects to hardware.
 
-The host environment uses `requirements_host.txt` (cflib 0.1.34, Pillow 12.2.0). Run the host tests from this directory:
+Install [the host requirements](requirements_host.txt) in the Python environment used for the tests and radio tools. The packet-encoding test imports cflib and runs offline. Run the host tests from this directory:
 
 ```bash
 python -B -m unittest discover -s tests -q
@@ -79,7 +79,7 @@ With Docker and the pinned AI-Deck SDK image available, the separate GVSOC check
 bash run_plain_follow_app_val.sh
 ```
 
-Training/export use separate environments: `requirements_trainenv.txt`, `requirements_nemoenv.txt` and `requirements_doryenv.txt` are the inherited requirements, not one combined environment. Full regeneration additionally needs COCO/calibration images, DORY and compatible SDK/toolchains; datasets are excluded. Set the release driver's `--dory-root` and related environment paths explicitly.
+Training, quantization, and DORY export each use their own requirements. Full regeneration also needs local COCO and calibration images, DORY, and the compatible SDK. The export guide documents the release driver and required paths. [Export guide](export/README.md)
 
 For the optional simulator bridge, set `CRAZYSIM_ROOT` to the external, compatible CrazySim checkout and use its Python environment. That checkout's local simulator changes and person texture are not bundled; this source snapshot does not make an upstream CrazySim clone sufficient by itself.
 

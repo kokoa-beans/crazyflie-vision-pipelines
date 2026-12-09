@@ -7,9 +7,9 @@
 
 ![Synchronized wide side view, upward-facing ArUco view, and AI-Deck camera with its detector overlay.](three-angle-preview.gif)
 
-Both videos come from the same user-run flight, `aruco-hover-20261207-054036-421308`. The side and underside views were aligned using motion at takeoff and landing. The AI-Deck uses approximate capture timing and holds each annotated frame until the next one appears, about every 1.2 seconds. [Flight validation and run ID](../validation.md#api-12-hover-and-first-ai-deck-yaw-follow--2026-12-07)
+The README preview uses the four-turn excerpt. Both videos come from the same user-run flight, `aruco-hover-20261207-054036-421308`. The side and underside views were aligned using motion at takeoff and landing. The AI-Deck uses approximate capture timing and holds each annotated frame until the next one appears, about every 1.2 seconds. [Flight validation and run ID](../validation.md#api-12-hover-and-first-ai-deck-yaw-follow--2026-12-07)
 
-**What the flight showed.** The drone completed the 10-second hold at a 40 cm target height and landed normally. The deck returned 22 results over the session. Nine results coincided with fresh position during the hold. Four became right turns, and the onboard heading estimate reached −42° against a −40° target. The reported heading comes from the onboard estimator.
+**What the flight showed.** The drone completed the 10-second hold at a 40 cm target height and landed normally. The deck returned 22 results over the session. Nine results coincided with fresh position during the hold. Four became right turns. After the final turn, the median onboard heading estimate was −40.1° over 87 hold samples against a −40° target. [Aggregate flight evidence](../evidence/follow_flight_20261207.json)
 
 ## How we tested it
 

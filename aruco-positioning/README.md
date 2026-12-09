@@ -10,14 +10,13 @@ The phone saw a larger tag at about 31 cm and a smaller one at about 73 cm of es
 
 | Goal | Guide |
 | --- | --- |
-| Fly the 40 cm hover with AI-Deck heading follow | [Follow flight runbook](../docs/follow_flight.md) |
-| Print and measure a tag | [80 mm ArUco ID 1 print sheet](assets/webcam_marker_v1/aruco_id1_80mm_print.pdf). Print at actual size, keep the white border, and measure the black square. |
+| Review the 40 cm hover with AI-Deck heading follow | [Flight video](../docs/media/README.md) · [API 12 runbook](../docs/follow_flight.md) |
+| Print and measure a tag | The flight used a [40 mm underside tag](assets/webcam_marker_v1/aruco_id1_40mm.svg). The [80 mm print sheet](assets/webcam_marker_v1/aruco_id1_80mm_print.pdf) is available for the upright-marker bench. Print at actual size, keep the white border, and measure the black square. |
 | Watch the tag and record a camera-only sweep | [Upward-facing ArUco height test](docs/camera_benches.md#upward-facing-aruco-height-test) · [Bent-tag preview](docs/camera_benches.md#compare-the-bent-tag-position-estimate) |
 | Check the onboard position estimate and stop behavior | [Propellers-off bench](docs/estimator_bench.md#propellers-off-hover-checks) |
-| Review the ArUco height check, launch telemetry, and simulated delayed liftoff | [ArUco-assisted hover](docs/estimator_bench.md#short-aruco-assisted-hover-demo) · [Direct-thrust simulation](docs/estimator_bench.md#simulate-direct-thrust-at-liftoff) |
-| Verify the 500 ms firmware cutoff and limit readback with propellers off | [Propellers-off pulse check](docs/estimator_bench.md#onboard-pulse-check) · [API 10 tracking cutoffs](../docs/validation.md#api-10-powered-tracking-cutoffs) |
-| Review collective commands during and after the handoff | [API 9 hardware results](../docs/validation.md#api-9-props-off-pass-and-powered-motor-lock) · [API 8 results](../docs/validation.md#api-8-slower-reduction-after-the-handoff) |
-| Check timing and replay saved launches | [Launch latency](../docs/validation.md#api-10-aruco-delivery-and-fusion-timing) · [Offline XY prediction](../docs/validation.md#offline-xy-prediction-on-recorded-launches) · [Camera latency across three workloads](../docs/validation.md#camera-latency-follow-up-across-three-workloads) · [Camera speed and accuracy replays](../docs/validation.md#ground-truth-and-reduced-resolution-experiments) · [Camera-to-estimator timing](docs/estimator_bench.md#measure-camera-to-estimator-latency) |
+| Understand the current takeoff and landing sequence | [API 12 firmware and runner](docs/estimator_bench.md#onboard-liftoff-firmware) · [Launch telemetry](docs/estimator_bench.md#short-aruco-assisted-hover-demo) |
+| Check deadline behavior | [Propellers-off pulse check](docs/estimator_bench.md#onboard-pulse-check) · [Vertical-only simulation](docs/estimator_bench.md#simulate-direct-thrust-at-liftoff) |
+| Review latency and detector experiments | [Camera-to-estimator timing](docs/estimator_bench.md#measure-camera-to-estimator-latency) · [Historical replay and firmware results](../docs/validation.md#api-10-aruco-delivery-and-fusion-timing) |
 | Try the upright-marker setup | [Upright-marker bench](docs/estimator_bench.md#upright-marker-estimator-bench) |
 | Review saved footage without a printed tag | [Markerless motor-hub bench](docs/camera_benches.md#markerless-iphone-pose-bench) |
 
@@ -48,7 +47,8 @@ In the hand-carried sweep, camera and onboard XYZ estimates agreed closely and t
 | `tools/aruco_hover_demo.py`, `tools/bench_cue_window.py` | Hover and follow runner, guided checks, and the camera/AI-deck dashboard |
 | `tools/follower_bench.py`, `webcam_bench/deck_preview.py`, `webcam_bench/deck_recorder.py` | AI-Deck result reader, window snapshot and background frame recorder |
 | `tools/battery_check.py`, `tools/export_deck_frames.py` | Read-only battery check; offline export of saved deck frames |
-| `tools/replay_liftoff_comparison.py` | Offline height comparison using the compiled firmware routine and local logs |
+| `tools/review_aruco_latency.py` | Offline review of host timing and position delivery from saved runs |
+| `tools/replay_liftoff_comparison.py` | Historical height-comparison replay for API 10 or earlier |
 | `tools/aruco_height_test.py`, `tools/iphone_drone_pose_bench.py` | Camera-only height sweep and saved-frame motor-hub review |
 
 ## Environment
