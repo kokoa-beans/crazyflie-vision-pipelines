@@ -2,6 +2,8 @@
 
 The Crazyflie hovers at 40 cm on iPhone ArUco positioning while the AI Deck's person detector turns its heading toward a person. The laptop runner is the only command sender. It turns at most 10° per deck result and never translates toward the person. First completed flight: `aruco-hover-20261207-054036-421308` ([validation record](validation.md#api-12-hover-and-first-ai-deck-yaw-follow--2026-12-07)).
 
+[Flight video and timeline](media/README.md) · [System diagram](../README.md#how-it-works)
+
 All flights are user-run. Run every command below from `aruco-positioning/`.
 
 ## Before you start

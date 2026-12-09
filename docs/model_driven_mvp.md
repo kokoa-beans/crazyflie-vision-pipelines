@@ -1,16 +1,16 @@
 # Model-driven following MVP and bench guides
 
-The trained `plain_follow` network must run on the drone's AI Deck. Its observations initiate following motion. A fixed iPhone tracks an ArUco marker on the drone, supplying the missing external position information. The person needs no marker. No new hardware is assumed.
+The `plain_follow` network runs on the drone’s AI-Deck and observes the person. A fixed iPhone tracks the ArUco tag on the drone to supply position. The December 7 flight combined both streams during a 40 cm hover and sent four heading commands. [Flight video and results](media/README.md)
 
 ## Division of responsibility
 
 - **Intent:** Himax camera → on-chip crop/resize → GAP8 trained model → 14 signed outputs → existing deterministic follower decoder. Its actions are approach, back away, turn, distance hold and target absent. Apparent size is not metric person distance.
 - **State:** iPhone → USB tether MJPEG → calibrated drone-marker XYZ → aligned room coordinates/body offset → Crazyradio external-position packets → onboard estimator with inertial measurements.
-- **Execution, still to implement:** a single command owner combines model intent with valid localization and sends bounded setpoints through the same radio connection. The onboard flight controller handles stabilization; altitude control and emergency overrides remain conventional control functions. Normal following intent must not originate from an ArUco person tracker or a separate laptop recognition model.
+- **Execution:** the laptop hover runner checks model result age and position availability, then sends heading steps over Crazyradio. The Crazyflie stabilizes the aircraft and holds its position. The powered demonstration used heading-only commands.
 
 For this MVP the laptop may decode/relay GAP8 outputs and provide position assistance. Fully onboard decoding/command routing would be a separate firmware change. Following is AI-Deck-driven and laptop-assisted; laptop-independent flight is not claimed.
 
-## Implemented paths
+## December 1 build and bench work
 
 1. Existing checkpoint/application integrity passed; portable camera preprocessing remains byte-exact on 13 synthetic fixtures. Generated model code, weights and the original working projects were preserved.
 2. Built an optional continuous board-camera image using the existing pinned SDK and ReadFS startup workaround. It sends tensors for every inference and raw/staged image pairs at IDs 1,11,21,... . The original 120-frame/full-image build remains the default. Fewer bytes may improve cadence; no physical speedup is measured yet.
@@ -168,6 +168,6 @@ After deliberate installation, use a fresh monitor capture of about 240 s to che
 
 ## Combined pipeline status
 
-- **AI-Deck** recorded physical inference, stream cadence, and props-off yaw telemetry. The continuous camera firmware was built locally and remains uninstalled.
-- **ArUco** recorded onboard XYZ response and observed zero motor output and a supervisor lock for all three cutoff triggers. Saved frames show propellers attached in those bench sessions. The experimental hover runner uses this position feed and its stop logic. Powered hover, absolute position accuracy, and camera-to-estimator delay remain unmeasured. [ArUco bench results](validation.md#aruco-cutoff-checks--2026-12-04)
-- **Combined bench** exercises both streams without executing follower proposals. Its gates have offline coverage. A physical combined bench run and model-driven flight remain pending. [Combined bench preparation](validation.md#combined-model-and-aruco-bench-preparation--2026-12-01)
+- **Model validation.** The physical AI-Deck ran live inference and streamed its results. A separate propellers-off diagnostic logged yaw intent. [Model validation](validation.md#ai-deck-person-following)
+- **Position and stop validation.** The ArUco sweep recorded agreement between camera and onboard XYZ. Manual stop, tracking loss, and the watchdog each produced zero motor output and a supervisor lock during bench testing. Absolute position accuracy and exposure-to-estimator latency remain unmeasured. [ArUco bench results](aruco_bench_results.md)
+- **Powered integration.** The drone finished a 10-second 40 cm hold, acted on four heading proposals, and landed. Forward and backward following were exercised in CrazySim. [Flight and simulation evidence](media/README.md)

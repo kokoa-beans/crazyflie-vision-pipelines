@@ -4,7 +4,7 @@ This record includes software checks, simulator results, and user-run physical b
 
 ## API 12 hover and first AI-Deck yaw follow — 2026-12-07
 
-User-run flights at a 40 cm rise with `--thrust-base 57500 --xy-kp 1.3 --loss-seconds 0.8`. [Runbook](follow_flight.md)
+User-run flights at a 40 cm rise with `--thrust-base 57500 --xy-kp 1.3 --loss-seconds 0.8`. [Flight demo](media/README.md) · [Runbook](follow_flight.md)
 
 **Hover.**
 - The stock high-level land cut the motors about 7–10 cm above the pad in `015642`, and the aircraft tipped. The runner now lands with a relative trajectory and stops only after confirming touchdown.
@@ -659,7 +659,7 @@ Later hardware diagnostics matched the golden input/output on three cold boots, 
 
 The left panel covers one fixed-input inference per cold boot. The right covers stage means from the 25-frame stationary-camera retry. Stage timings and host cadence have different scopes. [Numerical inputs](evidence/aideck_validation.json)
 
-The optional CrazySim bridge is present as source, but depends on a separately modified simulator checkout. Its incoming-target test recorded reversal in simulation after a paused-sensor-cadence change. No equivalent physical following result exists.
+The optional CrazySim bridge is present as source, but depends on a separately modified simulator checkout. Its incoming-target test recorded reversal in simulation after a paused-sensor-cadence change. Forward and backward following were tested in simulation. The December 7 powered demonstration used heading-only following.
 
 ## ArUco positioning
 

@@ -1,6 +1,10 @@
 # External iPhone positioning
 
-A fixed iPhone streams JPEGs to the laptop over a USB tether. The laptop tracks an ArUco tag and estimates its position and orientation. The props-off estimator bench sends screened XYZ positions to the Crazyflie and records its response.
+A fixed iPhone faces upward under the launch area and streams video to the laptop over USB. The laptop locates the ArUco tag on the drone’s underside and sends screened position updates over Crazyradio. The onboard estimator combines those updates with its own sensors so the drone can hold position.
+
+![The same underside tag seen from the upward-facing iPhone at two estimated depths in a hand-carried sweep.](../docs/figures/aruco_sweep_camera_views.png)
+
+The phone saw a larger tag at about 31 cm and a smaller one at about 73 cm of estimated camera depth. Both images use the same crop scale. [Sweep evidence](../docs/aruco_bench_results.md#did-the-drones-position-estimate-follow-the-camera) · [40 cm flight video](../docs/media/README.md)
 
 ## Start here
 
@@ -17,20 +21,21 @@ A fixed iPhone streams JPEGs to the laptop over a USB tether. The laptop tracks 
 | Try the upright-marker setup | [Upright-marker bench](docs/estimator_bench.md#upright-marker-estimator-bench) |
 | Review saved footage without a printed tag | [Markerless motor-hub bench](docs/camera_benches.md#markerless-iphone-pose-bench) |
 
-The latest hand-carried sweep recorded close agreement on all three axes and short tracking gaps. Manual stop, tag-loss cutoff, and the onboard watchdog each produced zero motor output and a supervisor lock. Saved frames show propellers attached during these bench sessions. Powered 40 cm hovers have since completed with confirmed landings ([flight results](../docs/validation.md#api-12-hover-and-first-ai-deck-yaw-follow--2026-12-07)). Absolute position accuracy and exposure latency remain unmeasured. [Illustrated results](../docs/aruco_bench_results.md)
-
-## Data flow
+## From camera to position hold
 
 ```mermaid
-flowchart LR
-    A[iPhone USB stream] --> B[Newest JPEG]
-    B --> C[ArUco pose estimate]
-    C --> D[Position and orientation checks]
-    D --> E[Preview, photos and logs]
-    D --> F[Crazyflie estimator in radio bench mode]
+flowchart TD
+    Tag["Underside ArUco tag"] --> Phone["Upward-facing iPhone"]
+    Phone -->|USB video| Detect["Laptop · detect tag and estimate pose"]
+    Detect --> Screen["Check geometry and transform XYZ to launch coordinates"]
+    Screen -->|Crazyradio external position| Filter["Crazyflie onboard estimator"]
+    IMU["Onboard sensors"] --> Filter
+    Filter --> Controller["Position and height controller"]
 ```
 
-Camera coordinates are in metres. X points image-right, Y image-down, and Z along the lens axis. Positions refer to the tag centre. The props-off estimator bench expresses position relative to its starting pose.
+Camera pose is measured in metres relative to the lens, with X pointing image-right, Y image-down, and Z along the lens axis. The radio update uses the launch coordinate frame.
+
+In the hand-carried sweep, camera and onboard XYZ estimates agreed closely and the recorded motor output stayed at zero. The stop checks recorded zero motor output and supervisor lock after manual stop, tracking loss, and watchdog expiration. The powered flight then completed a 10-second hold at a 40 cm target height and landed. Absolute position accuracy and camera exposure latency remain unmeasured. [Illustrated bench results](../docs/aruco_bench_results.md) · [Powered flight evidence](../docs/validation.md#api-12-hover-and-first-ai-deck-yaw-follow--2026-12-07)
 
 ## Code map
 

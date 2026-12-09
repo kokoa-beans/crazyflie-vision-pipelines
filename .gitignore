@@ -21,6 +21,8 @@ venv/
 *.MOV
 *.mov
 *.mp4
+!/docs/media/flight-overview.mp4
+!/docs/media/yaw-follow.mp4
 *.avi
 *.bag
 /aideck-person-following/data/

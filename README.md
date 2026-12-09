@@ -1,22 +1,36 @@
 # Crazyflie vision pipelines
 
-This repository contains two vision pipelines for a Crazyflie 2.1.
+A Crazyflie 2.1 takes off, holds its position, and turns its nose toward a person. Its AI-Deck runs the person detector onboard. A fixed iPhone looks up at an ArUco tag under the drone to supply position updates.
 
-| Pipeline | What it does | Verified so far |
-| --- | --- | --- |
-| [External iPhone positioning](aruco-positioning/README.md) | Tracks an ArUco tag through a fixed iPhone over USB and supplies position measurements to the Crazyflie | Powered 40 cm hovers with a 10 s hold and confirmed landing. Earlier benches covered the estimate following X, Y and Z, and all three stop triggers. |
-| [AI-Deck person following](aideck-person-following/README.md) | Runs person detection on the GAP8; the laptop turns the hovering drone toward the person | One completed yaw-follow flight: four 10° turns toward the person while hovering at 40 cm. |
+[![Flight excerpt showing the underside tag rotating and the AI-Deck result changing as four right-turn commands are sent.](docs/media/yaw-follow-preview.gif)](docs/media/flight-overview.mp4)
 
-The recorded results cover offline checks, simulation, hardware benches and user-run flights. Following is heading-only: the drone turns but does not move toward the person. [Validation record](docs/validation.md)
+[Full flight video](docs/media/flight-overview.mp4) · [Four-turn excerpt](docs/media/yaw-follow.mp4) · [Video and test notes](docs/media/README.md)
 
-## Find the right guide
+In the December 7, 2026 flight, the drone completed a **10-second hold at a 40 cm target height**, received **four 10° right-turn commands**, and landed normally. The onboard estimate reached −42° against a −40° heading target. This flight demonstrated heading-only following. [Flight validation](docs/validation.md#api-12-hover-and-first-ai-deck-yaw-follow--2026-12-07)
 
-- [AI-Deck follow flight](docs/follow_flight.md) is the runbook: setup, the flight command, reviewing saved deck frames, and troubleshooting.
-- [What the ArUco tests showed](docs/aruco_bench_results.md) explains the position, stop, and detector results with three charts.
-- [ArUco camera setup and captures](aruco-positioning/docs/camera_benches.md) covers the USB stream, marker setup and saved-frame review.
-- [ArUco estimator and propellers-off checks](aruco-positioning/docs/estimator_bench.md#propellers-off-hover-checks) covers the live position sweep and three stop checks.
-- [AI-Deck build and bench guide](docs/model_driven_mvp.md) covers firmware, inference and the combined diagnostic.
-- [Evidence index](docs/evidence/README.md) links to aggregate results and figure inputs. [Open tracking issue](docs/issues/001-medium-tracking.md) describes the deferred medium-range work.
+## How it works
+
+```mermaid
+flowchart TD
+    Phone["Upward-facing iPhone · sees the drone's ArUco tag"]
+    Deck["AI-Deck Himax camera and GAP8 · detect the person"]
+    Pose["Laptop · estimates and screens XYZ"]
+    Follow["Laptop · checks the result and chooses a yaw step"]
+    Flight["Crazyflie · fuses position and stabilizes flight"]
+    Phone -->|USB video| Pose
+    Deck -->|Wi-Fi model output| Follow
+    Pose -->|Current position gates turns| Follow
+    Pose -->|Crazyradio position updates| Flight
+    Follow -->|Crazyradio heading commands| Flight
+```
+
+| Explore | What you’ll find |
+| --- | --- |
+| [iPhone and ArUco positioning](aruco-positioning/README.md) | Camera placement, tag tracking, estimator checks, liftoff, and landing |
+| [AI-Deck person detection](aideck-person-following/README.md) | What the model sees, what its 14 outputs mean, and how those outputs become heading commands |
+| [Flight demo and timeline](docs/media/README.md) | The flight in two cuts and the progression from simulation to powered flight |
+| [Flight runbook](docs/follow_flight.md) | Setup, user-run flight procedure, and how to review a saved run |
+| [Bench results and evidence](docs/aruco_bench_results.md) | Illustrated position, stop, and detector checks with [aggregate inputs](docs/evidence/README.md) |
 
 ## Offline checks
 
@@ -28,8 +42,4 @@ Run these from the repository root:
 (cd aideck-person-following && /usr/bin/python3 -B tools/check_aideck_preprocess.py)
 ```
 
-See each pipeline README for its Python environment. The checks use saved inputs, synthetic inputs or mocks.
-
-## Repository contents
-
-Private captures, datasets and recovery images stay local. Git contains the provisional, device-specific phone calibration, the packaged AI-Deck model, and aggregate evidence. [Imported file provenance](SOURCE_MANIFEST.json) · [Original validation snapshot](VALIDATION.json) · [Third-party licenses](THIRD_PARTY.md)
+Git contains the packaged AI-Deck model, provisional iPhone calibration, aggregate results, and edited demos. Original captures, datasets, and recovery images stay local. [Source provenance](SOURCE_MANIFEST.json) · [Validation snapshot](VALIDATION.json) · [Third-party licenses](THIRD_PARTY.md)
